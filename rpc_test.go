@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 SukramJ.
+
+package hmrpc_test
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"testing"
+
+	hmrpc "sukramj.dev/go-hmrpc"
+	"sukramj.dev/go-hmrpc/value"
+)
+
+func TestMuxDispatchesRegisteredMethods(t *testing.T) {
+	m := hmrpc.NewMux()
+	m.Handle("ping", func(_ context.Context, params []value.Value) (value.Value, error) {
+		return value.Array(params), nil
+	})
+	got, err := m.ServeRPC(context.Background(), "ping", []value.Value{value.String("x")})
+	if err != nil || !reflect.DeepEqual(got, value.Array{value.String("x")}) {
+		t.Fatalf("ping = %v, %v", got, err)
+	}
+}
+
+func TestMuxUnknownMethodIsAFault(t *testing.T) {
+	_, err := hmrpc.NewMux().ServeRPC(context.Background(), "nope", nil)
+	f, ok := errors.AsType[*hmrpc.Fault](err)
+	if !ok || f.Code != hmrpc.FaultMethodNotFound || f.Message != "method not found: nope" {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestMuxFallback(t *testing.T) {
+	m := hmrpc.NewMux()
+	m.HandleFallback(hmrpc.HandlerFunc(func(_ context.Context, method string, _ []value.Value) (value.Value, error) {
+		return value.String("fallback:" + method), nil
+	}))
+	got, err := m.ServeRPC(context.Background(), "anything", nil)
+	if err != nil || got != value.String("fallback:anything") {
+		t.Fatalf("got %v, %v", got, err)
+	}
+}
+
+func TestMuxHandlePanicsOnProgrammingErrors(t *testing.T) {
+	for name, fn := range map[string]func(){
+		"empty name": func() {
+			hmrpc.NewMux().Handle("", func(context.Context, []value.Value) (value.Value, error) { return nil, nil })
+		},
+		"nil func": func() { hmrpc.NewMux().Handle("x", nil) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Fatal("no panic")
+				}
+			}()
+			fn()
+		})
+	}
+}
+
+func TestMuxIntrospection(t *testing.T) {
+	m := hmrpc.NewMux()
+	m.Handle("event", func(context.Context, []value.Value) (value.Value, error) { return nil, nil })
+	ctx := context.Background()
+	got, err := m.ServeRPC(ctx, "system.listMethods", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names, _ := value.AsStrings(got)
+	want := []string{"event", "system.listMethods", "system.methodHelp", "system.methodSignature", "system.multicall"}
+	if !reflect.DeepEqual(names, want) {
+		t.Fatalf("listMethods = %v, want %v", names, want)
+	}
+	if v, _ := m.ServeRPC(ctx, "system.methodHelp", nil); v != value.String("") {
+		t.Fatalf("methodHelp = %v", v)
+	}
+	if v, _ := m.ServeRPC(ctx, "system.methodSignature", nil); !reflect.DeepEqual(v, value.Array{value.String("undef")}) {
+		t.Fatalf("methodSignature = %v", v)
+	}
+}
+
+func call(method string, params ...value.Value) value.Value {
+	return value.Struct{Members: []value.Member{
+		{Name: "methodName", Value: value.String(method)},
+		{Name: "params", Value: value.Array(params)},
+	}}
+}
+
+func TestMuxMulticall(t *testing.T) {
+	m := hmrpc.NewMux()
+	m.Handle("event", func(context.Context, []value.Value) (value.Value, error) { return value.Nil{}, nil })
+	m.Handle("void", func(context.Context, []value.Value) (value.Value, error) { return nil, nil })
+	m.Handle("echo", func(_ context.Context, p []value.Value) (value.Value, error) { return p[0], nil })
+	m.Handle("fail", func(context.Context, []value.Value) (value.Value, error) {
+		return nil, &hmrpc.Fault{Code: hmrpc.FaultUnknownDevice, Message: "Invalid device"}
+	})
+	m.Handle("boom", func(context.Context, []value.Value) (value.Value, error) { return nil, errors.New("boom") })
+
+	batch := value.Array{call("event", value.String("x")), call("void"), call("echo", value.Int(7)), call("fail"), call("boom")}
+	got, err := m.ServeRPC(context.Background(), "system.multicall", []value.Value{batch})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fault := func(code int32, msg string) value.Value {
+		return value.Struct{Members: []value.Member{
+			{Name: "faultCode", Value: value.Int(code)},
+			{Name: "faultString", Value: value.String(msg)},
+		}}
+	}
+	want := value.Array{
+		value.Array{value.Bool(true)}, // a void sub-call answers true, never nil
+		value.Array{value.Bool(true)},
+		value.Array{value.Int(7)},
+		fault(-2, "Invalid device"),
+		fault(-1, "boom"),
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("multicall =\n%s\nwant\n%s", value.Format(got), value.Format(want))
+	}
+}
+
+func TestMuxMulticallRejectsMalformedBatches(t *testing.T) {
+	m := hmrpc.NewMux()
+	cases := map[string][]value.Value{
+		"no parameter":      nil,
+		"not an array":      {value.String("x")},
+		"entry not struct":  {value.Array{value.Int(1)}},
+		"no methodName":     {value.Array{value.Struct{Members: []value.Member{{Name: "params", Value: value.Array{}}}}}},
+		"params not array":  {value.Array{value.Struct{Members: []value.Member{{Name: "methodName", Value: value.String("x")}, {Name: "params", Value: value.Int(1)}}}}},
+		"two parameters":    {value.Array{}, value.Array{}},
+		"methodName an int": {value.Array{value.Struct{Members: []value.Member{{Name: "methodName", Value: value.Int(1)}}}}},
+	}
+	for name, params := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := m.ServeRPC(context.Background(), "system.multicall", params)
+			if f, ok := errors.AsType[*hmrpc.Fault](err); !ok || f.Code != hmrpc.FaultGeneral {
+				t.Fatalf("err = %v, want a general fault", err)
+			}
+		})
+	}
+}
+
+// muxCaller lets the client-side Multicall talk to a Mux directly.
+type muxCaller struct{ h hmrpc.Handler }
+
+func (c muxCaller) Call(ctx context.Context, method string, params ...value.Value) (value.Value, error) {
+	return c.h.ServeRPC(ctx, method, params)
+}
+
+func TestMulticallRoundTrip(t *testing.T) {
+	m := hmrpc.NewMux()
+	m.Handle("getValue", func(_ context.Context, p []value.Value) (value.Value, error) { return p[1], nil })
+	m.Handle("fail", func(context.Context, []value.Value) (value.Value, error) {
+		return nil, &hmrpc.Fault{Code: hmrpc.FaultInvalidParameter, Message: "Unknown parameter"}
+	})
+	res, err := hmrpc.Multicall(context.Background(), muxCaller{m}, []hmrpc.MulticallCall{
+		{Method: "getValue", Params: []value.Value{value.String("A:1"), value.String("STATE")}},
+		{Method: "fail"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res[0].Value != value.String("STATE") || res[0].Err != nil {
+		t.Fatalf("result 0 = %+v", res[0])
+	}
+	if f, ok := errors.AsType[*hmrpc.Fault](res[1].Err); !ok || f.Code != hmrpc.FaultInvalidParameter {
+		t.Fatalf("result 1 = %+v", res[1])
+	}
+}
+
+type fixedCaller struct {
+	v   value.Value
+	err error
+}
+
+func (c fixedCaller) Call(context.Context, string, ...value.Value) (value.Value, error) {
+	return c.v, c.err
+}
+
+func TestMulticallRejectsMalformedAnswers(t *testing.T) {
+	one := []hmrpc.MulticallCall{{Method: "x"}}
+	cases := map[string]value.Value{
+		"not an array":       value.String("x"),
+		"wrong count":        value.Array{},
+		"result array len 2": value.Array{value.Array{value.Int(1), value.Int(2)}},
+		"fault without code": value.Array{value.Struct{Members: []value.Member{{Name: "faultString", Value: value.String("x")}}}},
+		"fault without text": value.Array{value.Struct{Members: []value.Member{{Name: "faultCode", Value: value.Int(-1)}}}},
+		"scalar result":      value.Array{value.Int(1)},
+	}
+	for name, answer := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := hmrpc.Multicall(context.Background(), fixedCaller{v: answer}, one)
+			if !errors.Is(err, hmrpc.ErrMalformed) {
+				t.Fatalf("err = %v, want ErrMalformed", err)
+			}
+		})
+	}
+}
+
+func TestMulticallPassesTransportErrorsThrough(t *testing.T) {
+	_, err := hmrpc.Multicall(context.Background(), fixedCaller{err: hmrpc.ErrNoConnection}, nil)
+	if !errors.Is(err, hmrpc.ErrNoConnection) {
+		t.Fatalf("err = %v", err)
+	}
+}
