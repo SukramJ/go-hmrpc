@@ -172,7 +172,7 @@ func main() {
 	host := flag.String("host", "", "CCU address")
 	cred := flag.String("cred", "", "file with CCU_USER= and CCU_PASS= lines")
 	out := flag.String("out", "hmrpctest/golden", "fixture directory")
-	only := flag.String("only", "xml,json", "comma-separated parts to capture: xml, bin, json")
+	only := flag.String("only", "xml,json", "comma-separated parts to capture: xml, bin, json, and write (switches the sanctioned channel on and off)")
 	flag.Parse()
 	if err := capture(*host, *cred, *out, *only); err != nil {
 		fmt.Fprintln(os.Stderr, "hmrpc-capture:", err)
@@ -217,6 +217,9 @@ func capture(host, credFile, outDir, only string) error {
 	}
 	if on("json") {
 		r.json("https://" + host + "/api/homematic.cgi")
+	}
+	if on("write") {
+		r.writeSwitch("http://" + host + ":2010/")
 	}
 	r.flush()
 	return r.write(outDir)
@@ -267,6 +270,58 @@ func readCred(path string) (user, pass string, err error) {
 		return "", "", errors.New("credential file lacks CCU_USER or CCU_PASS")
 	}
 	return user, pass, sc.Err()
+}
+
+// The one write the tool may send: STATE of the switch channel the
+// developer sanctioned for live tests, switched on and then, always,
+// explicitly off.
+const (
+	writeAddress   = "00021BE9957782:4"
+	writeParameter = "STATE"
+)
+
+// guardWrite stops any write other than the sanctioned one.
+func guardWrite(method, address, parameter string, v value.Value) {
+	if _, isBool := v.(value.Bool); method != "setValue" || address != writeAddress || parameter != writeParameter || !isBool {
+		panic("hmrpc-capture: refusing write " + method + " " + address + " " + parameter)
+	}
+}
+
+// writeSwitch records setValue on and off on the sanctioned channel. The
+// final off is sent even when the on failed, and it is the last call.
+func (r *run) writeSwitch(url string) {
+	c, err := xmlrpc.NewClient(url, xmlrpc.WithHTTPClient(&http.Client{Transport: &r.rec, Timeout: time.Minute}),
+		xmlrpc.WithBasicAuth(r.user, r.pass), xmlrpc.WithInterface("HmIP-RF"))
+	if err != nil {
+		panic(err)
+	}
+	r.addWithChannel(writeAddress)
+	read := func(name string) {
+		r.guard("getValue")
+		ctx, cancel := context.WithTimeout(r.ctx, callTimeout)
+		_, err := c.Call(ctx, "getValue", value.String(writeAddress), value.String(writeParameter))
+		cancel()
+		r.keep(r.rec.take(), "xmlrpc", "HmIP-RF", name, "getValue", err)
+	}
+	set := func(name string, on bool) error {
+		v := value.Bool(on)
+		guardWrite("setValue", writeAddress, writeParameter, v)
+		ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
+		_, err := c.Call(ctx, "setValue", value.String(writeAddress), value.String(writeParameter), v)
+		cancel()
+		r.keep(r.rec.take(), "xmlrpc", "HmIP-RF", name, "setValue", err)
+		return err
+	}
+	read("write_getValue_before")
+	_ = set("write_setValue_on", true)
+	time.Sleep(3 * time.Second)
+	read("write_getValue_on")
+	if err := set("write_setValue_off", false); err != nil {
+		fmt.Fprintln(os.Stderr, "WARNING: the final off failed; switch", writeAddress, "may be on:", errorClass(err))
+		return
+	}
+	time.Sleep(3 * time.Second)
+	read("write_getValue_off")
 }
 
 func (r *run) guard(method string) {

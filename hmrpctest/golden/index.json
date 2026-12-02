@@ -422,6 +422,51 @@
     "response": "xmlrpc/HmIP-RF/system.multicall_valid.response"
   },
   {
+    "name": "write_getValue_before",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "getValue",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/write_getValue_before.request",
+    "response": "xmlrpc/HmIP-RF/write_getValue_before.response"
+  },
+  {
+    "name": "write_getValue_off",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "getValue",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/write_getValue_off.request",
+    "response": "xmlrpc/HmIP-RF/write_getValue_off.response"
+  },
+  {
+    "name": "write_getValue_on",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "getValue",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/write_getValue_on.request",
+    "response": "xmlrpc/HmIP-RF/write_getValue_on.response"
+  },
+  {
+    "name": "write_setValue_off",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "setValue",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/write_setValue_off.request",
+    "response": "xmlrpc/HmIP-RF/write_setValue_off.response"
+  },
+  {
+    "name": "write_setValue_on",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "setValue",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/write_setValue_on.request",
+    "response": "xmlrpc/HmIP-RF/write_setValue_on.response"
+  },
+  {
     "name": "fault_unknown_device",
     "protocol": "xmlrpc",
     "target": "VirtualDevices",

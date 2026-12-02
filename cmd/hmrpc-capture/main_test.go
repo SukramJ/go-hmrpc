@@ -168,3 +168,22 @@ func TestDeviceListHelpers(t *testing.T) {
 		t.Fatal("sanitize")
 	}
 }
+
+func TestGuardWriteAllowsOnlyTheSanctionedSwitch(t *testing.T) {
+	guardWrite("setValue", writeAddress, writeParameter, value.Bool(false))
+	for name, call := range map[string]func(){
+		"other address":   func() { guardWrite("setValue", "00021BE9957782:3", writeParameter, value.Bool(true)) },
+		"other parameter": func() { guardWrite("setValue", writeAddress, "LEVEL", value.Bool(true)) },
+		"other method":    func() { guardWrite("putParamset", writeAddress, writeParameter, value.Bool(true)) },
+		"non-bool value":  func() { guardWrite("setValue", writeAddress, writeParameter, value.Int(1)) },
+	} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("%s passed the write guard", name)
+				}
+			}()
+			call()
+		}()
+	}
+}

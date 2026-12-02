@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="ISO-8859-1"?>
+<methodCall><methodName>setValue</methodName><params><param><value><string>08170LT3140224:0</string></value></param><param><value><string>STATE</string></value></param><param><value><boolean>0</boolean></value></param></params></methodCall>
