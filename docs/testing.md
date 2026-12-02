@@ -21,26 +21,40 @@ suite, never first through a symptom in a consumer.
 A test that encodes a value and decodes it again with the same module
 passes whenever encoder and decoder are wrong in the same way. The
 authority is therefore a corpus of captured request and response bytes
-from real systems: a CCU, Homegear, CUxD and an openccu-lite box. Decoders
-are tested against it byte for byte, and encoders must reproduce it.
+from real systems. Decoders are tested against it byte for byte, and
+encoders must reproduce it. The corpus holds a CCU (XML-RPC on BidCoS-RF,
+HmIP-RF and VirtualDevices, and the JSON-RPC API) and an openccu-lite box
+(its HTTP API and XML-RPC proxy). Homegear, CUxD and BIN-RPC have no
+captures yet.
 
-Fixtures are recorded with `cmd/hmrpc-capture` (a proxy between a client
-and the system) into `/captures/`, which is gitignored. Before a fixture is
-committed to `hmrpctest/golden/` it is anonymised: serial numbers,
-addresses, names, credentials and session IDs are replaced consistently
-across the whole capture. The corpus is embedded in package `hmrpctest`
-and read through `hmrpctest.Exchanges()`.
+Fixtures are recorded with `cmd/hmrpc-capture`, which calls the system
+itself and records each exchange. It sends only methods from a read
+allowlist; on request (`-only write`) it adds one guarded `setValue` on and
+off on the switch channel sanctioned for live tests, always ending with
+off. It speaks HTTPS only with `-tls-pin`, the SHA-256 of the server's
+certificate. Before an exchange is written to `hmrpctest/golden/` it is
+anonymised: serial numbers, addresses and names get stable pseudonyms of
+the same length and character classes (a channel address keeps its
+number), and credentials and session IDs are replaced outright. The tool
+refuses to write a fixture in which an original survives. The corpus is
+embedded in package `hmrpctest` and read through `hmrpctest.Exchanges()`.
 
 Reads are free to capture. A capture that contains a write needs the
 owner's approval and a named target device.
 
 ## Conformance suite
 
-`hmrpctest/conformance` is one suite with three targets:
+`hmrpctest.Check` returns every violation of the interface-process
+contract it finds through an `hmrpc.Caller`, sending reads only;
+`hmrpctest.Conformance` reports them as test errors. It runs against:
 
-- this module's own server (in this repository's CI),
-- godevccu (in godevccu's CI; this module never imports godevccu),
-- a live CCU, opt-in through environment variables, read calls only.
+- `hmrpctest.NewFixtureServer`, which replays the captured answers and
+  answers HTTP 404 to any request it has no capture for (in this
+  repository's CI),
+- a live CCU through `make conformance-live` (`HMRPC_LIVE_CCU`,
+  `HMRPC_LIVE_CRED`),
+- simulators such as godevccu, in their own CI; this module never imports
+  them.
 
 ## Gates
 
