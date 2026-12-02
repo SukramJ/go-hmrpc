@@ -1,0 +1,1470 @@
+{
+ "source": "OpenCCU-Base",
+ "revision": "fa70ac3e",
+ "methods": [
+  {
+   "name": "abortDeleteDevice",
+   "effect": "write",
+   "effect_note": "clears the deferred-delete flag of a device",
+   "resend_safe": true,
+   "notes": "Absolute reset (doc src/rfd/XmlRpcMethods.cpp:147-148).",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:157, :1291",
+    "params": [
+     {
+      "name": "address",
+      "type": "string"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:161; src/rfd/RFManager.h:424"
+   }
+  },
+  {
+   "name": "activateLinkParamset",
+   "effect": "write",
+   "effect_note": "makes the channel act as if triggered by the peer (link paramset executed)",
+   "resend_safe": false,
+   "notes": "Action: each call triggers the link behaviour again. hs485d has the class inside '#if 0' (src/hs485d/XmlRpcMethods.cpp:457-482) and its registration commented out (:668), so hs485d does NOT provide it.",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:567, :1259",
+    "params": [
+     {
+      "name": "address",
+      "type": "string"
+     },
+     {
+      "name": "peer_address",
+      "type": "string"
+     },
+     {
+      "name": "long_press",
+      "type": "bool"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:570-577 (faults 'Insufficient parameters.' -1 unless >=3 valid params)"
+   }
+  },
+  {
+   "name": "addDevice",
+   "effect": "write",
+   "effect_note": "sends a config-enter broadcast to the serial and pairs the device that answers",
+   "resend_safe": true,
+   "notes": "Judged safe on end state: a second call re-sends the radio frame (up to 4 tries) and processes the response again; pairing of an already-known device was not traced, so idempotence is inferred, not verified. Radio cost each call.",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:753, :1266",
+    "params": [
+     {
+      "name": "serial_number",
+      "type": "string"
+     },
+     {
+      "name": "install_mode",
+      "type": "int",
+      "optional": true,
+      "note": "optional, default INSTALL_NORMAL; used when size>=2"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:756-766; src/rfd/RFManager.cpp:973-1015"
+   }
+  },
+  {
+   "name": "addLink",
+   "effect": "write",
+   "effect_note": "creates a direct link between two channels (device link tables + CCU store)",
+   "resend_safe": true,
+   "notes": "rfd: RFChannel::AddLinkPeer returns true early when already linked (src/rfd/RFChannel.cpp:836-838), so a second call does not add a second peer. hs485d AddLinkPeer was not read; its idempotence is unverified. If name is given without description, description becomes \"\" via auto-grow.",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:431, :1254",
+    "params": [
+     {
+      "name": "sender_address",
+      "type": "string"
+     },
+     {
+      "name": "receiver_address",
+      "type": "string"
+     },
+     {
+      "name": "name",
+      "type": "string",
+      "optional": true,
+      "note": "optional; SetLinkInfo runs when size>=3"
+     },
+     {
+      "name": "description",
+      "type": "string",
+      "optional": true,
+      "note": "optional"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:434-442"
+   },
+   "hs485d": {
+    "registration": "src/hs485d/XmlRpcMethods.cpp:341, :663",
+    "params": [
+     {
+      "name": "sender_address",
+      "type": "string"
+     },
+     {
+      "name": "receiver_address",
+      "type": "string"
+     },
+     {
+      "name": "name",
+      "type": "string",
+      "optional": true,
+      "note": "optional; SetLinkInfo runs when size>=3"
+     },
+     {
+      "name": "description",
+      "type": "string",
+      "optional": true,
+      "note": "optional"
+     }
+    ],
+    "params_source": "src/hs485d/XmlRpcMethods.cpp:344-352"
+   }
+  },
+  {
+   "name": "addVirtualDeviceInstance",
+   "effect": "write",
+   "effect_note": "creates a device instance from a raw sysinfo frame",
+   "resend_safe": true,
+   "notes": "Creation only happens when the sender address is unknown (src/rfd/RFManager.cpp:1502-1504), so a second call with the same sysinfo finds the device and does not add another. Inferred from the branch; the else-branch was not read.",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:1140, :1289",
+    "params": [
+     {
+      "name": "sysinfo",
+      "type": "array<int>",
+      "note": "bytes of a SYSINFO frame; exactly 1 param"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:1143-1152; src/rfd/RFManager.cpp:1495-1520"
+   }
+  },
+  {
+   "name": "changeKey",
+   "effect": "write",
+   "effect_note": "rotates the system AES key and schedules the key change on every AES device",
+   "resend_safe": false,
+   "notes": "Each call advances the key index (aes_key_index_current+1, previous=current; src/rfd/RFManager.cpp:1046-1051), so a resend with the same passphrase still changes key slots; refuses when any device still runs on an old key (:1034-1043).",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:781, :1267",
+    "params": [
+     {
+      "name": "passphrase",
+      "type": "string"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:784; src/rfd/RFManager.cpp:1032-1070"
+   }
+  },
+  {
+   "name": "clearConfigCache",
+   "effect": "write",
+   "effect_note": "deletes the CCU-side stored configuration data of a device (doc: debug use only, src/rfd/XmlRpcMethods.cpp:516-517)",
+   "resend_safe": true,
+   "notes": "Clearing twice leaves the same (empty) cache.",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:524, :1258",
+    "params": [
+     {
+      "name": "address",
+      "type": "string"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:527"
+   },
+   "hs485d": {
+    "registration": "src/hs485d/XmlRpcMethods.cpp:430, :673",
+    "params": [
+     {
+      "name": "address",
+      "type": "string"
+     }
+    ],
+    "params_source": "src/hs485d/XmlRpcMethods.cpp:433"
+   }
+  },
+  {
+   "name": "deleteDevice",
+   "effect": "write",
+   "effect_note": "unpairs/deletes a device (flags 0x01 reset, 0x02 force, 0x04 defer; src/rfd/XmlRpcMethods.cpp:122-125)",
+   "resend_safe": true,
+   "notes": "End state after a second call is the same (device gone); the second call presumably faults with unknown device, not verified. With DEFER the deletion stays pending.",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:132, :1263",
+    "params": [
+     {
+      "name": "address",
+      "type": "string"
+     },
+     {
+      "name": "flags",
+      "type": "int",
+      "optional": true,
+      "note": "OR reset:bool (optional"
+     },
+     {
+      "name": "force",
+      "type": "bool",
+      "optional": true,
+      "note": "optional; only honoured when params[1] is bool"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:135-139"
+   },
+   "hs485d": {
+    "registration": "src/hs485d/XmlRpcMethods.cpp:206, :671",
+    "params": [
+     {
+      "name": "address",
+      "type": "string"
+     },
+     {
+      "name": "flags",
+      "type": "int",
+      "optional": true,
+      "note": "OR reset:bool (optional"
+     },
+     {
+      "name": "force",
+      "type": "bool",
+      "optional": true,
+      "note": "optional; only honoured when params[1] is bool"
+     }
+    ],
+    "params_source": "src/hs485d/XmlRpcMethods.cpp:209-213"
+   }
+  },
+  {
+   "name": "deleteVolatileMetadata",
+   "effect": "write",
+   "effect_note": "deletes an in-memory metadata value",
+   "resend_safe": true,
+   "notes": "Same end state; whether the second call faults was not read.",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:1068, :1284",
+    "params": [
+     {
+      "name": "data_id",
+      "type": "string"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:1071-1073"
+   }
+  },
+  {
+   "name": "determineParameter",
+   "effect": "write",
+   "effect_note": "starts automatic determination of a parameter value on the device",
+   "resend_safe": false,
+   "notes": "Uncertain classification: the doc says it initiates a determination process (src/rfd/XmlRpcMethods.cpp:262); RFLogicalInstance::DetermineParameter was not read, so whether a second call restarts or duplicates the process is unknown. Marked false conservatively.",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:273, :1269",
+    "params": [
+     {
+      "name": "address",
+      "type": "string"
+     },
+     {
+      "name": "paramset_key",
+      "type": "string"
+     },
+     {
+      "name": "parameter_id",
+      "type": "string"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:276-277; src/rfd/RFManager.cpp:125-132"
+   }
+  },
+  {
+   "name": "getAllMetadata",
+   "effect": "read",
+   "resend_safe": true,
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:1009, :1280",
+    "params": [
+     {
+      "name": "object_id",
+      "type": "string"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:1012"
+   }
+  },
+  {
+   "name": "getDeviceDescription",
+   "effect": "read",
+   "resend_safe": true,
+   "notes": "No RequireParams: a missing address becomes \"\" (see _meta.optional_argument_mechanics).",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:106, :1251",
+    "params": [
+     {
+      "name": "address",
+      "type": "string"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:109; src/rfd/RFManager.h:176"
+   },
+   "hs485d": {
+    "registration": "src/hs485d/XmlRpcMethods.cpp:95, :660",
+    "params": [
+     {
+      "name": "address",
+      "type": "string"
+     }
+    ],
+    "params_source": "src/hs485d/XmlRpcMethods.cpp:98; src/hs485d/HS485Manager.h:71"
+   }
+  },
+  {
+   "name": "getInstallMode",
+   "effect": "read",
+   "resend_safe": true,
+   "notes": "Returns remaining seconds, 0 = off (doc src/rfd/XmlRpcMethods.cpp:655-656).",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:663, :1262",
+    "params": [],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:664-666"
+   }
+  },
+  {
+   "name": "getKeyMismatchDevice",
+   "effect": "write",
+   "effect_note": "only when reset=true; clears the remembered key-mismatch serial; read otherwise",
+   "resend_safe": true,
+   "notes": "Clearing twice leaves the same state, but the second call returns \"\" — the first response is the only one carrying the serial.",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:683, :1271",
+    "params": [
+     {
+      "name": "reset",
+      "type": "bool",
+      "optional": true,
+      "note": "optional in effect, default false"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:686; src/rfd/RFManager.cpp:1141-1146"
+   }
+  },
+  {
+   "name": "getLGWStatus",
+   "effect": "read",
+   "resend_safe": true,
+   "notes": "Returns {SERIAL:string, CONNECTED:bool}.",
+   "hs485d": {
+    "registration": "src/hs485d/XmlRpcMethods.cpp:596, :678",
+    "params": [],
+    "params_source": "src/hs485d/XmlRpcMethods.cpp:597-603"
+   }
+  },
+  {
+   "name": "getLinkInfo",
+   "effect": "read",
+   "resend_safe": true,
+   "notes": "Returns a struct {NAME, DESCRIPTION} (src/rfd/XmlRpcMethods.cpp:484-486), although the doc comment says an array of two strings (:473-474).",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:480, :1256",
+    "params": [
+     {
+      "name": "sender_address",
+      "type": "string"
+     },
+     {
+      "name": "receiver_address",
+      "type": "string"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:483-486"
+   },
+   "hs485d": {
+    "registration": "src/hs485d/XmlRpcMethods.cpp:387, :665",
+    "params": [
+     {
+      "name": "sender_address",
+      "type": "string"
+     },
+     {
+      "name": "receiver_address",
+      "type": "string"
+     }
+    ],
+    "params_source": "src/hs485d/XmlRpcMethods.cpp:390-393"
+   }
+  },
+  {
+   "name": "getLinkPeers",
+   "effect": "read",
+   "resend_safe": true,
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:362, :1252",
+    "params": [
+     {
+      "name": "address",
+      "type": "string"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:366"
+   },
+   "hs485d": {
+    "registration": "src/hs485d/XmlRpcMethods.cpp:276, :661",
+    "params": [
+     {
+      "name": "address",
+      "type": "string"
+     }
+    ],
+    "params_source": "src/hs485d/XmlRpcMethods.cpp:280"
+   }
+  },
+  {
+   "name": "getLinks",
+   "effect": "read",
+   "resend_safe": true,
+   "notes": "flags bits documented: 0x01 GROUP, 0x02 SENDER_PARAMSET, 0x04 RECEIVER_PARAMSET, 0x08 SENDER_DESCRIPTION, 0x10 RECEIVER_DESCRIPTION (src/rfd/XmlRpcMethods.cpp:385-391).",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:409, :1253",
+    "params": [
+     {
+      "name": "address",
+      "type": "string",
+      "optional": true,
+      "note": "optional in effect; \"\" = all links"
+     },
+     {
+      "name": "flags",
+      "type": "int",
+      "optional": true,
+      "note": "optional, default 0"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:413-414; doc :381-391"
+   },
+   "hs485d": {
+    "registration": "src/hs485d/XmlRpcMethods.cpp:320, :662",
+    "params": [
+     {
+      "name": "address",
+      "type": "string",
+      "optional": true,
+      "note": "optional in effect; \"\" = all links"
+     },
+     {
+      "name": "flags",
+      "type": "int",
+      "optional": true,
+      "note": "optional, default 0"
+     }
+    ],
+    "params_source": "src/hs485d/XmlRpcMethods.cpp:324-325; doc :294-304"
+   }
+  },
+  {
+   "name": "getMetadata",
+   "effect": "read",
+   "resend_safe": true,
+   "notes": "Implementation lives in libhsscomm HSSManager (HSSManager.h:132-139), but only rfd registers the XML-RPC method.",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:959, :1278",
+    "params": [
+     {
+      "name": "object_id",
+      "type": "string"
+     },
+     {
+      "name": "data_id",
+      "type": "string"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:962-963; src/libhsscomm/HSSManager.h:139"
+   }
+  },
+  {
+   "name": "getParamset",
+   "effect": "read",
+   "resend_safe": true,
+   "notes": "The semantics of rfd mode 1 vs 0 were not established from the source read (RFChannel.cpp:146-152 only branches into a different GetValue overload). May cause radio traffic to read from the device; not verified.",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:238, :1246",
+    "params": [
+     {
+      "name": "address",
+      "type": "string"
+     },
+     {
+      "name": "paramset_key",
+      "type": "string"
+     },
+     {
+      "name": "mode",
+      "type": "int",
+      "optional": true,
+      "note": "optional; only used when exactly 3 params, default 0; >1 faults 'wrong mode'"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:241-254; mode check src/rfd/RFManager.cpp:65-72"
+   },
+   "hs485d": {
+    "registration": "src/hs485d/XmlRpcMethods.cpp:182, :655",
+    "params": [
+     {
+      "name": "address",
+      "type": "string"
+     },
+     {
+      "name": "paramset_key",
+      "type": "string"
+     }
+    ],
+    "params_source": "src/hs485d/XmlRpcMethods.cpp:185-187"
+   }
+  },
+  {
+   "name": "getParamsetDescription",
+   "effect": "read",
+   "resend_safe": true,
+   "notes": "paramset_type documented as MASTER/VALUES/LINK (src/rfd/XmlRpcMethods.cpp:173).",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:180, :1244",
+    "params": [
+     {
+      "name": "address",
+      "type": "string"
+     },
+     {
+      "name": "paramset_type",
+      "type": "string"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:183-185 (RequireParams 2)"
+   },
+   "hs485d": {
+    "registration": "src/hs485d/XmlRpcMethods.cpp:115, :653",
+    "params": [
+     {
+      "name": "address",
+      "type": "string"
+     },
+     {
+      "name": "paramset_type",
+      "type": "string"
+     }
+    ],
+    "params_source": "src/hs485d/XmlRpcMethods.cpp:118-120 (RequireParams 2)"
+   }
+  },
+  {
+   "name": "getParamsetId",
+   "effect": "read",
+   "resend_safe": true,
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:705, :1264",
+    "params": [
+     {
+      "name": "address",
+      "type": "string"
+     },
+     {
+      "name": "type",
+      "type": "string"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:708-710; src/rfd/RFManager.h:116"
+   },
+   "hs485d": {
+    "registration": "src/hs485d/XmlRpcMethods.cpp:135, :666",
+    "params": [
+     {
+      "name": "address",
+      "type": "string"
+     },
+     {
+      "name": "type",
+      "type": "string"
+     }
+    ],
+    "params_source": "src/hs485d/XmlRpcMethods.cpp:138-140; src/hs485d/HS485Manager.h:43"
+   }
+  },
+  {
+   "name": "getServiceMessages",
+   "effect": "read",
+   "resend_safe": true,
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:937, :1277",
+    "params": [],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:938-940"
+   }
+  },
+  {
+   "name": "getValue",
+   "effect": "read",
+   "resend_safe": true,
+   "notes": "rfd faults 'Parameter is not readable' for non-readable parameters (src/rfd/RFChannel.cpp:142-145).",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:297, :1247",
+    "params": [
+     {
+      "name": "address",
+      "type": "string"
+     },
+     {
+      "name": "value_key",
+      "type": "string"
+     },
+     {
+      "name": "mode",
+      "type": "int",
+      "optional": true,
+      "note": "optional; only used when exactly 3 params, default 0; >1 faults 'wrong mode'"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:300-311; src/rfd/RFManager.cpp:152-162"
+   },
+   "hs485d": {
+    "registration": "src/hs485d/XmlRpcMethods.cpp:232, :656",
+    "params": [
+     {
+      "name": "address",
+      "type": "string"
+     },
+     {
+      "name": "value_key",
+      "type": "string"
+     }
+    ],
+    "params_source": "src/hs485d/XmlRpcMethods.cpp:235-236"
+   }
+  },
+  {
+   "name": "getVersion",
+   "effect": "read",
+   "resend_safe": true,
+   "notes": "hs485d has no getVersion.",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:1083, :1285",
+    "params": [],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:1084-1086 (returns RFD_VERSION)"
+   }
+  },
+  {
+   "name": "getVolatileMetadata",
+   "effect": "read",
+   "resend_safe": true,
+   "notes": "Static instance variable is misspelled xmlRpcMethodHetVolatileMetadata (src/rfd/XmlRpcMethods.cpp:1282); the registered name is still getVolatileMetadata (:1022).",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:1022, :1282",
+    "params": [
+     {
+      "name": "data_id",
+      "type": "string"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:1025-1027"
+   }
+  },
+  {
+   "name": "hasVolatileMetadata",
+   "effect": "read",
+   "resend_safe": true,
+   "notes": "Returns bool.",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:1037, :1281",
+    "params": [
+     {
+      "name": "data_id",
+      "type": "string"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:1040-1043"
+   }
+  },
+  {
+   "name": "init",
+   "effect": "write",
+   "effect_note": "registers (or with empty interface_id unregisters) a callback client, persists the handler list, and pushes newDevices/deleteDevices/replaceDevice and service events to it",
+   "resend_safe": true,
+   "notes": "Shared implementation HSSManager::PlatformInit (src/libhsscomm/HSSManager.cpp:248-356). Handler is created only if the url is not yet registered (:269-273), so a repeat init with the same url does not add a second dispatcher; it does re-run listDevices/newDevices sync (:281-309) and resend service events (:343). Inferred: a repeat init with the same url but a different interface_id keeps the dispatcher created with the first id (:270 constructs it with url,id; no update path seen). rfd passes only two args, so the no_callback flag is unavailable on rfd (src/rfd/XmlRpcMethods.cpp:600). PlatformInit itself calls system.listMethods on the client (:255) to detect replaceDevice support.",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:596, :1260",
+    "params": [
+     {
+      "name": "url",
+      "type": "string"
+     },
+     {
+      "name": "interface_id",
+      "type": "string",
+      "optional": true,
+      "note": "optional in effect; \"\" = unregister"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:599-600"
+   },
+   "hs485d": {
+    "registration": "src/hs485d/XmlRpcMethods.cpp:501, :669",
+    "params": [
+     {
+      "name": "url",
+      "type": "string"
+     },
+     {
+      "name": "interface_id",
+      "type": "string",
+      "note": "\"\" = unregister"
+     },
+     {
+      "name": "no_callback",
+      "type": "bool",
+      "optional": true,
+      "note": "optional, default false"
+     }
+    ],
+    "params_source": "src/hs485d/XmlRpcMethods.cpp:504-505; src/libhsscomm/HSSManager.h:85"
+   }
+  },
+  {
+   "name": "listBidcosInterfaces",
+   "effect": "read",
+   "resend_safe": true,
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:911, :1275",
+    "params": [],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:914-915 (touches params[2] but never uses it)"
+   }
+  },
+  {
+   "name": "listDevices",
+   "effect": "read",
+   "resend_safe": true,
+   "notes": "Any arguments sent are ignored. The hs485d doc comment mentions a 'search' parameter (src/hs485d/XmlRpcMethods.cpp:49-50) but the handler does not read it.",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:67, :1249",
+    "params": [],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:68-72 (params not read)"
+   },
+   "hs485d": {
+    "registration": "src/hs485d/XmlRpcMethods.cpp:56, :658",
+    "params": [],
+    "params_source": "src/hs485d/XmlRpcMethods.cpp:57-61 (params not read)"
+   }
+  },
+  {
+   "name": "listReplaceableDevices",
+   "effect": "read",
+   "resend_safe": true,
+   "notes": "rfd: a non-int second param leaves retVal false and faults 'Failure' (:1167-1173).",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:1159, :1290",
+    "params": [
+     {
+      "name": "new_device_address",
+      "type": "string"
+     },
+     {
+      "name": "replace_level",
+      "type": "int",
+      "optional": true,
+      "note": "optional; must be int when present"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:1162-1173; src/rfd/RFManager.h:538"
+   },
+   "hs485d": {
+    "registration": "src/hs485d/XmlRpcMethods.cpp:610, :677",
+    "params": [
+     {
+      "name": "new_device_address",
+      "type": "string"
+     },
+     {
+      "name": "ignored",
+      "type": "any",
+      "optional": true,
+      "note": "optional; accepted for rfd signature compatibility"
+     }
+    ],
+    "params_source": "src/hs485d/XmlRpcMethods.cpp:613-621"
+   }
+  },
+  {
+   "name": "listTeams",
+   "effect": "read",
+   "resend_safe": true,
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:86, :1250",
+    "params": [],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:87-91 (params not read)"
+   }
+  },
+  {
+   "name": "logLevel",
+   "effect": "write",
+   "effect_note": "only when level given; sets the process log level; returns the current level",
+   "resend_safe": true,
+   "notes": "Absolute set.",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:819, :1272",
+    "params": [
+     {
+      "name": "level",
+      "type": "int",
+      "optional": true,
+      "note": "optional"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:822-825"
+   },
+   "hs485d": {
+    "registration": "src/hs485d/XmlRpcMethods.cpp:566, :675",
+    "params": [
+     {
+      "name": "level",
+      "type": "int",
+      "optional": true,
+      "note": "optional"
+     }
+    ],
+    "params_source": "src/hs485d/XmlRpcMethods.cpp:569-572"
+   }
+  },
+  {
+   "name": "ping",
+   "effect": "write",
+   "effect_note": "emits a PONG event (CENTRAL, PONG, caller_id) to registered callback clients",
+   "resend_safe": true,
+   "notes": "No persistent state; each call emits one more PONG event (src/libhsscomm/HSSManager.cpp:543-546). Result is an array [true] — (bool&)result[0] (src/rfd/XmlRpcMethods.cpp:1237), not a bare bool as the doc says (:1220).",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:1226, :1294",
+    "params": [
+     {
+      "name": "caller_id",
+      "type": "string",
+      "note": "exactly 1 param, must be string"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:1229-1237"
+   },
+   "hs485d": {
+    "registration": "src/hs485d/XmlRpcMethods.cpp:634, :679",
+    "params": [
+     {
+      "name": "caller_id",
+      "type": "string",
+      "note": "exactly 1 param, must be string"
+     }
+    ],
+    "params_source": "src/hs485d/XmlRpcMethods.cpp:637-645"
+   }
+  },
+  {
+   "name": "putParamset",
+   "effect": "write",
+   "effect_note": "writes the given members of a MASTER, VALUES or LINK paramset to the device/CCU store",
+   "resend_safe": false,
+   "notes": "Resend-safe only for MASTER and link paramsets (absolute values; members not in set keep their old value, src/rfd/XmlRpcMethods.cpp:199-200). With paramset_key VALUES it carries the same action-parameter hazard as setValue (a PRESS_SHORT member triggers again), so the method as a whole is marked false. The VALUES-specific dispatch inside PutParamsetValues was not read.",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:207, :1245",
+    "params": [
+     {
+      "name": "address",
+      "type": "string"
+     },
+     {
+      "name": "paramset_key",
+      "type": "string"
+     },
+     {
+      "name": "set",
+      "type": "struct"
+     },
+     {
+      "name": "rx_mode",
+      "type": "string",
+      "optional": true,
+      "note": "optional; only used when exactly 4 params"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:210-219; manager signature src/rfd/RFManager.h:95"
+   },
+   "hs485d": {
+    "registration": "src/hs485d/XmlRpcMethods.cpp:160, :654",
+    "params": [
+     {
+      "name": "address",
+      "type": "string"
+     },
+     {
+      "name": "paramset_key",
+      "type": "string"
+     },
+     {
+      "name": "set",
+      "type": "struct"
+     }
+    ],
+    "params_source": "src/hs485d/XmlRpcMethods.cpp:163-164; src/hs485d/HS485Manager.h:41"
+   }
+  },
+  {
+   "name": "refreshDeployedDeviceFirmwareList",
+   "effect": "write",
+   "effect_note": "rescans the list of user-deployed device firmware files",
+   "resend_safe": true,
+   "notes": "Rescan; same result on repeat. Changes only rfd's in-memory list (implementation not read).",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:1210, :1293",
+    "params": [],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:1211-1213"
+   }
+  },
+  {
+   "name": "removeLink",
+   "effect": "write",
+   "effect_note": "removes a direct link",
+   "resend_safe": true,
+   "notes": "Removing an absent link leaves the same state; whether the second call faults was not read (RemoveLink internals not read).",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:504, :1257",
+    "params": [
+     {
+      "name": "sender_address",
+      "type": "string"
+     },
+     {
+      "name": "receiver_address",
+      "type": "string"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:507-508"
+   },
+   "hs485d": {
+    "registration": "src/hs485d/XmlRpcMethods.cpp:411, :667",
+    "params": [
+     {
+      "name": "sender_address",
+      "type": "string"
+     },
+     {
+      "name": "receiver_address",
+      "type": "string"
+     }
+    ],
+    "params_source": "src/hs485d/XmlRpcMethods.cpp:414-415"
+   }
+  },
+  {
+   "name": "replaceDevice",
+   "effect": "write",
+   "effect_note": "replaces an old device by a new one, moving its configuration/links",
+   "resend_safe": false,
+   "notes": "Uncertain: ReplaceDevice internals not read; marked false because the second call operates on an already-replaced device with unknown effect.",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:1126, :1288",
+    "params": [
+     {
+      "name": "old_address",
+      "type": "string"
+     },
+     {
+      "name": "new_address",
+      "type": "string",
+      "note": "exactly 2 params"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:1129-1133; src/rfd/RFManager.h:534"
+   },
+   "hs485d": {
+    "registration": "src/hs485d/XmlRpcMethods.cpp:579, :676",
+    "params": [
+     {
+      "name": "old_address",
+      "type": "string"
+     },
+     {
+      "name": "new_address",
+      "type": "string",
+      "note": "exactly 2 params"
+     }
+    ],
+    "params_source": "src/hs485d/XmlRpcMethods.cpp:582-586; src/hs485d/HS485Manager.h:94"
+   }
+  },
+  {
+   "name": "reportValueUsage",
+   "effect": "write",
+   "effect_note": "stores the usage count and creates (count>0) or removes (total 0) the link between the channel and the central",
+   "resend_safe": true,
+   "notes": "ref_counter is stored absolutely per value (value_usage_map[value]=count, src/rfd/RFChannel.cpp:1435; src/hs485d/HS485Channel.cpp:412), and the link is only added if not already linked (RFChannel.cpp:1448; HS485Channel.cpp:423), so a repeat is idempotent. No-op returning true when the channel has no autoregister-central flag (RFChannel.cpp:1434). rfd returns false when config is pending (:1456).",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:734, :1265",
+    "params": [
+     {
+      "name": "address",
+      "type": "string"
+     },
+     {
+      "name": "value_id",
+      "type": "string"
+     },
+     {
+      "name": "ref_counter",
+      "type": "int"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:737-738; src/rfd/RFManager.cpp:1132-1139"
+   },
+   "hs485d": {
+    "registration": "src/hs485d/XmlRpcMethods.cpp:547, :672",
+    "params": [
+     {
+      "name": "address",
+      "type": "string"
+     },
+     {
+      "name": "value_id",
+      "type": "string"
+     },
+     {
+      "name": "ref_counter",
+      "type": "int"
+     }
+    ],
+    "params_source": "src/hs485d/XmlRpcMethods.cpp:551-552"
+   }
+  },
+  {
+   "name": "restoreConfigToDevice",
+   "effect": "write",
+   "effect_note": "re-sends all CCU-stored configuration of the device to the device",
+   "resend_safe": true,
+   "notes": "Re-sending the same stored config leaves the same state; costs radio/bus traffic each time.",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:543, :1270",
+    "params": [
+     {
+      "name": "address",
+      "type": "string"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:546"
+   },
+   "hs485d": {
+    "registration": "src/hs485d/XmlRpcMethods.cpp:448, :674",
+    "params": [
+     {
+      "name": "address",
+      "type": "string"
+     }
+    ],
+    "params_source": "src/hs485d/XmlRpcMethods.cpp:451"
+   }
+  },
+  {
+   "name": "rssiInfo",
+   "effect": "read",
+   "resend_safe": true,
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:862, :1274",
+    "params": [],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:863-865"
+   }
+  },
+  {
+   "name": "searchDevices",
+   "effect": "write",
+   "effect_note": "scans the wired bus and adds newly found devices; returns the count found",
+   "resend_safe": true,
+   "notes": "Uncertain: classified write because the doc says it searches for new devices (src/hs485d/XmlRpcMethods.cpp:68); whether SearchDevices adds them to the device list was not read. A repeat should find no new devices; bus traffic each call.",
+   "hs485d": {
+    "registration": "src/hs485d/XmlRpcMethods.cpp:74, :659",
+    "params": [],
+    "params_source": "src/hs485d/XmlRpcMethods.cpp:75-81; src/hs485d/HS485Manager.h:50"
+   }
+  },
+  {
+   "name": "setBidcosInterface",
+   "effect": "write",
+   "effect_note": "assigns the RF interface (LAN gateway / coprocessor) a device is reached through",
+   "resend_safe": true,
+   "notes": "Absolute assignment. No RequireParams; missing roaming becomes false.",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:885, :1276",
+    "params": [
+     {
+      "name": "device_address",
+      "type": "string"
+     },
+     {
+      "name": "interface_address",
+      "type": "string"
+     },
+     {
+      "name": "roaming",
+      "type": "bool"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:888-889; src/rfd/RFManager.h:517"
+   }
+  },
+  {
+   "name": "setInstallMode",
+   "effect": "write",
+   "effect_note": "switches install (pairing) mode on/off and restarts its timer",
+   "resend_safe": true,
+   "notes": "Absolute set: KillTimer then a new timer from now (src/rfd/RFManager.cpp:581-588), so a resend restarts the countdown but leaves the same mode. Turning off also clears the whitelist serial and the temp AES key (:589-591). Bool params[0] is read without RequireParams. The cap constant value was not looked up; the doc comment says max 600 (src/rfd/XmlRpcMethods.cpp:610).",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:617, :1261",
+    "params": [
+     {
+      "name": "on",
+      "type": "bool"
+     },
+     {
+      "name": "time",
+      "type": "int",
+      "optional": true,
+      "note": "optional, default 60; capped at INSTALL_MODE_MAX_TIME"
+     },
+     {
+      "name": "mode",
+      "type": "int",
+      "optional": true,
+      "note": "OR device_serial:string (optional; int in [INSTALL_OFF..INSTALL_PUSH_DEFAULT_CONFIG], string selects whitelist pairing of that serial"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:620-649; src/rfd/RFManager.cpp:565-597"
+   }
+  },
+  {
+   "name": "setInterfaceClock",
+   "effect": "write",
+   "effect_note": "sets the clock of every RF interface",
+   "resend_safe": true,
+   "notes": "Absolute set applied to all interfaces (RFManager.cpp:1313-1318).",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:1094, :1286",
+    "params": [
+     {
+      "name": "utc_seconds",
+      "type": "int"
+     },
+     {
+      "name": "offset_minutes",
+      "type": "int"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:1097-1098; src/rfd/RFManager.cpp:1305-1319"
+   }
+  },
+  {
+   "name": "setLinkInfo",
+   "effect": "write",
+   "effect_note": "sets name/description of a link in the CCU store",
+   "resend_safe": true,
+   "notes": "Absolute set. No RequireParams; missing args become \"\".",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:458, :1255",
+    "params": [
+     {
+      "name": "sender_address",
+      "type": "string"
+     },
+     {
+      "name": "receiver_address",
+      "type": "string"
+     },
+     {
+      "name": "name",
+      "type": "string"
+     },
+     {
+      "name": "description",
+      "type": "string"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:461-462"
+   },
+   "hs485d": {
+    "registration": "src/hs485d/XmlRpcMethods.cpp:367, :664",
+    "params": [
+     {
+      "name": "sender_address",
+      "type": "string"
+     },
+     {
+      "name": "receiver_address",
+      "type": "string"
+     },
+     {
+      "name": "name",
+      "type": "string"
+     },
+     {
+      "name": "description",
+      "type": "string"
+     }
+    ],
+    "params_source": "src/hs485d/XmlRpcMethods.cpp:370-371"
+   }
+  },
+  {
+   "name": "setMetadata",
+   "effect": "write",
+   "effect_note": "stores a metadata value for an object",
+   "resend_safe": true,
+   "notes": "Absolute set.",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:985, :1279",
+    "params": [
+     {
+      "name": "object_id",
+      "type": "string"
+     },
+     {
+      "name": "data_id",
+      "type": "string"
+     },
+     {
+      "name": "value",
+      "type": "any"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:988-989; src/libhsscomm/HSSManager.h:132"
+   }
+  },
+  {
+   "name": "setRFLGWInfoLED",
+   "effect": "write",
+   "effect_note": "sets the info LED of an RF LAN gateway",
+   "resend_safe": true,
+   "notes": "Absolute set. Handler quirk: the 'else' binds to the following 'if' (src/rfd/XmlRpcMethods.cpp:1197-1200), so with exactly 1 param a false return from SetRFLGWInfoLED is NOT reported as a fault, while a wrong param count faults.",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:1191, :1292",
+    "params": [
+     {
+      "name": "state",
+      "type": "int",
+      "note": "0 off, 1 on, 2 slow blink, 3 fast blink; exactly 1 param"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:1194-1200; doc :1178-1185"
+   }
+  },
+  {
+   "name": "setTeam",
+   "effect": "write",
+   "effect_note": "assigns a channel to a team (e.g. smoke detector group)",
+   "resend_safe": true,
+   "notes": "Absolute assignment per the doc (src/rfd/XmlRpcMethods.cpp:833-834); rest of RFManager::SetTeam beyond :690 not read.",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:840, :1273",
+    "params": [
+     {
+      "name": "channel_address",
+      "type": "string"
+     },
+     {
+      "name": "team_address",
+      "type": "string",
+      "note": "\"\" = own team"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:843-844; src/rfd/RFManager.cpp:689-700"
+   }
+  },
+  {
+   "name": "setTempKey",
+   "effect": "write",
+   "effect_note": "sets the temporary AES key in the RF coprocessor",
+   "resend_safe": true,
+   "notes": "Index derived from aes_key_index_previous, not incremented per call (src/rfd/RFManager.cpp:1073-1076): absolute.",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:800, :1268",
+    "params": [
+     {
+      "name": "passphrase",
+      "type": "string",
+      "note": "\"\" clears"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:803; src/rfd/RFManager.cpp:1072-1088"
+   }
+  },
+  {
+   "name": "setValue",
+   "effect": "write",
+   "effect_note": "sets one VALUES parameter on the device (state or action)",
+   "resend_safe": false,
+   "notes": "Not resend-safe in general: on an action parameter (e.g. PRESS_SHORT) a second call triggers the action again. Absolute state parameters would be idempotent, but the method cannot tell the caller which kind it is.",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:331, :1248",
+    "params": [
+     {
+      "name": "address",
+      "type": "string"
+     },
+     {
+      "name": "value_key",
+      "type": "string"
+     },
+     {
+      "name": "value",
+      "type": "any"
+     },
+     {
+      "name": "rx_mode",
+      "type": "string",
+      "optional": true,
+      "note": "optional; only used when exactly 4 params; documented WAKEUP/BURST"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:334-343; doc :324; src/rfd/RFManager.h:148"
+   },
+   "hs485d": {
+    "registration": "src/hs485d/XmlRpcMethods.cpp:254, :657",
+    "params": [
+     {
+      "name": "address",
+      "type": "string"
+     },
+     {
+      "name": "value_key",
+      "type": "string"
+     },
+     {
+      "name": "value",
+      "type": "any"
+     }
+    ],
+    "params_source": "src/hs485d/XmlRpcMethods.cpp:257-258; src/hs485d/HS485Manager.h:46"
+   }
+  },
+  {
+   "name": "setVolatileMetadata",
+   "effect": "write",
+   "effect_note": "stores an in-memory (volatile) metadata value",
+   "resend_safe": true,
+   "notes": "Absolute set.",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:1051, :1283",
+    "params": [
+     {
+      "name": "data_id",
+      "type": "string"
+     },
+     {
+      "name": "value",
+      "type": "any"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:1054-1058"
+   }
+  },
+  {
+   "name": "system.listMethods",
+   "effect": "read",
+   "resend_safe": true,
+   "notes": "Registered by libXmlRpc's introspection switch, which rfd turns on at src/rfd/rfd.cpp:387 and hs485d at src/hs485d/hs485d.cpp:420; the answer appends system.multicall by hand (src/libXmlRpc/src/XmlRpcServer.cpp:289-298).",
+   "rfd": {
+    "registration": "src/libXmlRpc/src/XmlRpcServer.cpp:218, :262-285",
+    "params": [],
+    "params_source": "src/libXmlRpc/src/XmlRpcServer.cpp:224-235"
+   },
+   "hs485d": {
+    "registration": "src/libXmlRpc/src/XmlRpcServer.cpp:218, :262-285",
+    "params": [],
+    "params_source": "src/libXmlRpc/src/XmlRpcServer.cpp:224-235"
+   }
+  },
+  {
+   "name": "system.methodHelp",
+   "effect": "read",
+   "resend_safe": true,
+   "notes": "Same introspection switch as system.listMethods.",
+   "rfd": {
+    "registration": "src/libXmlRpc/src/XmlRpcServer.cpp:219, :262-285",
+    "params": [
+     {
+      "name": "method",
+      "type": "string"
+     }
+    ],
+    "params_source": "src/libXmlRpc/src/XmlRpcServer.cpp:246-247"
+   },
+   "hs485d": {
+    "registration": "src/libXmlRpc/src/XmlRpcServer.cpp:219, :262-285",
+    "params": [
+     {
+      "name": "method",
+      "type": "string"
+     }
+    ],
+    "params_source": "src/libXmlRpc/src/XmlRpcServer.cpp:246-247"
+   }
+  },
+  {
+   "name": "system.multicall",
+   "effect": "write",
+   "effect_note": "runs each sub-call; the effect is that of the batch",
+   "resend_safe": false,
+   "notes": "Not in the method table: the connection falls back to it (src/libXmlRpc/src/XmlRpcServerConnection.cpp:240-241). Each result is a one-element array or a fault struct (:349-356); nested system.multicall is refused (:338-348).",
+   "rfd": {
+    "registration": "src/libXmlRpc/src/XmlRpcServerConnection.cpp:240-241",
+    "params": [
+     {
+      "name": "calls",
+      "type": "array",
+      "note": "structs with methodName and params"
+     }
+    ],
+    "params_source": "src/libXmlRpc/src/XmlRpcServerConnection.cpp:313-330"
+   },
+   "hs485d": {
+    "registration": "src/libXmlRpc/src/XmlRpcServerConnection.cpp:240-241",
+    "params": [
+     {
+      "name": "calls",
+      "type": "array",
+      "note": "structs with methodName and params"
+     }
+    ],
+    "params_source": "src/libXmlRpc/src/XmlRpcServerConnection.cpp:313-330"
+   }
+  },
+  {
+   "name": "updateFirmware",
+   "effect": "write",
+   "effect_note": "starts a device firmware update",
+   "resend_safe": false,
+   "notes": "Not safe: a second call can start another flash cycle. Shapes differ: both doc comments say Array<String> devices (src/rfd/XmlRpcMethods.cpp:1103, src/hs485d/XmlRpcMethods.cpp:510), but rfd reads a single string params[0] and hs485d iterates positional params. rfd with zero params returns an empty-string result (XmlRpcServerConnection.cpp:300-302).",
+   "rfd": {
+    "registration": "src/rfd/XmlRpcMethods.cpp:1112, :1287",
+    "params": [
+     {
+      "name": "address",
+      "type": "string",
+      "note": "only params[0] is used; returns a single bool"
+     }
+    ],
+    "params_source": "src/rfd/XmlRpcMethods.cpp:1115-1116; src/rfd/RFManager.h:533"
+   },
+   "hs485d": {
+    "registration": "src/hs485d/XmlRpcMethods.cpp:519, :670",
+    "params": [
+     {
+      "name": "address",
+      "type": "string,",
+      "note": "repeated (each positional param is one device; returns array<bool>"
+     }
+    ],
+    "params_source": "src/hs485d/XmlRpcMethods.cpp:522-523; src/hs485d/HS485Manager.h:72"
+   }
+  }
+ ]
+}

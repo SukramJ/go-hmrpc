@@ -1,0 +1,36 @@
+# The CCU interface-process methods Homegear documents as client-callable,
+# read from the method index of https://ref.homegear.eu/rpc.html (each
+# method at https://ref.homegear.eu/rpc.html#<name>). Homegear-only
+# methods are out of scope. One name per line.
+activateLinkParamset
+addDevice
+addLink
+deleteDevice
+getDeviceDescription
+getInstallMode
+getLinkInfo
+getLinkPeers
+getLinks
+getMetadata
+getParamset
+getParamsetDescription
+getParamsetId
+getServiceMessages
+getValue
+getVersion
+init
+listBidcosInterfaces
+listDevices
+listTeams
+logLevel
+putParamset
+removeLink
+searchDevices
+setInstallMode
+setMetadata
+setTeam
+setValue
+system.listMethods
+system.methodHelp
+system.multicall
+updateFirmware

@@ -13,7 +13,7 @@ module and its consumers. The decision behind it is openccu-loom
 
 | Package | Content | Status |
 | --- | --- | --- |
-| `hmrpc` (root) | error model (sentinels, `Fault`, transport context), `Observer`, the method catalogue | errors, faults, observer present; catalogue planned |
+| `hmrpc` (root) | error model (sentinels, `Fault`, transport context), `Observer`, the method catalogue | present: errors, faults, observer, the XML-RPC method catalogue |
 | `value` | the value model shared by XML-RPC and BIN-RPC | present |
 | `xmlrpc` | XML-RPC codec, client, server handler and mux | planned |
 | `binrpc` | BIN-RPC codec, client, server | planned |
