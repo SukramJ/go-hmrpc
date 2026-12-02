@@ -13,8 +13,8 @@ module and its consumers. The decision behind it is openccu-loom
 
 | Package | Content | Status |
 | --- | --- | --- |
-| `hmrpc` (root) | error model (sentinels, `Fault`, transport context), `Observer`, the method catalogue | planned |
-| `value` | the value model shared by XML-RPC and BIN-RPC | planned |
+| `hmrpc` (root) | error model (sentinels, `Fault`, transport context), `Observer`, the method catalogue | errors, faults, observer present; catalogue planned |
+| `value` | the value model shared by XML-RPC and BIN-RPC | present |
 | `xmlrpc` | XML-RPC codec, client, server handler and mux | planned |
 | `binrpc` | BIN-RPC codec, client, server | planned |
 | `jsonrpc` | CCU JSON-RPC client: login, renewal, logout, method table | planned |
@@ -57,5 +57,4 @@ callback ── xmlrpc ── binrpc ── jsonrpc ── occulited
 Every error a transport returns wraps a sentinel of the root package and
 carries the transport context (protocol, method, host, interface), so a
 consumer matches with `errors.Is` / `errors.As` and still sees where the
-call went. The full table of fault codes and their sentinels will live in
-`docs/errors.md`.
+call went. [errors.md](./errors.md) lists every sentinel and fault code.

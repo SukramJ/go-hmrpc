@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 SukramJ.
+
+package hmrpc
+
+import (
+	"errors"
+	"fmt"
+)
+
+// FaultCode is the code of an XML-RPC or BIN-RPC fault. The CCU's interface
+// processes use the codes of eQ-3's published HomeMatic XML-RPC fault
+// catalogue; the two process families word their fault strings differently
+// and the HmIP process reuses one code (see [FaultUnknownDevice]). A code
+// outside the catalogue can arrive from an add-on process.
+type FaultCode int
+
+// The catalogue's fault codes. docs/errors.md lists each with the strings
+// the interface processes send.
+const (
+	// FaultGeneral (-1) is the catch-all: an interface process falls back to
+	// it when nothing more specific applies. A device that did not answer
+	// produces it, and so do many permanent conditions (an unknown method,
+	// a paramset a channel does not carry), so the code alone does not tell
+	// a transient failure from a permanent one.
+	FaultGeneral FaultCode = -1
+
+	// FaultUnknownDevice (-2): the address names a device or channel the
+	// interface process does not know. BidCos-RF words it "Unknown
+	// instance", HmIP-RF "Invalid device"; HmIP-RF also answers a getParamset
+	// for an unknown paramset name with this code.
+	FaultUnknownDevice FaultCode = -2
+
+	// FaultUnknownParamset (-3): the paramset name is not one the object
+	// carries ("Unknown paramset", "Unknown Paramset: <name>").
+	FaultUnknownParamset FaultCode = -3
+
+	// FaultAddressExpected (-4): a device address was required where a
+	// channel address, or nothing, was supplied.
+	FaultAddressExpected FaultCode = -4
+
+	// FaultInvalidParameter (-5): unknown parameter or value ("Unknown
+	// parameter", "Unknown Parameter for value key: <name>").
+	FaultInvalidParameter FaultCode = -5
+
+	// FaultOperationUnsupported (-6): the parameter does not support the
+	// requested operation.
+	FaultOperationUnsupported FaultCode = -6
+
+	// FaultUpdateNotPossible (-7): the interface cannot carry out a firmware
+	// update in its current state.
+	FaultUpdateNotPossible FaultCode = -7
+
+	// FaultDutyCycle (-8): too little duty cycle is left for the operation.
+	// BidCos-RF raises it when a firmware update would exceed the airtime
+	// budget (OpenCCU-Base src/rfd/RFDevice.cpp:1492, "not enough DutyCycle
+	// free"); no setValue or putParamset path emits it.
+	FaultDutyCycle FaultCode = -8
+
+	// FaultDeviceOutOfRange (-9): a temporary radio problem, per the
+	// catalogue.
+	FaultDeviceOutOfRange FaultCode = -9
+
+	// FaultTransmissionPending (-10): the target device is not reachable now
+	// and the command was stored as pending configuration, to be delivered
+	// when the device next contacts the access point. HmIP-RF only. Waiting
+	// does not clear it; the device making contact does.
+	FaultTransmissionPending FaultCode = -10
+)
+
+// Transient reports whether the catalogue describes the condition as one
+// that can pass without the request changing: a general failure, an
+// exhausted duty cycle, a device out of range, a transmission pending.
+// Every other code names something missing or refused. Unknown codes are
+// not transient.
+//
+// This is the protocol's classification, not a retry policy: whether to
+// repeat a call also depends on the method (see the catalogue's lost-reply
+// idempotency) and on the fault message, which a consumer may weigh.
+func (c FaultCode) Transient() bool {
+	switch c {
+	case FaultGeneral, FaultDutyCycle, FaultDeviceOutOfRange, FaultTransmissionPending:
+		return true
+	default:
+		return false
+	}
+}
+
+// Fault is an XML-RPC or BIN-RPC fault: the remote answered with an error.
+// It matches [ErrClientException].
+type Fault struct {
+	Code    FaultCode
+	Message string
+}
+
+// Error implements error.
+func (f *Fault) Error() string {
+	return fmt.Sprintf("fault %d: %s", int(f.Code), f.Message)
+}
+
+// Is reports that every fault is a client exception.
+func (f *Fault) Is(target error) bool {
+	return target == ErrClientException
+}
+
+// FaultFrom returns the fault a server answers with for err: a [*Fault] in
+// the chain of err passes through unchanged, anything else becomes
+// [FaultGeneral] with the error's text.
+func FaultFrom(err error) *Fault {
+	if f, ok := errors.AsType[*Fault](err); ok {
+		return f
+	}
+	return &Fault{Code: FaultGeneral, Message: err.Error()}
+}
