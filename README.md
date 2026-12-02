@@ -1,0 +1,49 @@
+# go-hmrpc
+
+A pure-Go implementation of the **Homematic RPC interfaces**: XML-RPC,
+BIN-RPC and the CCU's JSON-RPC API, the callback protocol a CCU pushes
+events through, and the HTTP API of an openccu-lite box.
+
+- **Complete, not a subset**: the goal is every method of every interface
+  process a CCU exposes (HmIP-RF, BidCos-RF, BidCos-Wired, HmIP-Wired,
+  VirtualDevices, CUxD), plus Homegear and openccu-lite, each backed by a
+  source and a wire fixture.
+- **Tested against real wire bytes**: golden fixtures captured from real
+  systems are the oracle, not round trips through the module's own codec.
+- **Standard library only**, no CGo, MIT licensed.
+
+> **Status: under construction.** The code moves out of
+> [openccu-loom](https://github.com/SukramJ/openccu-loom) slice by slice
+> (openccu-loom
+> [ADR 0093](https://github.com/SukramJ/openccu-loom/blob/main/docs/adr/0093-homematic-rpc-shared-module.md)).
+> There is no release yet; the API will change until v1.0.0.
+
+## Install
+
+```sh
+go get sukramj.dev/go-hmrpc
+```
+
+## Documentation
+
+- [docs/architecture.md](./docs/architecture.md) — package map and layering
+- [docs/testing.md](./docs/testing.md) — test layers, fixtures, conformance
+- [docs/provenance.md](./docs/provenance.md) — how facts about the CCU are sourced
+- API reference: [pkg.go.dev/sukramj.dev/go-hmrpc](https://pkg.go.dev/sukramj.dev/go-hmrpc)
+
+## Development
+
+```sh
+make setup   # tooling and git hooks
+make check   # vet, gofumpt, golangci-lint, tests with -race
+```
+
+Contributions come under the
+[Developer Certificate of Origin](https://developercertificate.org/):
+sign off every commit (`git commit -s`). See [CLAUDE.md](./CLAUDE.md) for
+the project's rules and [AI_POLICY.md](./AI_POLICY.md) for the policy on
+AI-assisted contributions.
+
+## License
+
+[MIT](./LICENSE)

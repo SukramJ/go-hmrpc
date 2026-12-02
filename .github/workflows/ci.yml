@@ -1,0 +1,124 @@
+# GitHub Actions CI for go-hmrpc.
+#
+# Jobs: lint (go vet + gofumpt + golangci-lint), test (race detector
+# across the OS triplet consumers build on), fuzz-smoke (10s per Fuzz
+# target — a cheap regression net between the longer `make fuzz` runs),
+# cover (per-package coverage gate), vuln (govulncheck). The repository
+# guards (doc purity, closed-firmware citations, Markdown links) run as
+# ordinary tests in ./internal/guards. Concurrency cancels stale runs on
+# the same ref so a fast-pushing developer isn't billed for outdated
+# commits.
+#
+# The module's CI does not depend on godevccu: godevccu consumes this
+# module, and a test-time dependency back would close a cycle. Interop
+# with the simulator runs in godevccu's and openccu-loom's CI.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GO_VERSION: "1.27.4"
+  # The tools below are pinned, not @latest. Dependabot tracks go.mod
+  # requires, not go-install lines in a workflow, so these are bumped by
+  # hand — deliberately: raise the version, run `make check`, and fix or
+  # justify whatever the new release finds in the same change. Keep these
+  # in step with the versions `make setup` installs.
+  GOFUMPT_VERSION: "v0.11.0"
+  GOLANGCI_LINT_VERSION: "v2.14.0"
+  GOVULNCHECK_VERSION: "v1.8.0"
+
+jobs:
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - name: go vet
+        run: go vet ./...
+      - name: gofumpt
+        run: |
+          go install mvdan.cc/gofumpt@${{ env.GOFUMPT_VERSION }}
+          diff=$(gofumpt -l .)
+          if [ -n "$diff" ]; then
+            echo "::error::gofumpt would rewrite:"
+            echo "$diff"
+            exit 1
+          fi
+      - name: golangci-lint
+        run: |
+          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@${{ env.GOLANGCI_LINT_VERSION }}
+          golangci-lint run ./...
+
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - name: go test
+        env:
+          # Race detector requires CGo; enable just for this step.
+          CGO_ENABLED: "1"
+        run: go test -race -count=1 -timeout=180s ./...
+
+  fuzz-smoke:
+    name: fuzz-smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - name: fuzz smoke (10s per Fuzz target)
+        run: make fuzz-smoke
+
+  cover-check:
+    name: cover-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - name: per-package coverage gate
+        env:
+          CGO_ENABLED: "1"
+        run: make cover-check
+
+  vuln:
+    name: vuln
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - name: govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@${{ env.GOVULNCHECK_VERSION }}
+          govulncheck ./...
