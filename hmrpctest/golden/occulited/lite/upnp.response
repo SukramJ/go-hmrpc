@@ -4,16 +4,16 @@
 		<major>1</major>
 		<minor>0</minor>
 	</specVersion>
-	<URLBase>http://571.51.6.95</URLBase>
+	<URLBase>http://636.24.6.92</URLBase>
 	<device>
 		<deviceType>urn:schemas-upnp-org:device:Basic:1</deviceType>
-		<presentationURL>http://571.51.6.95/</presentationURL>
-		<friendlyName>openccu-lite - Fmpzbwg</friendlyName>
+		<presentationURL>http://636.24.6.92/</presentationURL>
+		<friendlyName>openccu-lite - Kzlqyxq</friendlyName>
 		<manufacturer>openccu-lite</manufacturer>
-		<modelDescription>openccu-lite 3014F711A0146Z3C3241F230</modelDescription>
+		<modelDescription>openccu-lite 3014F711A0432A1F4355X892</modelDescription>
 		<modelName>openccu-lite</modelName>
-		<serialNumber>3014F711A0146Z3C3241F230</serialNumber>
-		<UDN>uuid:upnp-BasicDevice-1_0-3014F711A0146Z3C3241F230</UDN>
+		<serialNumber>3014F711A0432A1F4355X892</serialNumber>
+		<UDN>uuid:upnp-BasicDevice-1_0-3014F711A0432A1F4355X892</UDN>
 		<UPC>123456789002</UPC>
 	</device>
 </root>

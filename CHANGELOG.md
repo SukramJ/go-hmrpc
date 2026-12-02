@@ -30,6 +30,11 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `setValue` on and off on a switch channel sanctioned for live tests.
   Identifying strings are pseudonymised without changing byte length or
   character classes.
+- `hmrpctest.Conformance`: read-only checks of the interface-process
+  contract against any `hmrpc.Caller`. It runs against
+  `hmrpctest.NewFixtureServer`, which replays the captured answers and
+  refuses any request it has no capture for, and with
+  `make conformance-live` against a live CCU.
 - `cmd/hmrpc-capture`: the tool that writes that corpus. It sends only
   methods from a read allowlist, plus, on request, that single guarded
   write, which always ends with an explicit off. It refuses to write a
@@ -46,6 +51,10 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   HmIP-RF and VirtualDevices processes send, with bare results.
 
 ### Fixed
+
+- Captured channel addresses keep their channel number and their device's
+  pseudonym; before, each channel address was pseudonymised as a whole,
+  which scrambled the number and cut the tie to its device.
 
 - `system.multicall` is sent with each `methodName` untyped. The HmIP-RF
   and VirtualDevices processes never answer a batch whose method names are

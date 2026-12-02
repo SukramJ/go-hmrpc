@@ -1,2 +1,2 @@
 <?xml version="1.0" encoding="ISO-8859-1"?>
-<methodCall><methodName>getDeviceDescription</methodName><params><param><value><string>APQ7995173</string></value></param></params></methodCall>
+<methodCall><methodName>getDeviceDescription</methodName><params><param><value><string>LNP6729310</string></value></param></params></methodCall>

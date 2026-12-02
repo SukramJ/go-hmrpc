@@ -230,3 +230,21 @@ func TestReadToken(t *testing.T) {
 		t.Fatal("missing file accepted")
 	}
 }
+
+func TestChannelAddressesKeepTheirDeviceAndNumber(t *testing.T) {
+	r := newRun()
+	r.collect(value.Array{
+		value.Struct{Members: []value.Member{{Name: "ADDRESS", Value: value.String("ABC1234567")}}},
+		value.Struct{Members: []value.Member{{Name: "ADDRESS", Value: value.String("ABC1234567:1")}, {Name: "PARENT", Value: value.String("ABC1234567")}}},
+	})
+	r.pending["XYZ7654321:12"] = true
+	r.flush()
+	out := string(r.anon.Apply([]byte("ABC1234567 ABC1234567:1 XYZ7654321:12")))
+	f := strings.Fields(out)
+	if f[1] != f[0]+":1" {
+		t.Fatalf("channel %q does not extend device %q", f[1], f[0])
+	}
+	if !strings.HasSuffix(f[2], ":12") || strings.Contains(out, "ABC1234567") || strings.Contains(out, "XYZ7654321") {
+		t.Fatalf("out = %s", out)
+	}
+}

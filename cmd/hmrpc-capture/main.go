@@ -251,7 +251,11 @@ var numeric = regexp.MustCompile(`^[-+]?\d+(\.\d+)?([eE][-+]?\d+)?$`)
 func (r *run) flush() {
 	for t := range r.pending {
 		if serial.MatchString(t) && strings.ContainsAny(t, "0123456789") {
-			r.anon.Add(t) // an address, even when it reads as a number
+			// An address, even when it reads as a number. Only the device
+			// part is replaced: the channel number is structure, and a
+			// channel must keep its device's pseudonym.
+			dev, _, _ := strings.Cut(t, ":")
+			r.anon.Add(dev)
 			continue
 		}
 		if r.vocab[t] || numeric.MatchString(t) || len(t) < 3 {
@@ -625,11 +629,13 @@ func (r *run) walk(member string, v value.Value) {
 	}
 }
 
-// addWithChannel records s and, for a channel address, its device part, so
-// that both forms are replaced consistently.
+// addWithChannel records s; for a channel address it records only the
+// device part, so the device and its channels share one pseudonym and the
+// channel number stays.
 func (r *run) addWithChannel(s string) {
 	if dev, _, ok := strings.Cut(s, ":"); ok && serial.MatchString(dev) {
 		r.pending[dev] = true
+		return
 	}
 	r.pending[s] = true
 }
