@@ -56,7 +56,9 @@ func run(src, out string) error {
 	if err != nil {
 		return err
 	}
-	rev, err := exec.CommandContext(context.Background(), "git", "-C", src, "log", "-1", "--format=%h").Output() //nolint:gosec // a developer-supplied path
+	cmd := exec.CommandContext(context.Background(), "git", "-C", src, "log", "-1", "--format=%h") //nolint:gosec // a developer-supplied path
+	cmd.Env = gitEnv()
+	rev, err := cmd.Output()
 	if err != nil {
 		return fmt.Errorf("read the OpenCCU-Base revision: %w", err)
 	}
@@ -65,6 +67,20 @@ func run(src, out string) error {
 		return err
 	}
 	return os.WriteFile(out, code, 0o600)
+}
+
+// gitEnv is the environment without the variables git sets for a hook.
+// Inside a hook, GIT_DIR and its companions point at the committing
+// repository and would override -C, so the revision read would be that
+// repository's rather than the source tree's.
+func gitEnv() []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "GIT_") {
+			env = append(env, kv)
+		}
+	}
+	return env
 }
 
 func parse(raw []byte) ([]method, error) {

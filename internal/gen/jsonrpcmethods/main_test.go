@@ -4,9 +4,11 @@
 package main
 
 import (
+	"context"
 	"go/parser"
 	"go/token"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -125,5 +127,67 @@ func TestRunRefusesAnUnparsableMethodTable(t *testing.T) {
 	}
 	if err := run(src, filepath.Join(t.TempDir(), "out.go")); err == nil || !strings.Contains(err.Error(), "outside a block") {
 		t.Fatalf("err = %v, want a parse error", err)
+	}
+}
+
+func sourceTree(t *testing.T, table string, commit bool) string {
+	t.Helper()
+	src := t.TempDir()
+	dir := filepath.Join(src, "www", "api")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "methods.conf"), []byte(table), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !commit {
+		return src
+	}
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"add", "."},
+		{"-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "t"},
+	} {
+		cmd := exec.CommandContext(context.Background(), "git", append([]string{"-C", src}, args...)...)
+		cmd.Env = gitEnv()
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Skipf("git unavailable: %v %s", err, out)
+		}
+	}
+	return src
+}
+
+func TestRunWritesTheCatalogueWithTheSourceRevision(t *testing.T) {
+	t.Parallel()
+	src := sourceTree(t, sampleTable, true)
+	out := filepath.Join(t.TempDir(), "methods_gen.go")
+	if err := run(src, out); err != nil {
+		t.Fatal(err)
+	}
+	code, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	revCmd := exec.CommandContext(context.Background(), "git", "-C", src, "log", "-1", "--format=%h")
+	revCmd.Env = gitEnv()
+	rev, _ := revCmd.Output()
+	if !strings.Contains(string(code), strings.TrimSpace(string(rev))) || !strings.Contains(string(code), `"Interface.isPresent"`) {
+		t.Fatalf("catalogue lacks the revision or a method:\n%s", code)
+	}
+}
+
+func TestRunNeedsAGitCheckout(t *testing.T) {
+	t.Parallel()
+	src := sourceTree(t, sampleTable, false)
+	if err := run(src, filepath.Join(t.TempDir(), "out.go")); err == nil || !strings.Contains(err.Error(), "revision") {
+		t.Fatalf("err = %v, want a revision error", err)
+	}
+}
+
+func TestRunRefusesAnUnknownLevelInTheTable(t *testing.T) {
+	t.Parallel()
+	src := sourceTree(t, "A.b {\n  LEVEL WIZARD\n}\n", true)
+	if err := run(src, filepath.Join(t.TempDir(), "out.go")); err == nil {
+		t.Fatal("unknown level accepted")
 	}
 }
