@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 SukramJ.
+
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	hmrpc "sukramj.dev/go-hmrpc"
+	"sukramj.dev/go-hmrpc/internal/anon"
+	"sukramj.dev/go-hmrpc/jsonrpc"
+	"sukramj.dev/go-hmrpc/value"
+)
+
+func newRun() *run {
+	return &run{anon: anon.New([]byte("k")), stats: map[string]int{}, vocab: map[string]bool{}, pending: map[string]bool{}}
+}
+
+// TestReadMethodsHoldNoWrite keeps the allowlist free of anything that
+// changes state on the CCU: the tool runs against a live installation.
+func TestReadMethodsHoldNoWrite(t *testing.T) {
+	writePrefixes := []string{"set", "put", "init", "add", "delete", "remove", "report", "install", "change", "activate", "update", "restore", "clear", "abort", "determine", "rssi", "ping", "logLevel"}
+	for m := range readMethods {
+		name := m[strings.LastIndex(m, ".")+1:]
+		for _, p := range writePrefixes {
+			if strings.HasPrefix(strings.ToLower(name), strings.ToLower(p)) {
+				t.Errorf("%s looks like a write", m)
+			}
+		}
+	}
+}
+
+func TestGuardStopsAMethodOutsideTheAllowlist(t *testing.T) {
+	r := newRun()
+	r.guard("getValue")
+	defer func() {
+		if recover() == nil {
+			t.Fatal("setValue passed the guard")
+		}
+	}()
+	r.guard("setValue")
+}
+
+func TestCollectAndFlushReplaceIdentifyingStrings(t *testing.T) {
+	r := newRun()
+	r.vocab["STATE"] = true
+	r.collect(value.Array{value.Struct{Members: []value.Member{
+		{Name: "ADDRESS", Value: value.String("ABC1234567:1")},
+		{Name: "NAME", Value: value.String("Küche Licht")},
+		{Name: "TYPE", Value: value.String("HMIP-PS")},
+		{Name: "value", Value: value.String("12.5")},
+		{Name: "info", Value: value.String("ok")},
+		{Name: "description", Value: value.String("STATE")},
+	}}})
+	var js any
+	_ = json.Unmarshal([]byte(`{"address":"XYZ9876543210","name":"Bad","list":["0001234567"]}`), &js)
+	r.collectJSON("", js)
+	r.flush()
+	raw := []byte("ABC1234567:1 ABC1234567 Küche Licht XYZ9876543210 0001234567 Bad HMIP-PS 12.5 ok STATE")
+	out := string(r.anon.Apply(raw))
+	for _, gone := range []string{"ABC1234567", "Küche Licht", "XYZ9876543210", "0001234567", "Bad"} {
+		if strings.Contains(out, gone) {
+			t.Errorf("%q survived: %s", gone, out)
+		}
+	}
+	for _, kept := range []string{"HMIP-PS", "12.5", "ok", "STATE"} {
+		if !strings.Contains(out, kept) {
+			t.Errorf("%q was replaced: %s", kept, out)
+		}
+	}
+	if len(r.skipped) != 3 {
+		t.Errorf("skipped = %q", r.skipped)
+	}
+}
+
+func TestWriteStoresBlobsAndIndex(t *testing.T) {
+	dir := t.TempDir()
+	r := newRun()
+	r.anon.Add("Secret Room")
+	big := bytes.Repeat([]byte("x"), 70<<10)
+	r.out = []*Exchange{
+		{Name: "a/b", Protocol: "xmlrpc", Target: "HmIP-RF", Method: "m", req: []byte("Secret Room"), resp: []byte("<ok/>")},
+		{Name: "big", Protocol: "jsonrpc", Target: "api", Method: "n", req: []byte("{}"), resp: append(big, 0xE4)},
+	}
+	if err := r.write(dir); err != nil {
+		t.Fatal(err)
+	}
+	req, err := os.ReadFile(filepath.Join(dir, "xmlrpc", "HmIP-RF", "a_b.request"))
+	if err != nil || strings.Contains(string(req), "Secret") || len(req) != len("Secret Room") {
+		t.Fatalf("request %q, %v", req, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "jsonrpc", "api", "big.response.gz")); err != nil {
+		t.Fatal(err)
+	}
+	var idx []Exchange
+	raw, _ := os.ReadFile(filepath.Join(dir, "index.json"))
+	if err := json.Unmarshal(raw, &idx); err != nil || len(idx) != 2 {
+		t.Fatalf("index %s, %v", raw, err)
+	}
+}
+
+func TestWriteRefusesWhenAnOriginalSurvives(t *testing.T) {
+	dir := t.TempDir()
+	r := newRun()
+	// A replacement that contains its original leaves it in the bytes.
+	r.anon.AddFixed("abc", "xabcx")
+	r.out = []*Exchange{{Name: "n", Protocol: "xmlrpc", Target: "t", req: []byte("abc")}}
+	if err := r.write(dir); err == nil || !strings.Contains(err.Error(), "nothing written") {
+		t.Fatalf("err = %v", err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Fatalf("wrote %d entries despite a leak", len(entries))
+	}
+}
+
+func TestReadCred(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "cred")
+	_ = os.WriteFile(p, []byte("# comment\nCCU_USER=\"u\"\nCCU_PASS='p'\n"), 0o600)
+	if u, pw, err := readCred(p); err != nil || u != "u" || pw != "p" {
+		t.Fatalf("%q %q %v", u, pw, err)
+	}
+	_ = os.WriteFile(p, []byte("CCU_USER=u\n"), 0o600)
+	if _, _, err := readCred(p); err == nil {
+		t.Fatal("missing password accepted")
+	}
+	if _, _, err := readCred(filepath.Join(t.TempDir(), "none")); err == nil {
+		t.Fatal("missing file accepted")
+	}
+}
+
+func TestErrorClassNamesTheSentinelOnly(t *testing.T) {
+	for want, err := range map[string]error{
+		"fault -2":                 &hmrpc.Fault{Code: -2, Message: "Bücherregal"},
+		"json-rpc error 401":       &jsonrpc.Error{Code: 401, Message: "x"},
+		hmrpc.ErrReplyLost.Error(): errors.Join(hmrpc.ErrReplyLost, errors.New("10.0.0.1")),
+		"error":                    errors.New("host 10.0.0.1"),
+	} {
+		if got := errorClass(err); got != want {
+			t.Errorf("errorClass(%v) = %q, want %q", err, got, want)
+		}
+	}
+}
+
+func TestDeviceListHelpers(t *testing.T) {
+	d := func(a string) value.Value {
+		return value.Struct{Members: []value.Member{{Name: "ADDRESS", Value: value.String(a)}}}
+	}
+	devs := value.Array{d("DEV0000001"), d("DEV0000001:0"), d("DEV0000001:1"), d("DEV0000001:2"), d("DEV0000002:1"), value.Struct{}}
+	if dev, ch := pick(devs); dev != "DEV0000001" || ch != "DEV0000001:1" {
+		t.Fatalf("pick = %s %s", dev, ch)
+	}
+	if got := channels(devs, 5); strings.Join(got, ",") != "DEV0000001:1,DEV0000002:1" {
+		t.Fatalf("channels = %v", got)
+	}
+	if got := channels(devs, 1); len(got) != 1 {
+		t.Fatalf("channels limit = %v", got)
+	}
+	if firstKey(d("x")) != "ADDRESS" || firstKey(value.Struct{}) != "" || firstKey(value.Int(1)) != "" {
+		t.Fatal("firstKey")
+	}
+	if sanitize("a/b c:d") != "a_b_c_d" {
+		t.Fatal("sanitize")
+	}
+}

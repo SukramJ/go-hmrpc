@@ -1,0 +1,643 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 SukramJ.
+
+// Command hmrpc-capture records the wire bytes a live CCU answers with and
+// writes them, pseudonymised, as golden fixtures.
+//
+// It only reads: every call it makes is on a fixed allowlist of read
+// methods, and the faults it records come from reads of things that do not
+// exist. It never calls init, so no callback is registered.
+//
+//	go run ./cmd/hmrpc-capture -host 172.0.2.1 -cred ../ccu.cred -out hmrpctest/golden
+//
+// The credential file holds CCU_USER=… and CCU_PASS=… lines. The run aborts
+// without writing anything when any original identifying string (address,
+// name, credential, session id, host) survives in any fixture byte.
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/rand"
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	hmrpc "sukramj.dev/go-hmrpc"
+	"sukramj.dev/go-hmrpc/binrpc"
+	"sukramj.dev/go-hmrpc/internal/anon"
+	"sukramj.dev/go-hmrpc/jsonrpc"
+	"sukramj.dev/go-hmrpc/value"
+	"sukramj.dev/go-hmrpc/xmlrpc"
+)
+
+// readMethods is every method the tool may send. A method outside it is a
+// programming error and stops the run before anything goes out.
+var readMethods = map[string]bool{
+	"system.listMethods": true, "system.multicall": true, "listDevices": true,
+	"getDeviceDescription": true, "getParamsetDescription": true, "getParamset": true,
+	"getValue": true, "getLinks": true, "getLinkPeers": true, "listBidcosInterfaces": true,
+	"getServiceMessages": true, "getInstallMode": true, "getVersion": true,
+	"Session.login": true, "Session.logout": true, "Interface.listInterfaces": true,
+	"Room.getAll": true, "Subsection.getAll": true, "Program.getAll": true, "SysVar.getAll": true,
+	"Device.listAllDetail": true, "CCU.getVersion": true, "Interface.getValue": true,
+	"Interface.isPresent": true, "system.notAMethod": true, "ReGa.runScript": true,
+}
+
+// callTimeout bounds one call, so a peer that never answers costs one
+// call, not the run.
+const callTimeout = time.Minute
+
+// readScript is the only ReGa script the tool runs; it writes a constant.
+const readScript = `Write("ok");`
+
+// Exchange is one recorded call.
+type Exchange struct {
+	Name        string `json:"name"`
+	Protocol    string `json:"protocol"`
+	Target      string `json:"target"`
+	Method      string `json:"method"`
+	Status      int    `json:"status,omitempty"`
+	ContentType string `json:"content_type,omitempty"`
+	Request     string `json:"request"`
+	Response    string `json:"response"`
+	Error       string `json:"error,omitempty"`
+	req, resp   []byte
+}
+
+type recorder struct {
+	mu   sync.Mutex
+	last *Exchange
+}
+
+// RoundTrip records the raw bodies of one HTTP exchange.
+func (r *recorder) RoundTrip(req *http.Request) (*http.Response, error) {
+	var body []byte
+	if req.Body != nil {
+		b, err := io.ReadAll(req.Body)
+		if err != nil {
+			return nil, err
+		}
+		body = b
+		req.Body = io.NopCloser(bytes.NewReader(b))
+	}
+	resp, err := transport.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if err != nil {
+		return nil, err
+	}
+	resp.Body = io.NopCloser(bytes.NewReader(raw))
+	r.mu.Lock()
+	r.last = &Exchange{Status: resp.StatusCode, ContentType: resp.Header.Get("Content-Type"), req: body, resp: raw}
+	r.mu.Unlock()
+	return resp, nil
+}
+
+func (r *recorder) take() *Exchange {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e := r.last
+	r.last = nil
+	if e == nil {
+		e = &Exchange{}
+	}
+	return e
+}
+
+var transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} //nolint:gosec // a CCU serves a self-signed certificate
+
+// tapConn records the bytes of one BIN-RPC connection.
+type tapConn struct {
+	net.Conn
+	rec *binTap
+}
+
+type binTap struct {
+	mu     sync.Mutex
+	wr, rd bytes.Buffer
+}
+
+func (c tapConn) Write(p []byte) (int, error) {
+	c.rec.mu.Lock()
+	c.rec.wr.Write(p)
+	c.rec.mu.Unlock()
+	return c.Conn.Write(p)
+}
+
+func (c tapConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	c.rec.mu.Lock()
+	c.rec.rd.Write(p[:n])
+	c.rec.mu.Unlock()
+	return n, err
+}
+
+type run struct {
+	host  string
+	user  string
+	pass  string
+	rec   recorder
+	out   []*Exchange
+	anon  *anon.Mapper
+	ctx   context.Context
+	stats map[string]int
+	// vocab holds the words the wire grammar uses (member names, JSON
+	// keys, tags, method names); a token equal to one is never replaced,
+	// or the replacement would corrupt the document.
+	vocab   map[string]bool
+	pending map[string]bool
+	skipped []string
+}
+
+func main() {
+	host := flag.String("host", "", "CCU address")
+	cred := flag.String("cred", "", "file with CCU_USER= and CCU_PASS= lines")
+	out := flag.String("out", "hmrpctest/golden", "fixture directory")
+	only := flag.String("only", "xml,json", "comma-separated parts to capture: xml, bin, json")
+	flag.Parse()
+	if err := capture(*host, *cred, *out, *only); err != nil {
+		fmt.Fprintln(os.Stderr, "hmrpc-capture:", err)
+		os.Exit(1)
+	}
+}
+
+func capture(host, credFile, outDir, only string) error {
+	if host == "" || credFile == "" {
+		return errors.New("-host and -cred are required")
+	}
+	user, pass, err := readCred(credFile)
+	if err != nil {
+		return err
+	}
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	r := &run{host: host, user: user, pass: pass, anon: anon.New(key), ctx: ctx, stats: map[string]int{}, vocab: map[string]bool{}, pending: map[string]bool{}}
+	for _, w := range strings.Fields("methodCall methodResponse methodName params param value i4 int boolean string double dateTime.iso8601 base64 struct member name array data nil fault faultCode faultString result error id version jsonrpc code message true false null") {
+		r.vocab[w] = true
+	}
+	for m := range readMethods {
+		r.vocab[m] = true
+	}
+	r.anon.Add(host)
+	// Credentials travel only in the JSON-RPC login body, which has no
+	// length prefix, so they are replaced outright.
+	r.anon.AddFixed(pass, "password")
+	r.anon.AddFixed(user, "user")
+	on := func(part string) bool { return strings.Contains(","+only+",", ","+part+",") }
+	if on("xml") {
+		r.xml("BidCoS-RF", "http://"+host+":2001/")
+		r.xml("HmIP-RF", "http://"+host+":2010/")
+		r.xml("VirtualDevices", "http://"+host+":9292/groups")
+	}
+	if on("bin") {
+		r.bin("BidCoS-RF", net.JoinHostPort(host, "2001"))
+	}
+	if on("json") {
+		r.json("https://" + host + "/api/homematic.cgi")
+	}
+	r.flush()
+	return r.write(outDir)
+}
+
+var numeric = regexp.MustCompile(`^[-+]?\d+(\.\d+)?([eE][-+]?\d+)?$`)
+
+// flush hands every pending token that is safe to replace to the mapper.
+// An address is always replaced. Any other token is kept when it is a word
+// of the grammar, a number, or shorter than three bytes; those are listed
+// for review.
+func (r *run) flush() {
+	for t := range r.pending {
+		if serial.MatchString(t) && strings.ContainsAny(t, "0123456789") {
+			r.anon.Add(t) // an address, even when it reads as a number
+			continue
+		}
+		if r.vocab[t] || numeric.MatchString(t) || len(t) < 3 {
+			r.skipped = append(r.skipped, t)
+			continue
+		}
+		r.anon.Add(t)
+	}
+	sort.Strings(r.skipped)
+}
+
+func readCred(path string) (user, pass string, err error) {
+	f, err := os.Open(path) //nolint:gosec // a developer-supplied path
+	if err != nil {
+		return "", "", err
+	}
+	defer func() { _ = f.Close() }()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		k, v, ok := strings.Cut(strings.TrimSpace(sc.Text()), "=")
+		if !ok {
+			continue
+		}
+		v = strings.Trim(v, `"'`)
+		switch k {
+		case "CCU_USER":
+			user = v
+		case "CCU_PASS":
+			pass = v
+		}
+	}
+	if user == "" || pass == "" {
+		return "", "", errors.New("credential file lacks CCU_USER or CCU_PASS")
+	}
+	return user, pass, sc.Err()
+}
+
+func (r *run) guard(method string) {
+	if !readMethods[method] {
+		panic("hmrpc-capture: " + method + " is not a read method")
+	}
+}
+
+func (r *run) keep(e *Exchange, proto, target, name, method string, callErr error) {
+	e.Protocol, e.Target, e.Name, e.Method = proto, target, name, method
+	if callErr != nil {
+		e.Error = errorClass(callErr)
+		if os.Getenv("HMRPC_CAPTURE_DEBUG") != "" {
+			fmt.Fprintf(os.Stderr, "  debug: %v\n", callErr)
+		}
+	}
+	r.out = append(r.out, e)
+	fmt.Fprintf(os.Stderr, "%-8s %-15s %-40s %7d bytes %s\n", proto, target, name, len(e.resp), e.Error)
+}
+
+// errorClass names the sentinel an error matches, never its text, which may
+// carry identifying detail.
+func errorClass(err error) string {
+	if f, ok := errors.AsType[*hmrpc.Fault](err); ok {
+		return fmt.Sprintf("fault %d", f.Code)
+	}
+	if je, ok := errors.AsType[*jsonrpc.Error](err); ok {
+		return fmt.Sprintf("json-rpc error %d", je.Code)
+	}
+	for _, s := range []error{hmrpc.ErrAuthFailure, hmrpc.ErrReplyLost, hmrpc.ErrNoConnection, hmrpc.ErrMalformed, hmrpc.ErrInternalBackendException, hmrpc.ErrClientException} {
+		if errors.Is(err, s) {
+			return s.Error()
+		}
+	}
+	return "error"
+}
+
+func (r *run) xml(iface, url string) {
+	c, err := xmlrpc.NewClient(url, xmlrpc.WithHTTPClient(&http.Client{Transport: &r.rec, Timeout: time.Minute}),
+		xmlrpc.WithBasicAuth(r.user, r.pass), xmlrpc.WithInterface(iface), xmlrpc.WithResponseLimit(64<<20))
+	if err != nil {
+		panic(err)
+	}
+	call := func(name, method string, params ...value.Value) value.Value {
+		r.guard(method)
+		ctx, cancel := context.WithTimeout(r.ctx, callTimeout)
+		v, err := c.Call(ctx, method, params...)
+		cancel()
+		r.keep(r.rec.take(), "xmlrpc", iface, name, method, err)
+		r.collect(v)
+		return v
+	}
+	call("system.listMethods", "system.listMethods")
+	devs := call("listDevices", "listDevices")
+	addr, ch := pick(devs)
+	if addr == "" {
+		return
+	}
+	call("getDeviceDescription", "getDeviceDescription", value.String(addr))
+	call("getParamsetDescription_MASTER", "getParamsetDescription", value.String(addr), value.String("MASTER"))
+	if ch != "" {
+		call("getParamsetDescription_VALUES", "getParamsetDescription", value.String(ch), value.String("VALUES"))
+		var p string
+		for i, cand := range channels(devs, 12) {
+			name := "getParamset_VALUES"
+			if i > 0 {
+				name = fmt.Sprintf("getParamset_VALUES_%d", i)
+			}
+			vals := call(name, "getParamset", value.String(cand), value.String("VALUES"))
+			if p = firstKey(vals); p != "" {
+				ch = cand
+				break
+			}
+		}
+		if p != "" {
+			call("getValue", "getValue", value.String(ch), value.String(p))
+			call("system.multicall_valid", "system.multicall", value.Array{
+				getValueCall(value.String(ch), value.String(p)),
+				getValueCall(value.String(ch), value.String(p)),
+			})
+			call("system.multicall", "system.multicall", value.Array{
+				getValueCall(value.String(ch), value.String(p)),
+				getValueCall(value.String("XXX0000000:1"), value.String(p)),
+			})
+		}
+		call("getLinks", "getLinks", value.String(ch), value.Int(0))
+	}
+	call("fault_unknown_device", "getValue", value.String("XXX0000000:1"), value.String("STATE"))
+	call("fault_unknown_paramset", "getParamset", value.String(addr), value.String("NO_SUCH_SET"))
+	call("fault_unknown_method", "system.notAMethod")
+	call("getServiceMessages", "getServiceMessages")
+	call("getInstallMode", "getInstallMode")
+	call("getVersion", "getVersion")
+	if iface == "BidCoS-RF" {
+		call("listBidcosInterfaces", "listBidcosInterfaces")
+	}
+}
+
+// getValueCall is one getValue entry of a system.multicall batch.
+func getValueCall(params ...value.Value) value.Value {
+	return value.Struct{Members: []value.Member{
+		{Name: "methodName", Value: value.String("getValue")},
+		{Name: "params", Value: value.Array(params)},
+	}}
+}
+
+func (r *run) bin(iface, addr string) {
+	tap := &binTap{}
+	dial := func(ctx context.Context, network, a string) (net.Conn, error) {
+		var d net.Dialer
+		conn, err := d.DialContext(ctx, network, a)
+		if err != nil {
+			return nil, err
+		}
+		tap.mu.Lock()
+		tap.wr.Reset()
+		tap.rd.Reset()
+		tap.mu.Unlock()
+		return tapConn{Conn: conn, rec: tap}, nil
+	}
+	c, err := binrpc.NewClient(addr, binrpc.WithDialer(dial), binrpc.WithInterface(iface), binrpc.WithResponseLimit(64<<20))
+	if err != nil {
+		panic(err)
+	}
+	call := func(name, method string, params ...value.Value) value.Value {
+		r.guard(method)
+		ctx, cancel := context.WithTimeout(r.ctx, callTimeout)
+		v, err := c.Call(ctx, method, params...)
+		cancel()
+		tap.mu.Lock()
+		e := &Exchange{req: bytes.Clone(tap.wr.Bytes()), resp: bytes.Clone(tap.rd.Bytes())}
+		tap.mu.Unlock()
+		r.keep(e, "binrpc", iface, name, method, err)
+		r.collect(v)
+		return v
+	}
+	call("system.listMethods", "system.listMethods")
+	devs := call("listDevices", "listDevices")
+	addr0, ch := pick(devs)
+	if addr0 == "" {
+		return
+	}
+	call("getDeviceDescription", "getDeviceDescription", value.String(addr0))
+	if ch != "" {
+		call("getParamsetDescription_VALUES", "getParamsetDescription", value.String(ch), value.String("VALUES"))
+		vals := call("getParamset_VALUES", "getParamset", value.String(ch), value.String("VALUES"))
+		if p := firstKey(vals); p != "" {
+			call("system.multicall", "system.multicall", value.Array{
+				getValueCall(value.String(ch), value.String(p)),
+				getValueCall(value.String("XXX0000000:1"), value.String(p)),
+			})
+		}
+	}
+	call("fault_unknown_device", "getValue", value.String("XXX0000000:1"), value.String("STATE"))
+}
+
+func (r *run) json(endpoint string) {
+	c, err := jsonrpc.NewClient(endpoint, jsonrpc.WithHTTPClient(&http.Client{Transport: &r.rec, Timeout: time.Minute}),
+		jsonrpc.WithCredentials(r.user, r.pass), jsonrpc.WithResponseLimit(128<<20))
+	if err != nil {
+		panic(err)
+	}
+	call := func(name, method string, params jsonrpc.Params) {
+		r.guard(method)
+		var out any
+		ctx, cancel := context.WithTimeout(r.ctx, callTimeout)
+		err := c.Call(ctx, method, params, &out)
+		cancel()
+		r.keep(r.rec.take(), "jsonrpc", "api", name, method, err)
+		r.collectJSON("", out)
+	}
+	// The first call logs in; record the login exchange on its own.
+	r.guard("Session.login")
+	if err := c.EnsureSession(r.ctx); err != nil {
+		r.keep(r.rec.take(), "jsonrpc", "api", "Session.login", "Session.login", err)
+		return
+	}
+	login := r.rec.take()
+	r.keep(login, "jsonrpc", "api", "Session.login", "Session.login", nil)
+	r.anon.Add(c.SessionID())
+	call("Interface.listInterfaces", "Interface.listInterfaces", nil)
+	call("Interface.isPresent", "Interface.isPresent", jsonrpc.Params{"interface": "HmIP-RF"})
+	call("Room.getAll", "Room.getAll", nil)
+	call("Subsection.getAll", "Subsection.getAll", nil)
+	call("Program.getAll", "Program.getAll", nil)
+	call("SysVar.getAll", "SysVar.getAll", nil)
+	call("Device.listAllDetail", "Device.listAllDetail", nil)
+	call("CCU.getVersion", "CCU.getVersion", nil)
+	call("ReGa.runScript", "ReGa.runScript", jsonrpc.Params{"script": readScript})
+	call("error_method_not_found", "system.notAMethod", nil)
+	call("error_missing_argument", "Interface.getValue", jsonrpc.Params{"interface": "HmIP-RF"})
+	r.guard("Session.logout")
+	err = c.Logout(r.ctx)
+	r.keep(r.rec.take(), "jsonrpc", "api", "Session.logout", "Session.logout", err)
+}
+
+// pick returns the first device address and its first channel from a
+// listDevices answer.
+func pick(devs value.Value) (dev, ch string) {
+	arr, _ := value.AsArray(devs)
+	for _, d := range arr {
+		a, err := value.Field[value.String](d, "ADDRESS")
+		if err != nil {
+			continue
+		}
+		if !strings.Contains(string(a), ":") && dev == "" {
+			dev = string(a)
+		}
+		if strings.HasSuffix(string(a), ":1") && ch == "" {
+			ch = string(a)
+		}
+	}
+	return dev, ch
+}
+
+// channels returns up to n channel addresses from a listDevices answer,
+// the first channel other than :0 of each device.
+func channels(devs value.Value, n int) []string {
+	var out []string
+	seen := map[string]bool{}
+	arr, _ := value.AsArray(devs)
+	for _, d := range arr {
+		a, err := value.Field[value.String](d, "ADDRESS")
+		if err != nil || !strings.Contains(string(a), ":") || strings.HasSuffix(string(a), ":0") {
+			continue
+		}
+		dev, _, _ := strings.Cut(string(a), ":")
+		if seen[dev] {
+			continue
+		}
+		seen[dev] = true
+		out = append(out, string(a))
+		if len(out) == n {
+			break
+		}
+	}
+	return out
+}
+
+func firstKey(v value.Value) string {
+	s, err := value.AsStruct(v)
+	if err != nil || len(s.Members) == 0 {
+		return ""
+	}
+	return s.Members[0].Name
+}
+
+// serial matches device and channel addresses: 10 to 14 letters or digits
+// with at least one digit, optionally a channel suffix.
+var serial = regexp.MustCompile(`^[A-Za-z0-9]{10,14}(:\d+)?$`)
+
+// identifyingMembers are the struct members whose string values name a
+// device, a person's room, or anything else not to publish.
+var identifyingMembers = map[string]bool{
+	"ADDRESS": true, "PARENT": true, "CHILDREN": true, "INTERFACE_ADDRESS": true,
+	"name": true, "description": true, "value": true, "valueList": true,
+	"valueName0": true, "valueName1": true, "address": true, "info": true,
+	"username": true, "password": true, "sender": true, "receiver": true,
+	"SENDER": true, "RECEIVER": true, "DESCRIPTION": true, "NAME": true,
+}
+
+func (r *run) collect(v value.Value) { r.walk("", v) }
+
+func (r *run) walk(member string, v value.Value) {
+	switch x := v.(type) {
+	case value.String:
+		s := string(x)
+		if identifyingMembers[member] || (serial.MatchString(s) && strings.ContainsAny(s, "0123456789")) {
+			r.addWithChannel(s)
+		}
+	case value.Struct:
+		for _, m := range x.Members {
+			r.vocab[m.Name] = true
+			r.walk(m.Name, m.Value)
+		}
+	case value.Array:
+		for _, e := range x {
+			r.walk(member, e)
+		}
+	}
+}
+
+// addWithChannel records s and, for a channel address, its device part, so
+// that both forms are replaced consistently.
+func (r *run) addWithChannel(s string) {
+	if dev, _, ok := strings.Cut(s, ":"); ok && serial.MatchString(dev) {
+		r.pending[dev] = true
+	}
+	r.pending[s] = true
+}
+
+func (r *run) collectJSON(key string, v any) {
+	switch x := v.(type) {
+	case string:
+		if identifyingMembers[key] || (serial.MatchString(x) && strings.ContainsAny(x, "0123456789")) {
+			r.addWithChannel(x)
+		}
+	case map[string]any:
+		for k, e := range x {
+			r.vocab[k] = true
+			r.collectJSON(k, e)
+		}
+	case []any:
+		for _, e := range x {
+			r.collectJSON(key, e)
+		}
+	}
+}
+
+// write pseudonymises every exchange, proves no original survived, and
+// only then writes the fixtures and their index.
+func (r *run) write(dir string) error {
+	for _, e := range r.out {
+		e.req, e.resp = r.anon.Apply(e.req), r.anon.Apply(e.resp)
+		if leaks := append(r.anon.Leaks(e.req), r.anon.Leaks(e.resp)...); len(leaks) > 0 {
+			return fmt.Errorf("%s/%s/%s: %d identifying strings survived; nothing written", e.Protocol, e.Target, e.Name, len(leaks))
+		}
+		if !utf8.Valid(e.resp) && e.Protocol == "jsonrpc" {
+			fmt.Fprintf(os.Stderr, "note: %s answered ISO-8859-1 (%d bytes)\n", e.Name, len(e.resp))
+		}
+	}
+	for _, e := range r.out {
+		base := filepath.Join(e.Protocol, sanitize(e.Target), sanitize(e.Name))
+		var err error
+		if e.Request, err = writeBlob(dir, base+".request", e.req); err != nil {
+			return err
+		}
+		if e.Response, err = writeBlob(dir, base+".response", e.resp); err != nil {
+			return err
+		}
+	}
+	sort.Slice(r.out, func(i, j int) bool { return r.out[i].Request < r.out[j].Request })
+	idx, err := json.MarshalIndent(r.out, "", "  ")
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "pseudonymised %d identifying strings in %d exchanges; kept %d short or structural ones\n", r.anon.Len(), len(r.out), len(r.skipped))
+	if os.Getenv("HMRPC_CAPTURE_SHOW_KEPT") != "" {
+		fmt.Fprintf(os.Stderr, "kept: %q\n", r.skipped)
+	}
+	return os.WriteFile(filepath.Join(dir, "index.json"), append(idx, '\n'), 0o600)
+}
+
+func sanitize(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '/' || r == ' ' || r == ':' {
+			return '_'
+		}
+		return r
+	}, s)
+}
+
+// writeBlob writes b under name, gzip-compressed above 64 KiB, and returns
+// the path relative to dir.
+func writeBlob(dir, name string, b []byte) (string, error) {
+	if len(b) > 64<<10 {
+		name += ".gz"
+		var buf bytes.Buffer
+		zw := gzip.NewWriter(&buf)
+		zw.ModTime = time.Time{}
+		if _, err := zw.Write(b); err != nil {
+			return "", err
+		}
+		if err := zw.Close(); err != nil {
+			return "", err
+		}
+		b = buf.Bytes()
+	}
+	path := filepath.Join(dir, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return "", err
+	}
+	return filepath.ToSlash(name), os.WriteFile(path, b, 0o600)
+}
