@@ -33,14 +33,14 @@ library: it runs a script the caller supplies.
 | Fact | Witness |
 | --- | --- |
 | A request is `{"jsonrpc":"1.1","method":…,"params":{…},"id":0}`; the session travels as the `_session_id_` parameter. `Session.login` answers the session id as its result. | `hmrpctest/golden/jsonrpc/api/Session.login.request`, `Session.login.response`, `ReGa.runScript.request`; `TestGoldenSessionReplays` in `jsonrpc/golden_test.go` replays the captured session byte for byte |
-| The dispatcher answers before a method runs with code 200 (the method's script failed), 400 (session missing, stale, or below the method's level), 401 (no such method), 402 (a declared argument was not sent). | OpenCCU-Base `www/api/homematic.cgi:155`, `:115`, `:94`, `:129`; cited in `jsonrpc/error.go:17-32` |
+| The dispatcher answers before a method runs with code 200 (the method's script failed), 400 (session missing, stale, or below the method's level), 401 (no such method), 402 (a declared argument was not sent). | OpenCCU-Base `www/api/homematic.cgi:155`, `:115`, `:94`, `:129` |
 | 401 and 402 as a live CCU sends them: `"method not found (system.notAMethod)"` and `"missing argument (address)"`, over HTTP 200. | `hmrpctest/golden/jsonrpc/api/error_method_not_found.response`, `error_missing_argument.response` |
-| An expired session is reported as HTTP 200 with error 400 "access denied", not as an HTTP auth status. The client logs in again and retries once; a 400 that persists after a fresh login is a privilege mismatch. Codes -32001 and -32002, which some backends (CCU simulators among them) use instead, are treated the same way. | `jsonrpc/client.go:251-258`, `:122-132` |
-| A typed wrapper must send every argument the method table declares, or the CCU refuses the call with 402. | `jsonrpc/catalogue_guard_test.go:130-133` (`TestTypedMethodsSendEveryDeclaredArgument`) |
-| `Interface.setLinkInfo` declares `sender` / `receiver`, `Interface.getLinkInfo` declares `senderAddress` / `receiverAddress`. | OpenCCU-Base `www/api/methods.conf`; cited in `jsonrpc/methods.go:71-80` |
-| `Session.renew` extends the session in place and answers the literal `true`; it does not mint a new id. | WebUI `www/api/methods/session/renew.tcl`; cited in `jsonrpc/client.go:565-572` |
-| Some methods (`Program.getAll`, system variable names) answer an ISO-8859-1 body despite JSON's UTF-8 requirement; a body that is not valid UTF-8 is transcoded from ISO-8859-1. | `jsonrpc/client.go:359-366`; `jsonrpc/client_charset_test.go` |
-| `ReGa.runScript` is one method for reading and writing scripts, so nothing about it is safe to resend by default. A script the CCU cannot parse yields empty output rather than an error. | `jsonrpc/rega.go:25-30` |
+| An expired session is reported as HTTP 200 with error 400 "access denied", not as an HTTP auth status. The client logs in again and retries once; a 400 that persists after a fresh login is a privilege mismatch. Codes -32001 and -32002, which some backends (CCU simulators among them) use instead, are treated the same way. | `jsonrpc.Client.Call`, `jsonRPCAuthRequiredCode` and `jsonRPCSessionExpiredCode` in package jsonrpc |
+| A typed wrapper must send every argument the method table declares, or the CCU refuses the call with 402. | `TestTypedMethodsSendEveryDeclaredArgument` in package jsonrpc |
+| `Interface.setLinkInfo` declares `sender` / `receiver`, `Interface.getLinkInfo` declares `senderAddress` / `receiverAddress`. | OpenCCU-Base `www/api/methods.conf` |
+| `Session.renew` extends the session in place and answers the literal `true`; it does not mint a new id. | WebUI `www/api/methods/session/renew.tcl` |
+| Some methods (`Program.getAll`, system variable names) answer an ISO-8859-1 body despite JSON's UTF-8 requirement; a body that is not valid UTF-8 is transcoded from ISO-8859-1. | `jsonrpc.Client.Call` (body decoding); `jsonrpc/client_charset_test.go` |
+| `ReGa.runScript` is one method for reading and writing scripts, so nothing about it is safe to resend by default. A script the CCU cannot parse yields empty output rather than an error. | `jsonrpc.Client.RunScript` |
 | The backup CGI takes the session id wrapped in `@…@`. | OpenCCU-Base `www/tcl/eq3_old/session.tcl` (`session_urlsid`), `www/config/cp_security.cgi`, `www/config/backup.tcl`; cited in the `Client.DownloadBackup` doc |
 
 ## Errors

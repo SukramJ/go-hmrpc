@@ -7,7 +7,7 @@ process itself and refuses a client's `init`; it offers one XML-RPC proxy per
 interface, and what the processes report arrives on a server-sent event
 stream instead of a callback. Beside the RPC surface it serves a metadata
 API, a system API, client pairing, add-on notices and an open UPnP device
-description (`occulited/doc.go:8-15`).
+description (package doc of occulited).
 
 The package knows the wire contract and nothing of a consumer's domain. It
 does not decide what to do with events, does not retry ordinary calls, and
@@ -38,16 +38,16 @@ under a caller-tunable `Backoff`.
 
 | Fact | Witness |
 | --- | --- |
-| The web server in front of occulited answers 411 to a body without a Content-Length, so the transport sends a body with a length on every POST, PUT, PATCH and DELETE (`{}` when there is nothing to send). | `occulited/client.go:282-285`, `occulited/doc.go:22-24` |
-| A 503 with the JSON error `down` or `starting` is the box's refusal; the transport returns it from `RoundTrip`, so the XML-RPC client above it classifies a stopped interface process as a connection failure. | `occulited/client.go:286-293` |
-| The lite-rpc proxy refuses `init` (alone or inside `system.multicall`) and any method beyond the credential's tier with fault -1 over HTTP 200, not with an HTTP error. The init text is exactly `InitRefusalText`; the tier text is `not permitted: <method> needs rpc:<tier>`. | `occulited/faults.go:14-17`, `:22-33` |
-| The proxy forwards with a 30 s timeout; the client's `DefaultTimeout` of 40 s sits above it so a slow interface process surfaces as the box's 503 `down`. | `occulited/client.go:33-36` |
-| The proxy is reached at `/api/rpc/v1/xmlrpc/<interface>`, the bulk paramset descriptions at `/api/rpc/v1/paramsets/<interface>`; at most `MaxParamsetAddresses` (2000) addresses per request. | `hmrpctest/golden/occulited/lite/*_listDevices.request`, `*_paramset_descriptions.request`; `occulited/paramsets.go:15-17` |
-| The lite-rpc stream sends a heartbeat every 15 s, the metadata stream every 30 s; a reader declares a stream dead after three missed heartbeats. | `occulited/events.go:25-27`, `occulited/metastream.go:24-26` |
-| A stream event carries the value as JSON: the XML-RPC type is lost on the way (a double 1.0 arrives as 1, a dateTime or base64 as its raw string); the consumer re-types it from the paramset description. | `occulited/events.go:109-112` |
-| A `resync` message reports missed messages: `boot` (the box restarted or the resume id is foreign), `gap` (the ring no longer covers the resume position), `overflow` (the stream's queue overflowed; the stream ends right after). | `Resync` doc in `occulited/events.go` |
-| `Detect` reads `GET /api/meta/v1/version` (a JSON document with `"api":"meta"` is a lite box), treats 503 `starting` as a starting box, and otherwise asks `GET /ise/checkrega.cgi` (body `OK`) to tell a CCU from unknown. | `occulited/version.go:205-215`; `hmrpctest/golden/occulited/lite/detect.response` |
-| A metadata ref in a URL path has `:` encoded too. | `occulited/meta.go:171-172` |
+| The web server in front of occulited answers 411 to a body without a Content-Length, so the transport sends a body with a length on every POST, PUT, PATCH and DELETE (`{}` when there is nothing to send). | `occulited.NewTransport`, package doc of occulited |
+| A 503 with the JSON error `down` or `starting` is the box's refusal; the transport returns it from `RoundTrip`, so the XML-RPC client above it classifies a stopped interface process as a connection failure. | `occulited.NewTransport` |
+| The lite-rpc proxy refuses `init` (alone or inside `system.multicall`) and any method beyond the credential's tier with fault -1 over HTTP 200, not with an HTTP error. The init text is exactly `InitRefusalText`; the tier text is `not permitted: <method> needs rpc:<tier>`. | `occulited.ClassifyFault`, `occulited.InitRefusalText`, `occulited.ParseTierFault` |
+| The proxy forwards with a 30 s timeout; the client's `DefaultTimeout` of 40 s sits above it so a slow interface process surfaces as the box's 503 `down`. | `occulited.DefaultTimeout` |
+| The proxy is reached at `/api/rpc/v1/xmlrpc/<interface>`, the bulk paramset descriptions at `/api/rpc/v1/paramsets/<interface>`; at most `MaxParamsetAddresses` (2000) addresses per request. | `hmrpctest/golden/occulited/lite/*_listDevices.request`, `*_paramset_descriptions.request`; `occulited.MaxParamsetAddresses` |
+| The lite-rpc stream sends a heartbeat every 15 s, the metadata stream every 30 s; a reader declares a stream dead after three missed heartbeats. | `occulited.DefaultHeartbeatTimeout`, `occulited.DefaultMetaHeartbeatTimeout` |
+| A stream event carries the value as JSON: the XML-RPC type is lost on the way (a double 1.0 arrives as 1, a dateTime or base64 as its raw string); the consumer re-types it from the paramset description. | `occulited.Event` |
+| A `resync` message reports missed messages: `boot` (the box restarted or the resume id is foreign), `gap` (the ring no longer covers the resume position), `overflow` (the stream's queue overflowed; the stream ends right after). | `occulited.Resync` |
+| `Detect` reads `GET /api/meta/v1/version` (a JSON document with `"api":"meta"` is a lite box), treats 503 `starting` as a starting box, and otherwise asks `GET /ise/checkrega.cgi` (body `OK`) to tell a CCU from unknown. | `occulited.Client.Detect`; `hmrpctest/golden/occulited/lite/detect.response` |
+| A metadata ref in a URL path has `:` encoded too. | `occulited.EscapeRef` |
 
 `TestGoldenLiteBoxReplays` in `occulited/golden_test.go` serves every answer
 captured from a box: every read must decode, and every request the client

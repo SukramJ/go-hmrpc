@@ -41,15 +41,15 @@ A call with the wrong number of parameters is answered with fault -1.
 
 | Fact | Witness |
 | --- | --- |
-| `replaceDevice` must stay registered and listed: before using it, the open interface processes ask the client for `system.listMethods` and look for the name; without it a replaced device arrives as `deleteDevices` plus `newDevices`. | OpenCCU-Base `src/libhsscomm/HSSManager.cpp:256-266`, `:325`; cited in `callback/callback.go:106-110` |
-| The process answers a `listDevices` result by announcing with `newDevices` every device whose address is missing or whose `VERSION` differs. | OpenCCU-Base `src/libhsscomm/HSSManager.cpp:202-216`; cited in `callback/callback.go:49-53` |
-| HMIPServer calls `setReadyConfig(interface_id, address)` once per new device with channels after `newDevices` and ignores the result, but a fault ends the loop for every device after it. It is answered with `true`, not nil: the server cannot read a nil followed by another value. | `callback/callback.go:130-133` |
-| HMIPServer sends `firmwareUpdateStatusChanged` to every registered client and counts an unknown-method fault against the client like any other, so the method has to exist. | `callback/callback.go:117-119` |
-| `error` never fails: the interface process expects no answer, and a fault would only count against the client. | `callback/callback.go:140-141` |
-| The `error` code arrives as an integer or, depending on the firmware, an integer as a string; anything else reads as 0. | `callback/callback.go:203-204` |
-| An interface process counts faults against a callback client, so a `Handler` should fail only on a call it cannot accept. | `callback/callback.go:31-32` |
-| A CCU interface process does not branch on the code of an unknown-method fault (`hmrpc.FaultMethodNotFound`, -32601); it only tests whether the answer is a fault. | OpenCCU-Base `src/libhsscomm/HSSManager.cpp:132-139`; cited in `rpc.go:41-44` |
-| Inside `system.multicall`, a void sub-call is answered with `true`, not nil: HmIP-RF fails the whole batch with "Unknown type: data" on a `<nil/>` followed by a further element. | `rpc.go:152-158` |
+| `replaceDevice` must stay registered and listed: before using it, the open interface processes ask the client for `system.listMethods` and look for the name; without it a replaced device arrives as `deleteDevices` plus `newDevices`. | OpenCCU-Base `src/libhsscomm/HSSManager.cpp:256-266`, `:325` |
+| The process answers a `listDevices` result by announcing with `newDevices` every device whose address is missing or whose `VERSION` differs. | OpenCCU-Base `src/libhsscomm/HSSManager.cpp:202-216` |
+| HMIPServer calls `setReadyConfig(interface_id, address)` once per new device with channels after `newDevices` and ignores the result, but a fault ends the loop for every device after it. It is answered with `true`, not nil: the server cannot read a nil followed by another value. | `callback.NewMux` (setReadyConfig registration) |
+| HMIPServer sends `firmwareUpdateStatusChanged` to every registered client and counts an unknown-method fault against the client like any other, so the method has to exist. | `callback.NewMux` (firmwareUpdateStatusChanged registration) |
+| `error` never fails: the interface process expects no answer, and a fault would only count against the client. | `callback.NewMux` (error registration) |
+| The `error` code arrives as an integer or, depending on the firmware, an integer as a string; anything else reads as 0. | `errorCode` in package callback |
+| An interface process counts faults against a callback client, so a `Handler` should fail only on a call it cannot accept. | `callback.Handler` |
+| A CCU interface process does not branch on the code of an unknown-method fault (`hmrpc.FaultMethodNotFound`, -32601); it only tests whether the answer is a fault. | OpenCCU-Base `src/libhsscomm/HSSManager.cpp:132-139` |
+| Inside `system.multicall`, a void sub-call is answered with `true`, not nil: HmIP-RF fails the whole batch with "Unknown type: data" on a `<nil/>` followed by a further element. | `hmrpc.Mux` (system.multicall) |
 
 ## Errors
 

@@ -76,7 +76,7 @@ Two changes run through every table:
 | `ServerConfig.Logger`, `ServerConfig.IOTimeout` | `WithLogger`, `WithServerIOTimeout` |
 | `Server.Addr()` | `ln.Addr()` of the caller's listener |
 | `Server.Serve(ctx)`, `Server.Close()` | `Server.Serve(ln)`, `Server.Shutdown(ctx)`, `Server.Close()` |
-| one request per connection | any number of requests per connection, in sequence (`binrpc/server.go:104-111`) |
+| one request per connection | any number of requests per connection, in sequence (`binrpc.Server`; OpenCCU-Base `src/libXmlRpc/src/XmlRpcClient.cpp:81`, `:552`) |
 
 ## `internal/client/transport/jsonrpc`
 
