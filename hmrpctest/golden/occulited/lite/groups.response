@@ -1,0 +1,1 @@
+{"devices_to_configure":[],"groups":[{"id":4,"name":"ZcWQ0Yozai5","type":"hmip.heating.group","type_label":"HmIP-Kayjnqwssteuerung","device":"QUL2616190","ref":"VirtualDevices.QUL2616190"},{"id":5,"name":"Yb-VWB","type":"HomeMatic.heating","type_label":"Heating_Control","device":"JLQ6405881","ref":"VirtualDevices.JLQ6405881"}]}

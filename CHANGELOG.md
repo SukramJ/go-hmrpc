@@ -23,9 +23,10 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   citations in comments and Markdown, resolvable Markdown links and
   references.
 - Developer documentation: architecture, provenance rule, test strategy.
-- Package `hmrpctest`: the embedded golden corpus, 64 exchanges captured
+- Package `hmrpctest`: the embedded golden corpus, 87 exchanges captured
   from a live CCU (BidCoS-RF, HmIP-RF and VirtualDevices over
-  XML-RPC, plus the JSON-RPC API). All of them are reads except one
+  XML-RPC, the JSON-RPC API, and an openccu-lite box's HTTP API and XML-RPC
+  proxy). All of them are reads except one
   `setValue` on and off on a switch channel sanctioned for live tests.
   Identifying strings are pseudonymised without changing byte length or
   character classes.
