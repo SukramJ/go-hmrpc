@@ -7,7 +7,10 @@
 | [testing.md](./testing.md) | test layers, golden fixtures, conformance suite, gates |
 | [errors.md](./errors.md) | sentinels, fault codes, what "transient" means |
 | [methods.md](./methods.md) | every XML-RPC / BIN-RPC method of the interface processes: processes, effect, resend safety, Homegear, arguments (generated) |
-
-Planned with the slices that bring the code: one reference per protocol
-(`xmlrpc.md`, `binrpc.md`, `jsonrpc.md`, `callback.md`, `occulited.md`).
+| [xmlrpc.md](./xmlrpc.md) | XML-RPC client, server and codec; multicall forms; error mapping |
+| [binrpc.md](./binrpc.md) | BIN-RPC framing, value tags, client and server; error mapping |
+| [jsonrpc.md](./jsonrpc.md) | the CCU's JSON-RPC API: session, dispatcher codes, ReGa scripts; error mapping |
+| [callback.md](./callback.md) | the callback method set a CCU calls, served over XML-RPC and BIN-RPC |
+| [occulited.md](./occulited.md) | the openccu-lite HTTP API: proxy, event streams, metadata and system APIs; error mapping |
+| [MIGRATION.md](../MIGRATION.md) | openccu-loom's transports and callback server, mapped onto this module |
 

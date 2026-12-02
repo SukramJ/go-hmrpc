@@ -9,7 +9,7 @@ suite, never first through a symptom in a consumer.
 | --- | --- | --- |
 | Codec unit tests | every value type, both directions, limits | each protocol package |
 | Fault and status tables | every fault code and HTTP status maps to its sentinel | each client package |
-| Golden fixtures | the codecs agree with bytes a real system produced | `testdata/`, every codec |
+| Golden fixtures | the codecs agree with bytes a real system produced | `hmrpctest/golden/` (embedded; `hmrpctest.Exchanges()`), every codec |
 | Fuzzing | no decoder panics, hangs or over-allocates on hostile input | a `Fuzz*` target per decoder |
 | Failure injection | truncation, resets, slow peers, size and nesting limits, cancellation in every phase, lost replies | client and server packages |
 | Concurrency | no data race, no leaked goroutine after a lifecycle ends | `-race` on the whole suite, leak checks |
@@ -26,8 +26,10 @@ are tested against it byte for byte, and encoders must reproduce it.
 
 Fixtures are recorded with `cmd/hmrpc-capture` (a proxy between a client
 and the system) into `/captures/`, which is gitignored. Before a fixture is
-committed it is anonymised: serial numbers, addresses, names, credentials
-and session IDs are replaced consistently across the whole capture.
+committed to `hmrpctest/golden/` it is anonymised: serial numbers,
+addresses, names, credentials and session IDs are replaced consistently
+across the whole capture. The corpus is embedded in package `hmrpctest`
+and read through `hmrpctest.Exchanges()`.
 
 Reads are free to capture. A capture that contains a write needs the
 owner's approval and a named target device.

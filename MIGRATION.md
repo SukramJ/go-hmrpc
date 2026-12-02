@@ -1,0 +1,129 @@
+# Migrating openccu-loom to go-hmrpc
+
+This module's code comes from openccu-loom's `internal/client/transport/*`
+and the protocol part of `internal/central/rpcserver`
+([ADR 0093](https://github.com/SukramJ/openccu-loom/blob/main/docs/adr/0093-homematic-rpc-shared-module.md)).
+The tables map each Loom symbol to its counterpart here. "Stays in Loom"
+marks what the module deliberately leaves to its consumer: routing, retry
+policy, port selection, metrics, ReGa scripts.
+
+Two changes run through every table:
+
+- **Options instead of `Config` structs.** Clients take the endpoint as the
+  first argument and functional options after it.
+- **Variadic parameters.** `Call(ctx, method, params []Value)` becomes
+  `Call(ctx, method, params ...value.Value)`; every client implements
+  `hmrpc.Caller`.
+
+## Shared types (`pkg/hmerr`, `pkg/interfaces`)
+
+| Loom | go-hmrpc |
+| --- | --- |
+| `hmerr.ErrAuthFailure`, `ErrPermissionDenied`, `ErrNoConnection`, `ErrReplyLost`, `ErrClientException`, `ErrInternalBackendException`, `ErrUnsupported`, `ErrUnencodableString` | the same names in `hmrpc` ([docs/errors.md](./docs/errors.md)) |
+| — | `hmrpc.ErrMalformed` (new; wraps `ErrClientException`) |
+| `hmerr.ErrCircuitBreakerOpen` | stays in Loom (retry policy) |
+| `hmerr.Context`, `hmerr.ContextualError` | `hmrpc.Context`, `hmrpc.ContextError`; read with `hmrpc.ErrorContext` |
+| `hmerr.XMLRPCFault`, `hmerr.XMLRPCFaultCode` | `hmrpc.Fault`, `hmrpc.FaultCode` |
+| `hmerr.FaultFromError` | `hmrpc.FaultFrom` |
+| `interfaces.TransportObserver` (`OnRequestStart` / `OnRequestEnd`) | `hmrpc.Observer` (`Start` / `End`) |
+
+## `internal/client/transport/xmlrpc`
+
+| Loom | go-hmrpc |
+| --- | --- |
+| `value.go`: `Value`, `Kind`, `NilValue`, `IntValue`, `BoolValue`, `StringValue`, `DoubleValue`, `DateTimeValue`, `Base64Value`, `ArrayValue`, `StructValue` | package `value`: `Value`, `Kind`, `Nil`, `Int`, `Bool`, `String`, `Double`, `DateTime`, `Base64`, `Array`, `Struct` |
+| `extract.go`: `AsInt`, `AsBool`, `AsString`, `AsDouble`, `AsTime`, `AsBytes`, `AsStruct`, `AsArray`, `AsStrings`, `StructField[T]` | `value.AsInt`, …, `value.AsStrings`, `value.Field[T]` |
+| `extract.go`: `AsInt32` | `value.AsInt` (no 32-bit variant) |
+| `message.go`: `MethodCall`, `MethodResponse`, `EncodeCall`, `EncodeResponse`, `DecodeCall`, `DecodeResponse`, `MarshalBytes`, `DefaultResponseLimit` | the same names in `xmlrpc`; `MethodResponse.Fault` is an `*hmrpc.Fault` |
+| `decode.go`: `DecodeValue`, `MaxDecodeDepth` | `xmlrpc.DecodeValue`, `xmlrpc.MaxDecodeDepth` |
+| `value.go`: `ISO8601CompactLayout` | `xmlrpc.ISO8601CompactLayout` |
+| `client.go`: `NewClient(Config)` | `xmlrpc.NewClient(rawURL, ...Option)` |
+| `Config.URL` | first argument of `NewClient` |
+| `Config.Username`, `Config.Password` | `WithBasicAuth` |
+| `Config.HTTPClient` | `WithHTTPClient` |
+| `Config.InsecureSkipVerify` | stays in Loom: build the `*http.Client` and pass it with `WithHTTPClient` |
+| `Config.ResponseLimit` | `WithResponseLimit` |
+| `Config.Interface` | `WithInterface` |
+| `Config.Observer` | `WithObserver` |
+| `Config.Host` | none: the host is taken from the URL |
+| `Config.Logger` | none: the client does not log |
+| `DefaultTimeout` (30 s) | `xmlrpc.DefaultTimeout` (60 s); a context deadline still applies |
+| `mux.go`: `Mux`, `NewMux`, `Handle`, `Methods` | `hmrpc.Mux`, `hmrpc.NewMux`, `Mux.Handle`, `Mux.Methods` |
+| `mux.go`: `MethodHandler` | `hmrpc.MethodFunc` |
+| `mux.go`: `HandleFallback(MethodHandler)` | `Mux.HandleFallback(hmrpc.Handler)` |
+| `mux.go`: `Dispatch` | `Mux.ServeRPC` |
+| `mux.go`: `RegisterSystemMethods` | registered by `hmrpc.NewMux` itself |
+| `handler.go`: `Handler`, `NewHandler`, `RequestLimit`, `DefaultRequestLimit` | `xmlrpc.NewServer(h, ...ServerOption)`, `WithRequestLimit`, `xmlrpc.DefaultRequestLimit` |
+| `handler.go`: `Handler.Logger` | `xmlrpc.WithLogger` |
+| — | `hmrpc.Multicall`, `hmrpc.MulticallFlat` (new) |
+
+## `internal/client/transport/binrpc`
+
+| Loom | go-hmrpc |
+| --- | --- |
+| `client.go`: `NewClient(Config)` | `binrpc.NewClient(addr, ...Option)` |
+| `Config.Addr` | first argument of `NewClient` |
+| `Config.Dialer` (`*net.Dialer`) | `WithDialer(binrpc.Dialer)`; `net.Dialer.DialContext` has that shape |
+| `Config.DialTimeout`, `Config.IOTimeout` | `WithDialTimeout`, `WithIOTimeout` |
+| `Config.Interface`, `Config.Observer` | `WithInterface`, `WithObserver` |
+| `Config.Logger` | none: the client does not log |
+| — | `WithResponseLimit` (new) |
+| `DefaultDialTimeout`, `DefaultIOTimeout` | the same names in `binrpc` |
+| `encode.go`: `WriteRequest`, `WriteResponse`, `WriteFault(*hmerr.XMLRPCFault)` | `binrpc.WriteRequest`, `WriteResponse`, `WriteFault(*hmrpc.Fault)` |
+| `decode.go`: `Request`, `Response`, `ReadRequest`, `ReadResponse` | the same names in `binrpc`; `Response.Value` / `Response.Fault` |
+| `server.go`: `NewServer(ServerConfig)` binding `Addr` | `binrpc.NewServer(h, ...ServerOption)` and `Server.Serve(ln)` on a listener the caller opens |
+| `ServerConfig.Mux`, `Server.Mux()` | the `hmrpc.Handler` passed to `NewServer`, usually `callback.NewMux(h)` |
+| `ServerConfig.Logger`, `ServerConfig.IOTimeout` | `WithLogger`, `WithServerIOTimeout` |
+| `Server.Addr()` | `ln.Addr()` of the caller's listener |
+| `Server.Serve(ctx)`, `Server.Close()` | `Server.Serve(ln)`, `Server.Shutdown(ctx)`, `Server.Close()` |
+| one request per connection | any number of requests per connection, in sequence (`binrpc/server.go:104-111`) |
+
+## `internal/client/transport/jsonrpc`
+
+| Loom | go-hmrpc |
+| --- | --- |
+| `client.go`: `New(Config)` | `jsonrpc.NewClient(endpoint, ...Option)` |
+| `Config.Endpoint` | first argument of `NewClient` |
+| `Config.Username`, `Config.Password` | `WithCredentials` |
+| `Config.HTTPClient`, `MaxConcurrent`, `Logger`, `Observer`, `Host`, `ResponseLimit` | `WithHTTPClient`, `WithMaxConcurrent`, `WithLogger`, `WithObserver`, `WithHost`, `WithResponseLimit` |
+| `DefaultMaxConcurrent`, `DefaultTimeout`, `DefaultResponseLimit` | the same names and values in `jsonrpc` |
+| `Call(ctx, method, map[string]any, out, ...CallOption)`, `CallOption`, `RepeatAfterLostReply` | `Client.Call(ctx, method, jsonrpc.Params, out, ...CallOption)`, the same option |
+| `Login`, `Logout`, `Renew`, `EnsureSession`, `SessionID`, `IsActivated`, `CheckSupportedMethods`, `IsMethodSupported` | the same methods |
+| `methods.go`: the typed methods (`GetDeviceDetails`, `GetAllRoomsRaw`, `SetLinkInfo`, `SetSystemVariable`, …), `DeviceDetail`, `RoomEntry`, `SubsectionEntry` | the same names in `jsonrpc` |
+| — | `jsonrpc.Error` with `CodeAccessDenied`, `CodeMethodNotFound`, `CodeMissingArgument`, `CodeInternalError`; `Methods`, `Lookup` (the CCU's method table); `RunScript`, `RunScriptJSON`, `Substitute` (new) |
+| `internal/client/rega`: the embedded scripts and their runner | stays in Loom; it can run its scripts through `jsonrpc.RunScript` |
+
+## `internal/client/transport/occulited`
+
+| Loom | go-hmrpc |
+| --- | --- |
+| every file (`auth`, `client`, `events`, `faults`, `meta`, `metastream`, `notices`, `pairing`, `paramsets`, `sse`, `supervisor`, `system`, `upnp`, `version`) | package `occulited`, the same file set ([docs/occulited.md](./docs/occulited.md)) |
+
+## `internal/central/rpcserver`
+
+| Loom | go-hmrpc |
+| --- | --- |
+| `handlers.go`: `Handlers` | `callback.Handler`; `NewDevices` takes and `ListDevices` returns `[]value.Value`, `Error` returns nothing, `FirmwareUpdateStatusChanged` unchanged |
+| `handlers.go`: `asFault` | `hmrpc.FaultFrom` |
+| `handlers.go`: `ErrNoHandlers` | stays in Loom (routing) |
+| `errorcode.go`: `decodeErrorCode` | inside `callback.NewMux` |
+| the callback method table both listeners register; `BINRPCSupportedMethods` | `callback.NewMux(h)`; `Mux.Methods()` |
+| `xmlrpc_server.go`: `XMLRPCServer` protocol handling | `xmlrpc.NewServer(callback.NewMux(h))` |
+| `xmlrpc_server.go`: routing by `/RPC2/<central_name>`, `Register`, `Deregister`, `NoCentralAssigned`, `GET /health` and its counters | stays in Loom |
+| `binrpc_server.go`: `BINRPCServer` protocol handling, `ActiveTasksCount` | `binrpc.NewServer(callback.NewMux(h))`, `Server.ActiveConnections` |
+| `binrpc_server.go`: routing by interface id, `Register`, `Deregister` | stays in Loom |
+| `BINRPCConfig.IOTimeout`, `Logger` | `binrpc.WithServerIOTimeout`, `binrpc.WithLogger` |
+| `BINRPCConfig.MaxConnections`, `PeerAllowlist` | `binrpc.WithMaxConnections`, `binrpc.WithPeerFilter` |
+| `XMLRPCConfig.MaxConnections`, `PeerAllowlist` | stays in Loom: the XML-RPC server is an `http.Handler`, the listener is Loom's |
+| `listener.go`: accept-retry backoff | built into `binrpc.Server.Serve`; `http.Server` for XML-RPC |
+| `listener.go`: `PeerAllowlist`, `peerFilterListener` | stays in Loom (the allowlist source); BIN-RPC takes it as `WithPeerFilter` |
+| `portbind.go`: `PortRange`, `NewPortRange`, `ErrNoPortInRange` | stays in Loom (port selection) |
+| `metrics.go`: `CallbackObserver` | stays in Loom (per-central metrics) |
+
+## What stays in Loom
+
+Routing a callback to one of several centrals, port selection and
+re-advertising, the retry and circuit-breaker policy
+(`internal/client/reliability`), TLS construction, the ReGa script library
+(`internal/client/rega`), callback metrics and the `/health` counters, and
+everything above the wire: interface clients, backends and the domain model.

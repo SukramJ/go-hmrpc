@@ -47,9 +47,10 @@ go-hmrpc/
 ├── jsonrpc/      — CCU JSON-RPC client, session lifecycle, method table
 ├── callback/     — typed callback interface, served over XML-RPC and BIN-RPC
 ├── occulited/    — openccu-lite HTTP API client and streams
-├── hmrpctest/    — test doubles, fixture loader, conformance suite
+├── hmrpctest/    — test doubles, fixture loader, conformance suite;
+│                   golden/ is the anonymised golden corpus (embedded,
+│                   hmrpctest.Exchanges())
 ├── cmd/hmrpc-capture/ — capture proxy for golden wire fixtures
-├── testdata/     — the anonymised golden corpus
 ├── internal/guards/ — repository guards (doc purity, citations, links)
 └── docs/         — developer documentation (see docs/README.md)
 ```
@@ -81,8 +82,9 @@ or a doc line that states what a CCU component does.
 A round trip through this module's own encoder and decoder cannot see a
 symmetric defect. Every decoder is tested against captured bytes from a
 real system; every encoder must reproduce them. A fixture is anonymised
-(serials, addresses, names, credentials) before it is committed; raw
-captures stay in `/captures/` (gitignored).
+(serials, addresses, names, credentials) before it is committed to
+`hmrpctest/golden/`, where it is embedded and read through
+`hmrpctest.Exchanges()`; raw captures stay in `/captures/` (gitignored).
 
 ### Live-CCU writes need explicit approval — including the device
 

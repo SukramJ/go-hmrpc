@@ -1,0 +1,77 @@
+# Callback
+
+Package `callback` is the method set a CCU interface process calls on a
+client that registered with `init`: value events, device announcements and
+the device-list request. `NewMux` turns a typed `Handler` into an
+`hmrpc.Mux`, which the XML-RPC server (package `xmlrpc`) or the BIN-RPC
+server (package `binrpc`) serves.
+
+The first argument of every callback is the interface id the client passed
+to `init`, so one endpoint can serve several registrations. The package does
+not route between them, does not call `init`, and does not pick or bind a
+port: routing, registration and the listener are the embedding
+application's.
+
+## API
+
+| Item | Purpose |
+| --- | --- |
+| `NewMux(h Handler) *hmrpc.Mux` | registers every callback of `Handler`, `setReadyConfig`, and the system methods of `hmrpc.NewMux` (`system.listMethods`, `system.methodHelp`, `system.methodSignature`, `system.multicall`) |
+| `Handler` | `Event`, `NewDevices`, `DeleteDevices`, `UpdateDevice`, `ReplaceDevice`, `ReaddedDevice`, `FirmwareUpdateStatusChanged`, `ListDevices`, `Error` |
+| `Unimplemented` | a `Handler` that accepts every callback and knows no devices; embed it to implement only the callbacks of interest |
+
+## Method set
+
+| Method | Parameters | Answer |
+| --- | --- | --- |
+| `event` | interface id, address, parameter, value | nil |
+| `newDevices` | interface id, array of device and channel descriptions | nil |
+| `deleteDevices` | interface id, array of addresses | nil |
+| `updateDevice` | interface id, address, hint (int) | nil |
+| `replaceDevice` | interface id, old address, new address | nil |
+| `readdedDevice` | interface id, array of addresses | nil |
+| `firmwareUpdateStatusChanged` | interface id, address, status (int) | nil |
+| `listDevices` | interface id | array of `{ADDRESS, VERSION}` structs, empty when none |
+| `error` | interface id, code (int, or an int as a string), message | nil, always |
+| `setReadyConfig` | interface id, address | `true` |
+
+A call with the wrong number of parameters is answered with fault -1.
+
+## Wire facts
+
+| Fact | Witness |
+| --- | --- |
+| `replaceDevice` must stay registered and listed: before using it, the open interface processes ask the client for `system.listMethods` and look for the name; without it a replaced device arrives as `deleteDevices` plus `newDevices`. | OpenCCU-Base `src/libhsscomm/HSSManager.cpp:256-266`, `:325`; cited in `callback/callback.go:106-110` |
+| The process answers a `listDevices` result by announcing with `newDevices` every device whose address is missing or whose `VERSION` differs. | OpenCCU-Base `src/libhsscomm/HSSManager.cpp:202-216`; cited in `callback/callback.go:49-53` |
+| HMIPServer calls `setReadyConfig(interface_id, address)` once per new device with channels after `newDevices` and ignores the result, but a fault ends the loop for every device after it. It is answered with `true`, not nil: the server cannot read a nil followed by another value. | `callback/callback.go:130-133` |
+| HMIPServer sends `firmwareUpdateStatusChanged` to every registered client and counts an unknown-method fault against the client like any other, so the method has to exist. | `callback/callback.go:117-119` |
+| `error` never fails: the interface process expects no answer, and a fault would only count against the client. | `callback/callback.go:140-141` |
+| The `error` code arrives as an integer or, depending on the firmware, an integer as a string; anything else reads as 0. | `callback/callback.go:203-204` |
+| An interface process counts faults against a callback client, so a `Handler` should fail only on a call it cannot accept. | `callback/callback.go:31-32` |
+| A CCU interface process does not branch on the code of an unknown-method fault (`hmrpc.FaultMethodNotFound`, -32601); it only tests whether the answer is a fault. | OpenCCU-Base `src/libhsscomm/HSSManager.cpp:132-139`; cited in `rpc.go:41-44` |
+| Inside `system.multicall`, a void sub-call is answered with `true`, not nil: HmIP-RF fails the whole batch with "Unknown type: data" on a `<nil/>` followed by a further element. | `rpc.go:152-158` |
+
+## Errors
+
+A `Handler` error is answered as a fault through `hmrpc.FaultFrom`: a
+`*hmrpc.Fault` passes through, anything else becomes fault -1 with the
+error's text. The result of `Error` is never sent back. String arguments the
+mux reads leniently (the interface id of most callbacks, addresses of
+`updateDevice`, `replaceDevice`, `firmwareUpdateStatusChanged`) arrive empty
+rather than faulting when the sender used another kind; `event` and
+`newDevices` fault on a wrong kind.
+
+## Example
+
+```go
+type sink struct{ callback.Unimplemented }
+
+func (sink) Event(ctx context.Context, iface, addr, param string, v value.Value) error {
+	log.Printf("%s %s %s = %s", iface, addr, param, value.Format(v))
+	return nil
+}
+
+mux := callback.NewMux(sink{})
+http.Handle("/RPC2", xmlrpc.NewServer(mux))           // XML-RPC callbacks
+go func() { _ = binrpc.NewServer(mux).Serve(binLn) }() // BIN-RPC callbacks
+```
