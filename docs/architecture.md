@@ -13,15 +13,15 @@ module and its consumers. The decision behind it is openccu-loom
 
 | Package | Content | Status |
 | --- | --- | --- |
-| `hmrpc` (root) | error model (sentinels, `Fault`, transport context), `Observer`, the method catalogue | errors, faults, observer present; catalogue planned |
+| `hmrpc` (root) | error model (sentinels, `Fault`, transport context), `Observer`, the method catalogue | present: errors, faults, observer, the XML-RPC method catalogue |
 | `value` | the value model shared by XML-RPC and BIN-RPC | present |
-| `xmlrpc` | XML-RPC codec, client, server handler and mux | planned |
-| `binrpc` | BIN-RPC codec, client, server | planned |
-| `jsonrpc` | CCU JSON-RPC client: login, renewal, logout, method table | planned |
-| `callback` | the callback interface a CCU calls (`event`, `newDevices`, `deleteDevices`, `updateDevice`, `replaceDevice`, `readdedDevice`, `listDevices`, `error`, `system.listMethods`, `system.multicall`), served over XML-RPC and BIN-RPC | planned |
-| `occulited` | openccu-lite HTTP API client, event and metadata streams, pairing code | planned |
-| `hmrpctest` | test doubles, the golden-fixture loader, the conformance suite | planned |
-| `cmd/hmrpc-capture` | capture proxy that records golden fixtures | planned |
+| `xmlrpc` | XML-RPC codec, client, server handler and mux | present ([xmlrpc.md](./xmlrpc.md)) |
+| `binrpc` | BIN-RPC codec, client, server | present ([binrpc.md](./binrpc.md)) |
+| `jsonrpc` | CCU JSON-RPC client: login, renewal, logout, method table | present ([jsonrpc.md](./jsonrpc.md)) |
+| `callback` | the callback interface a CCU calls (`event`, `newDevices`, `deleteDevices`, `updateDevice`, `replaceDevice`, `readdedDevice`, `listDevices`, `error`, `system.listMethods`, `system.multicall`), served over XML-RPC and BIN-RPC | present ([callback.md](./callback.md)) |
+| `occulited` | openccu-lite HTTP API client, event and metadata streams, pairing code | present ([occulited.md](./occulited.md)) |
+| `hmrpctest` | test doubles, the golden-fixture loader, the conformance suite | present: the golden corpus (`Exchanges`, `Golden`), `NewFixtureServer`, `Check` / `Conformance` |
+| `cmd/hmrpc-capture` | capture proxy that records golden fixtures | present |
 | `internal/guards` | repository guards | present |
 
 ## Layering

@@ -1,2 +1,2 @@
 <?xml version="1.0" encoding="ISO-8859-1"?>
-<methodCall><methodName>getValue</methodName><params><param><value><string>JYB9337822:5</string></value></param><param><value><string>VALVE_ADAPTION</string></value></param></params></methodCall>
+<methodCall><methodName>getValue</methodName><params><param><value><string>LNP6729310:1</string></value></param><param><value><string>VALVE_ADAPTION</string></value></param></params></methodCall>

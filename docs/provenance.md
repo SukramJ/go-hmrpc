@@ -14,8 +14,9 @@ consumers' decisions. A reader has to be able to check every one of them.
 2. **A closed component is described by its behaviour.** Its internals are
    not citable, so what this repository says about it is what it does on
    the wire, together with a **witness** a reader can rerun:
-   - a golden fixture under `testdata/` (request and response bytes as a
-     real system produced them),
+   - a golden fixture under `hmrpctest/golden/` (request and response
+     bytes as a real system produced them; embedded, listed by
+     `hmrpctest.Exchanges()`),
    - a fault code or HTTP status observed on the wire,
    - a log line the component writes,
    - a test in this repository that runs against a live system.
@@ -38,9 +39,9 @@ A comment or doc line that states behaviour names its witness in the same
 sentence or the next:
 
 ```go
-// The HmIP-RF process answers a setValue on an unreachable device with
-// fault -10 (TransmissionPending) and delivers the value later as an
-// event; testdata/xmlrpc/setvalue-transmission-pending.xml.
+// The HmIP-RF process answers a getValue for an unknown address with
+// fault -2 "Invalid device";
+// hmrpctest/golden/xmlrpc/HmIP-RF/fault_unknown_device.response.
 ```
 
 When a behaviour has no witness yet, it is not written down as fact. It

@@ -1,0 +1,84 @@
+# XML-RPC
+
+Package `xmlrpc` speaks XML-RPC as the CCU's interface processes do: the
+codec, a `Client` for calls into an interface process (HmIP-RF, BidCos-RF,
+BidCos-Wired, VirtualDevices) and a `Server` for the calls a CCU sends back.
+Values are the protocol-neutral model of package `value`.
+
+The package does not route, retry or build TLS. A `Server` serves one
+`hmrpc.Handler`; mounting it under several paths and telling registrations
+apart is the embedding application's. Retry and circuit breaking are the
+caller's; the method catalogue (`hmrpc.LookupMethod`, [methods.md](./methods.md))
+says which methods are safe to resend. TLS, proxies and timeouts come with
+the `*http.Client` passed to `WithHTTPClient`.
+
+## API
+
+| Item | Purpose |
+| --- | --- |
+| `NewClient(rawURL, ...Option)` | client for one endpoint, e.g. `http://ccu:2010/` for HmIP-RF; implements `hmrpc.Caller`, safe for concurrent use |
+| `Client.Call(ctx, method, params...)` | one call; returns the first result parameter, `value.Nil{}` for an empty `<params/>` |
+| `WithHTTPClient`, `WithBasicAuth`, `WithInterface`, `WithObserver`, `WithResponseLimit` | client options; defaults `DefaultTimeout` (60 s) and `DefaultResponseLimit` (10 MiB) |
+| `NewServer(h, ...ServerOption)` | `http.Handler` that decodes a call and dispatches it to `h`, usually an `hmrpc.Mux` |
+| `WithLogger`, `WithRequestLimit` | server options; default request limit `DefaultRequestLimit` (10 MiB), above it HTTP 400 |
+| `EncodeCall`, `DecodeCall`, `EncodeResponse`, `DecodeResponse`, `DecodeValue`, `MarshalBytes` | the codec on its own |
+| `hmrpc.Multicall`, `hmrpc.MulticallFlat` | `system.multicall` over any `hmrpc.Caller` (root package, `rpc.go`) |
+
+## Wire facts
+
+| Fact | Witness |
+| --- | --- |
+| Requests and responses are written in ISO-8859-1, the character set the interface processes store strings in; the request carries `Content-Type: text/xml; charset=ISO-8859-1`. A string with a rune outside it fails with `hmrpc.ErrUnencodableString` before anything is sent. | package doc of xmlrpc, `xmlrpc.Client.Call`; every request under `hmrpctest/golden/xmlrpc` |
+| The decoder accepts ISO-8859-1 and UTF-8 documents, an untyped `<value>text</value>` as a string, `<i4>` and `<int>`, the `<nil/>` extension and an empty `<param/>` as nil. | package doc of xmlrpc |
+| Integers are 32-bit. `dateTime.iso8601` is written in the compact form without a zone (`20060102T15:04:05`); RFC 3339 is accepted on decode. | package doc of xmlrpc, `xmlrpc.ISO8601CompactLayout` |
+| Nesting deeper than `MaxDecodeDepth` (64) is refused. | package doc of xmlrpc, `xmlrpc.MaxDecodeDepth` |
+| The `methodName` of a `system.multicall` entry goes out untyped, `<value>name</value>`. HmIP-RF and VirtualDevices never answer a batch whose `methodName` is a typed `<string>`; the same batch with the name untyped is answered at once. Typed strings elsewhere, sub-call parameters included, are read fine. | `encodeMember` in package xmlrpc; `hmrpctest/golden/xmlrpc/HmIP-RF/system.multicall_valid.request` |
+| HmIP-RF and VirtualDevices answer `system.multicall` with bare results, without the one-element array the standard form wraps each result in; only `hmrpc.MulticallFlat` reads them. The BidCos processes answer in the standard form (`hmrpc.Multicall`). The two forms cannot be told apart from the answer alone, so the caller chooses. | `hmrpc.Multicall`, `hmrpc.MulticallFlat`; `TestGoldenMulticallAnswersReadFlat` in `xmlrpc/golden_test.go` |
+| HmIP-RF answers a batch in which one sub-call fails with one fault for the whole batch. | `hmrpc.MulticallFlat`; `hmrpctest/golden/xmlrpc/HmIP-RF/system.multicall.response` (fault -2) |
+| A `Mux` answers a void sub-call of `system.multicall` with `true`, never nil: HmIP-RF cannot read a `<nil/>` followed by a further array element in a multicall answer and fails the whole batch with "Unknown type: data". | `hmrpc.Mux` (system.multicall) |
+| An unknown method: BidCos-RF answers fault -1; HmIP-RF and VirtualDevices answer HTTP 200 with an empty body, which the client reports as `hmrpc.ErrMalformed`. | `hmrpctest/golden/xmlrpc/*/fault_unknown_method.response` and their `error` in `hmrpctest/golden/index.json` |
+| An unknown device address: BidCos-RF and HmIP-RF answer fault -2. | `hmrpctest/golden/xmlrpc/{BidCoS-RF,HmIP-RF}/fault_unknown_device.response` |
+
+Every captured request is this encoder's bytes (`TestGoldenRequestsAreThisEncodersBytes`),
+and every captured answer replays through the client to the outcome recorded
+at capture time (`TestGoldenResponsesReplayThroughTheClient`), both in
+`xmlrpc/golden_test.go`.
+
+## Errors
+
+Every error of `Client.Call` is a `*hmrpc.ContextError` with protocol
+`hmrpc.XMLRPC`, the method, the host and the `WithInterface` name.
+
+| Condition | Error |
+| --- | --- |
+| fault answer | `*hmrpc.Fault` (matches `ErrClientException`) |
+| HTTP 401 or 403 | `ErrAuthFailure` |
+| HTTP 5xx | `ErrInternalBackendException` |
+| any other non-2xx status | `ErrClientException` |
+| response above the limit | `ErrClientException` |
+| answer that does not decode | `ErrMalformed` |
+| transport failure before the request was written | `ErrNoConnection` |
+| transport failure after the request was written | `ErrReplyLost` |
+| string outside ISO-8859-1 | `ErrUnencodableString`, nothing sent |
+
+On the server side a handler error is answered through `hmrpc.FaultFrom`: a
+`*hmrpc.Fault` passes through, anything else becomes fault -1 with the
+error's text. A nil result is answered as `<nil/>`.
+
+## Example
+
+```go
+c, err := xmlrpc.NewClient("http://ccu:2010/", xmlrpc.WithInterface("HmIP-RF"))
+if err != nil {
+	return err
+}
+v, err := c.Call(ctx, "getValue", value.String("0001D3C99C3C93:1"), value.String("STATE"))
+var f *hmrpc.Fault
+if errors.As(err, &f) && f.Code == hmrpc.FaultUnknownDevice {
+	// unknown address
+}
+
+res, err := hmrpc.MulticallFlat(ctx, c, []hmrpc.MulticallCall{
+	{Method: "getValue", Params: []value.Value{value.String("0001D3C99C3C93:1"), value.String("STATE")}},
+})
+```

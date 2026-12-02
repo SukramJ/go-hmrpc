@@ -1,0 +1,4 @@
+# Methods a process answers without listing them in system.listMethods.
+# Each line: process, method, and the golden fixture holding the answer,
+# which must decode without a fault.
+VirtualDevices system.multicall xmlrpc/VirtualDevices/system.multicall_valid.response

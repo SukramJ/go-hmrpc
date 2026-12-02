@@ -1,0 +1,1 @@
+{"devices_to_configure":[],"groups":[{"id":4,"name":"BoJG5Gijeo0","type":"hmip.heating.group","type_label":"HmIP-Rinhynzssteuerung","device":"DXM7327805","ref":"VirtualDevices.DXM7327805"},{"id":5,"name":"Dc-MDP","type":"HomeMatic.heating","type_label":"Heating_Control","device":"NYM9706918","ref":"VirtualDevices.NYM9706918"}]}

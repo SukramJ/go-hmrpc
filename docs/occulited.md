@@ -1,0 +1,106 @@
+# openccu-lite (occulited)
+
+Package `occulited` is the wire client for an openccu-lite box: the HTTP API
+that occulited, the box's API service, serves behind the box's web server.
+On such a box occulited holds the callback subscription of every interface
+process itself and refuses a client's `init`; it offers one XML-RPC proxy per
+interface, and what the processes report arrives on a server-sent event
+stream instead of a callback. Beside the RPC surface it serves a metadata
+API, a system API, client pairing, add-on notices and an open UPnP device
+description (package doc of occulited).
+
+The package knows the wire contract and nothing of a consumer's domain. It
+does not decide what to do with events, does not retry ordinary calls, and
+does not store tokens: the caller passes a token or a `TokenSource`, and a
+TLS pin or `InsecureSkipVerify`. The stream readers reconnect on their own
+under a caller-tunable `Backoff`.
+
+## API
+
+| Item | Purpose |
+| --- | --- |
+| `New(Config)` | client for one box; `Config` carries `BaseURL`, `Token` or `TokenSource` (`StaticToken`, `FileToken`), `TLSFingerprint`, `InsecureSkipVerify`, `Logger`, `Timeout` (default `DefaultTimeout`, 40 s) |
+| `Client.Detect(ctx)` | classifies a base URL: `DetectLite`, `DetectLiteNotReady`, `DetectCCU`, `DetectUnknown` |
+| `Client.XMLRPCURL(iface)`, `Client.HTTPClient()` | the lite-rpc proxy endpoint of an interface and the HTTP client to hand to `xmlrpc.NewClient` |
+| `ClassifyFault(err)`, `ParseTierFault(msg)` | recognise the proxy's refusals that arrive as XML-RPC faults over HTTP 200 |
+| `Client.Events(ctx, EventsOptions)` → `*Stream` | the lite-rpc event stream; typed `Message`s on `Stream.Messages()`, resume position held across reconnects |
+| `Client.MetaEvents(ctx, MetaStreamOptions)` → `*MetaStream` | the metadata change stream, resumed with `?since=` |
+| `Interfaces`, `State`, `ParamsetDescriptions` | the RPC API: interface list, value snapshot, bulk paramset descriptions |
+| `MetaVersion`, `Snapshot`, `Objects`, `Object`, `Enums`, `EnumTree`, `PutObject`, `PatchObject`, `Bulk`, … | the metadata API |
+| `Health`, `Status`, `Time`, `ServiceMessages`, `SystemUpdate`, `BackupTargets`, `DownloadBackup`, `Groups`, `Reboot`, `Halt`, … | the system API |
+| `StartPairing`, `PollPairing`, `CancelPairing`, `PairingCode` | client pairing |
+| `AuthState`, `AuthStateOf`, `Login`, `Logout`, `ExpandScopes` | credentials and scopes |
+| `AddonNotices`, `PutAddonNotice`, `DeleteAddonNotice` | add-on notices |
+| `UPnP` | the open UPnP device description |
+| `NewTransport`, `NewFrameReader`, `Fingerprint`, `ParseFingerprint`, `FingerprintOf` | the building blocks, usable on their own |
+
+## Wire facts
+
+| Fact | Witness |
+| --- | --- |
+| The web server in front of occulited answers 411 to a body without a Content-Length, so the transport sends a body with a length on every POST, PUT, PATCH and DELETE (`{}` when there is nothing to send). | `occulited.NewTransport`, package doc of occulited |
+| A 503 with the JSON error `down` or `starting` is the box's refusal; the transport returns it from `RoundTrip`, so the XML-RPC client above it classifies a stopped interface process as a connection failure. | `occulited.NewTransport` |
+| The lite-rpc proxy refuses `init` (alone or inside `system.multicall`) and any method beyond the credential's tier with fault -1 over HTTP 200, not with an HTTP error. The init text is exactly `InitRefusalText`; the tier text is `not permitted: <method> needs rpc:<tier>`. | `occulited.ClassifyFault`, `occulited.InitRefusalText`, `occulited.ParseTierFault` |
+| The proxy forwards with a 30 s timeout; the client's `DefaultTimeout` of 40 s sits above it so a slow interface process surfaces as the box's 503 `down`. | `occulited.DefaultTimeout` |
+| The proxy is reached at `/api/rpc/v1/xmlrpc/<interface>`, the bulk paramset descriptions at `/api/rpc/v1/paramsets/<interface>`; at most `MaxParamsetAddresses` (2000) addresses per request. | `hmrpctest/golden/occulited/lite/*_listDevices.request`, `*_paramset_descriptions.request`; `occulited.MaxParamsetAddresses` |
+| The lite-rpc stream sends a heartbeat every 15 s, the metadata stream every 30 s; a reader declares a stream dead after three missed heartbeats. | `occulited.DefaultHeartbeatTimeout`, `occulited.DefaultMetaHeartbeatTimeout` |
+| A stream event carries the value as JSON: the XML-RPC type is lost on the way (a double 1.0 arrives as 1, a dateTime or base64 as its raw string); the consumer re-types it from the paramset description. | `occulited.Event` |
+| A `resync` message reports missed messages: `boot` (the box restarted or the resume id is foreign), `gap` (the ring no longer covers the resume position), `overflow` (the stream's queue overflowed; the stream ends right after). | `occulited.Resync` |
+| `Detect` reads `GET /api/meta/v1/version` (a JSON document with `"api":"meta"` is a lite box), treats 503 `starting` as a starting box, and otherwise asks `GET /ise/checkrega.cgi` (body `OK`) to tell a CCU from unknown. | `occulited.Client.Detect`; `hmrpctest/golden/occulited/lite/detect.response` |
+| A metadata ref in a URL path has `:` encoded too. | `occulited.EscapeRef` |
+
+`TestGoldenLiteBoxReplays` in `occulited/golden_test.go` serves every answer
+captured from a box: every read must decode, and every request the client
+sends must be the captured one.
+
+## Errors
+
+Every error of a call carries an `hmrpc.Context` with protocol
+`hmrpc.Occulited`, the HTTP path as the method and the box's host. A
+non-success answer is an `*APIError` (`Status`, `Code`, `Message`, `Scope`,
+`Detail`, `RetryAfter`).
+
+| Condition | Error |
+| --- | --- |
+| 503 `down` or `starting` | `*APIError`, matches `hmrpc.ErrNoConnection` |
+| 401 | `*APIError`, matches `hmrpc.ErrAuthFailure` |
+| 403 naming a scope | unwraps to `*ScopeMissingError`, matches `ErrScopeMissing` and `hmrpc.ErrPermissionDenied` |
+| proxy init refusal (fault -1 over HTTP 200) | after `ClassifyFault`: wraps `ErrInitRefused` |
+| proxy tier refusal (fault -1 over HTTP 200) | after `ClassifyFault`: wraps `*ScopeMissingError` |
+| 409 `revision-conflict` | `ErrRevisionConflict` |
+| 404 `unknown-object`, `unknown-group` | `ErrUnknownObject`, `ErrUnknownGroup` |
+| 429 `too-many-streams` | `ErrTooManyStreams` |
+| answer that breaks the contract | `ErrProtocol` |
+| API major above the supported one | `ErrUnsupportedMajor` |
+| box without the paramset route | `ErrNoParamsetRoute` |
+| TLS certificate other than the pinned one | `*FingerprintError`, matches `ErrFingerprintMismatch` |
+| certificate reported during pairing differs from the one seen | `ErrPairingFingerprintMismatch` |
+| stream silent past its heartbeat timeout, stream closed by the box | `ErrHeartbeatTimeout`, `ErrStreamEnded` |
+
+## Example
+
+```go
+box, err := occulited.New(occulited.Config{
+	BaseURL:        "https://openccu-lite.local",
+	TokenSource:    occulited.FileToken("/run/secrets/occulited-token"),
+	TLSFingerprint: pin,
+})
+if err != nil {
+	return err
+}
+
+rpc, err := xmlrpc.NewClient(box.XMLRPCURL("HmIP-RF"),
+	xmlrpc.WithHTTPClient(box.HTTPClient()), xmlrpc.WithInterface("HmIP-RF"))
+if err != nil {
+	return err
+}
+_, err = rpc.Call(ctx, "listDevices")
+err = occulited.ClassifyFault(err)
+
+s := box.Events(ctx, occulited.EventsOptions{Interfaces: []string{"HmIP-RF"}})
+for m := range s.Messages() {
+	if m.Kind == occulited.KindEvent {
+		handle(m.Event.Address, m.Event.Key, m.Event.Value)
+	}
+}
+```

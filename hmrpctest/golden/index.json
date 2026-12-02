@@ -132,6 +132,236 @@
     "error": "json-rpc error 402"
   },
   {
+    "name": "BidCos-RF_listDevices",
+    "protocol": "occulited",
+    "target": "lite",
+    "method": "POST /api/rpc/v1/xmlrpc/BidCos-RF",
+    "status": 200,
+    "content_type": "text/xml; charset=utf-8",
+    "request": "occulited/lite/BidCos-RF_listDevices.request",
+    "response": "occulited/lite/BidCos-RF_listDevices.response"
+  },
+  {
+    "name": "BidCos-RF_paramset_descriptions",
+    "protocol": "occulited",
+    "target": "lite",
+    "method": "POST /api/rpc/v1/paramsets/BidCos-RF",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "request": "occulited/lite/BidCos-RF_paramset_descriptions.request",
+    "response": "occulited/lite/BidCos-RF_paramset_descriptions.response"
+  },
+  {
+    "name": "HmIP-RF_listDevices",
+    "protocol": "occulited",
+    "target": "lite",
+    "method": "POST /api/rpc/v1/xmlrpc/HmIP-RF",
+    "status": 200,
+    "content_type": "text/xml; charset=utf-8",
+    "request": "occulited/lite/HmIP-RF_listDevices.request",
+    "response": "occulited/lite/HmIP-RF_listDevices.response.gz"
+  },
+  {
+    "name": "HmIP-RF_paramset_descriptions",
+    "protocol": "occulited",
+    "target": "lite",
+    "method": "POST /api/rpc/v1/paramsets/HmIP-RF",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "request": "occulited/lite/HmIP-RF_paramset_descriptions.request",
+    "response": "occulited/lite/HmIP-RF_paramset_descriptions.response"
+  },
+  {
+    "name": "VirtualDevices_listDevices",
+    "protocol": "occulited",
+    "target": "lite",
+    "method": "POST /api/rpc/v1/xmlrpc/VirtualDevices",
+    "status": 200,
+    "content_type": "text/xml; charset=utf-8",
+    "request": "occulited/lite/VirtualDevices_listDevices.request",
+    "response": "occulited/lite/VirtualDevices_listDevices.response"
+  },
+  {
+    "name": "VirtualDevices_paramset_descriptions",
+    "protocol": "occulited",
+    "target": "lite",
+    "method": "POST /api/rpc/v1/paramsets/VirtualDevices",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "request": "occulited/lite/VirtualDevices_paramset_descriptions.request",
+    "response": "occulited/lite/VirtualDevices_paramset_descriptions.response"
+  },
+  {
+    "name": "auth_state",
+    "protocol": "occulited",
+    "target": "lite",
+    "method": "GET /api/auth/v1/state",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "request": "occulited/lite/auth_state.request",
+    "response": "occulited/lite/auth_state.response"
+  },
+  {
+    "name": "backup_targets",
+    "protocol": "occulited",
+    "target": "lite",
+    "method": "GET /api/system/v1/backup/targets",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "request": "occulited/lite/backup_targets.request",
+    "response": "occulited/lite/backup_targets.response"
+  },
+  {
+    "name": "detect",
+    "protocol": "occulited",
+    "target": "lite",
+    "method": "GET /api/meta/v1/version",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "request": "occulited/lite/detect.request",
+    "response": "occulited/lite/detect.response"
+  },
+  {
+    "name": "enums",
+    "protocol": "occulited",
+    "target": "lite",
+    "method": "GET /api/meta/v1/enums",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "request": "occulited/lite/enums.request",
+    "response": "occulited/lite/enums.response"
+  },
+  {
+    "name": "group_types",
+    "protocol": "occulited",
+    "target": "lite",
+    "method": "GET /api/system/v1/groups/types",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "request": "occulited/lite/group_types.request",
+    "response": "occulited/lite/group_types.response"
+  },
+  {
+    "name": "groups",
+    "protocol": "occulited",
+    "target": "lite",
+    "method": "GET /api/system/v1/groups",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "request": "occulited/lite/groups.request",
+    "response": "occulited/lite/groups.response"
+  },
+  {
+    "name": "health",
+    "protocol": "occulited",
+    "target": "lite",
+    "method": "GET /api/system/v1/health",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "request": "occulited/lite/health.request",
+    "response": "occulited/lite/health.response"
+  },
+  {
+    "name": "interfaces",
+    "protocol": "occulited",
+    "target": "lite",
+    "method": "GET /api/rpc/v1/interfaces",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "request": "occulited/lite/interfaces.request",
+    "response": "occulited/lite/interfaces.response"
+  },
+  {
+    "name": "meta_version",
+    "protocol": "occulited",
+    "target": "lite",
+    "method": "GET /api/meta/v1/version",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "request": "occulited/lite/meta_version.request",
+    "response": "occulited/lite/meta_version.response"
+  },
+  {
+    "name": "objects",
+    "protocol": "occulited",
+    "target": "lite",
+    "method": "GET /api/meta/v1/objects",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "request": "occulited/lite/objects.request",
+    "response": "occulited/lite/objects.response"
+  },
+  {
+    "name": "service_messages",
+    "protocol": "occulited",
+    "target": "lite",
+    "method": "GET /api/system/v1/service-messages",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "request": "occulited/lite/service_messages.request",
+    "response": "occulited/lite/service_messages.response"
+  },
+  {
+    "name": "snapshot",
+    "protocol": "occulited",
+    "target": "lite",
+    "method": "GET /api/meta/v1/snapshot",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "request": "occulited/lite/snapshot.request",
+    "response": "occulited/lite/snapshot.response"
+  },
+  {
+    "name": "state",
+    "protocol": "occulited",
+    "target": "lite",
+    "method": "GET /api/rpc/v1/state",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "request": "occulited/lite/state.request",
+    "response": "occulited/lite/state.response"
+  },
+  {
+    "name": "status",
+    "protocol": "occulited",
+    "target": "lite",
+    "method": "GET /api/system/v1/status",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "request": "occulited/lite/status.request",
+    "response": "occulited/lite/status.response"
+  },
+  {
+    "name": "system_update",
+    "protocol": "occulited",
+    "target": "lite",
+    "method": "GET /api/system/v1/system-update",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "request": "occulited/lite/system_update.request",
+    "response": "occulited/lite/system_update.response"
+  },
+  {
+    "name": "time",
+    "protocol": "occulited",
+    "target": "lite",
+    "method": "GET /api/system/v1/time",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "request": "occulited/lite/time.request",
+    "response": "occulited/lite/time.response"
+  },
+  {
+    "name": "upnp",
+    "protocol": "occulited",
+    "target": "lite",
+    "method": "GET /upnp/basic_dev.cgi",
+    "status": 200,
+    "content_type": "text/xml; charset=\"utf-8\"",
+    "request": "occulited/lite/upnp.request",
+    "response": "occulited/lite/upnp.response"
+  },
+  {
     "name": "fault_unknown_device",
     "protocol": "xmlrpc",
     "target": "BidCoS-RF",

@@ -198,6 +198,49 @@ func TestGuardWriteAllowsOnlyTheSanctionedSwitch(t *testing.T) {
 	}
 }
 
+func TestLiteProxyForwardsOnlyReads(t *testing.T) {
+	read := []byte(`<?xml version="1.0"?><methodCall><methodName>listDevices</methodName><params/></methodCall>`)
+	write := []byte(`<?xml version="1.0"?><methodCall><methodName>setValue</methodName><params/></methodCall>`)
+	for _, c := range []struct {
+		method, path string
+		body         []byte
+		want         bool
+	}{
+		{"GET", "/api/system/v1/status", nil, true},
+		{"GET", "/api/system/v1/backup", nil, false},
+		{"GET", "/api/rpc/v1/events", nil, false},
+		{"GET", "/api/meta/v1/events/sse", nil, false},
+		{"POST", "/api/rpc/v1/paramsets/HmIP-RF", []byte(`{}`), true},
+		{"POST", "/api/rpc/v1/xmlrpc/HmIP-RF", read, true},
+		{"POST", "/api/rpc/v1/xmlrpc/HmIP-RF", write, false},
+		{"POST", "/api/rpc/v1/xmlrpc/HmIP-RF", []byte("junk"), false},
+		{"POST", "/api/system/v1/reboot", nil, false},
+		{"PUT", "/api/meta/v1/objects/x", nil, false},
+		{"DELETE", "/api/system/v1/groups/1", nil, false},
+	} {
+		if got := liteAllowed(c.method, c.path, c.body); got != c.want {
+			t.Errorf("%s %s = %v, want %v", c.method, c.path, got, c.want)
+		}
+	}
+}
+
+func TestReadToken(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "tok")
+	_ = os.WriteFile(p, []byte("abc_123\n"), 0o600)
+	if tok, err := readToken(p); err != nil || tok != "abc_123" {
+		t.Fatalf("%q %v", tok, err)
+	}
+	for _, bad := range []string{"", "a b", "K=v"} {
+		_ = os.WriteFile(p, []byte(bad), 0o600)
+		if _, err := readToken(p); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	if _, err := readToken(filepath.Join(t.TempDir(), "none")); err == nil {
+		t.Fatal("missing file accepted")
+	}
+}
+
 func TestCATransportTrustsOnlyTheNamedCertificate(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) }))
 	defer srv.Close()
@@ -269,4 +312,22 @@ func selfSigned(t *testing.T) *x509.Certificate {
 		t.Fatal(err)
 	}
 	return c
+}
+
+func TestChannelAddressesKeepTheirDeviceAndNumber(t *testing.T) {
+	r := newRun()
+	r.collect(value.Array{
+		value.Struct{Members: []value.Member{{Name: "ADDRESS", Value: value.String("ABC1234567")}}},
+		value.Struct{Members: []value.Member{{Name: "ADDRESS", Value: value.String("ABC1234567:1")}, {Name: "PARENT", Value: value.String("ABC1234567")}}},
+	})
+	r.pending["XYZ7654321:12"] = true
+	r.flush()
+	out := string(r.anon.Apply([]byte("ABC1234567 ABC1234567:1 XYZ7654321:12")))
+	f := strings.Fields(out)
+	if f[1] != f[0]+":1" {
+		t.Fatalf("channel %q does not extend device %q", f[1], f[0])
+	}
+	if !strings.HasSuffix(f[2], ":12") || strings.Contains(out, "ABC1234567") || strings.Contains(out, "XYZ7654321") {
+		t.Fatalf("out = %s", out)
+	}
 }

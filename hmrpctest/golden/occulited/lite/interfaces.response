@@ -1,0 +1,1 @@
+[{"name":"BidCos-RF","protocol":"xmlrpc","url_path":"/api/rpc/v1/xmlrpc/BidCos-RF","running":true},{"name":"HmIP-RF","protocol":"xmlrpc","url_path":"/api/rpc/v1/xmlrpc/HmIP-RF","running":true},{"name":"VirtualDevices","protocol":"xmlrpc","url_path":"/api/rpc/v1/xmlrpc/VirtualDevices","running":true}]

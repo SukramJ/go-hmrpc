@@ -192,7 +192,7 @@ func main() {
 	cred := flag.String("cred", "", "file with CCU_USER= and CCU_PASS= lines")
 	out := flag.String("out", "hmrpctest/golden", "fixture directory")
 	ca := flag.String("ca", "", "PEM file with the CCU's HTTPS certificate (needed for json)")
-	only := flag.String("only", "xml,json", "comma-separated parts to capture: xml, bin (CUxD), json, and write (switches the sanctioned channel on and off)")
+	only := flag.String("only", "xml,json", "comma-separated parts to capture: xml, bin (CUxD), json, write (switches the sanctioned channel on and off), or lite alone (an openccu-lite box; -cred names its token file)")
 	flag.Parse()
 	if *ca != "" {
 		t, err := caTransport(*ca)
@@ -212,7 +212,13 @@ func capture(host, credFile, outDir, only string) error {
 	if host == "" || credFile == "" {
 		return errors.New("-host and -cred are required")
 	}
-	user, pass, err := readCred(credFile)
+	var user, pass, token string
+	var err error
+	if only == "lite" {
+		token, err = readToken(credFile)
+	} else {
+		user, pass, err = readCred(credFile)
+	}
 	if err != nil {
 		return err
 	}
@@ -229,7 +235,13 @@ func capture(host, credFile, outDir, only string) error {
 	for m := range readMethods {
 		r.vocab[m] = true
 	}
+	// Interface names are protocol words too; the lite API lists them
+	// under "name".
+	for _, w := range []string{"BidCos-RF", "BidCoS-RF", "BidCos-Wired", "HmIP-RF", "HmIP-Wired", "VirtualDevices", "CUxD"} {
+		r.vocab[w] = true
+	}
 	r.anon.Add(host)
+	r.anon.AddFixed(token, "token")
 	// Credentials travel only in the JSON-RPC login body, which has no
 	// length prefix, so they are replaced outright.
 	r.anon.AddFixed(pass, "password")
@@ -251,6 +263,11 @@ func capture(host, credFile, outDir, only string) error {
 	if on("json") {
 		r.json("https://" + host + "/api/homematic.cgi")
 	}
+	if on("lite") {
+		if err := r.lite("http://"+host, token); err != nil {
+			return err
+		}
+	}
 	if on("write") {
 		r.writeSwitch("http://" + host + ":2010/")
 	}
@@ -267,7 +284,11 @@ var numeric = regexp.MustCompile(`^[-+]?\d+(\.\d+)?([eE][-+]?\d+)?$`)
 func (r *run) flush() {
 	for t := range r.pending {
 		if serial.MatchString(t) && strings.ContainsAny(t, "0123456789") {
-			r.anon.Add(t) // an address, even when it reads as a number
+			// An address, even when it reads as a number. Only the device
+			// part is replaced: the channel number is structure, and a
+			// channel must keep its device's pseudonym.
+			dev, _, _ := strings.Cut(t, ":")
+			r.anon.Add(dev)
 			continue
 		}
 		if r.vocab[t] || numeric.MatchString(t) || len(t) < 3 {
@@ -604,6 +625,9 @@ func firstKey(v value.Value) string {
 
 // serial matches device and channel addresses: 10 to 14 letters or digits
 // with at least one digit, optionally a channel suffix.
+// ipv4 matches a bare IPv4 address.
+var ipv4 = regexp.MustCompile(`^(\d{1,3}\.){3}\d{1,3}$`)
+
 var serial = regexp.MustCompile(`^[A-Za-z0-9]{10,14}(:\d+)?$`)
 
 // identifyingMembers are the struct members whose string values name a
@@ -614,6 +638,7 @@ var identifyingMembers = map[string]bool{
 	"valueName0": true, "valueName1": true, "address": true, "info": true,
 	"username": true, "password": true, "sender": true, "receiver": true,
 	"SENDER": true, "RECEIVER": true, "DESCRIPTION": true, "NAME": true,
+	"hostname": true, "user": true, "ntp_servers": true, "ntp_servers_active": true,
 }
 
 func (r *run) collect(v value.Value) { r.walk("", v) }
@@ -637,11 +662,13 @@ func (r *run) walk(member string, v value.Value) {
 	}
 }
 
-// addWithChannel records s and, for a channel address, its device part, so
-// that both forms are replaced consistently.
+// addWithChannel records s; for a channel address it records only the
+// device part, so the device and its channels share one pseudonym and the
+// channel number stays.
 func (r *run) addWithChannel(s string) {
 	if dev, _, ok := strings.Cut(s, ":"); ok && serial.MatchString(dev) {
 		r.pending[dev] = true
+		return
 	}
 	r.pending[s] = true
 }
@@ -649,7 +676,7 @@ func (r *run) addWithChannel(s string) {
 func (r *run) collectJSON(key string, v any) {
 	switch x := v.(type) {
 	case string:
-		if identifyingMembers[key] || (serial.MatchString(x) && strings.ContainsAny(x, "0123456789")) {
+		if identifyingMembers[key] || ipv4.MatchString(x) || (serial.MatchString(x) && strings.ContainsAny(x, "0123456789")) {
 			r.addWithChannel(x)
 		}
 	case map[string]any:
