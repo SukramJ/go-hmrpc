@@ -54,6 +54,9 @@ func TestConformanceLive(t *testing.T) {
 		t.Skip("HMRPC_LIVE_CCU not set")
 	}
 	user, pass := liveCred(t, os.Getenv("HMRPC_LIVE_CRED"))
+	if user == "" {
+		t.Fatal("HMRPC_LIVE_CRED names no file with CCU_USER and CCU_PASS")
+	}
 	for _, tg := range targets {
 		t.Run(tg.name, func(t *testing.T) {
 			c, err := xmlrpc.NewClient("http://"+net.JoinHostPort(host, tg.port)+tg.path,

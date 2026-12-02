@@ -30,7 +30,7 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `setValue` on and off on a switch channel sanctioned for live tests.
   Identifying strings are pseudonymised without changing byte length or
   character classes.
-- `hmrpctest.Conformance`: read-only checks of the interface-process
+- `hmrpctest.Check` and `hmrpctest.Conformance`: read-only checks of the interface-process
   contract against any `hmrpc.Caller`. It runs against
   `hmrpctest.NewFixtureServer`, which replays the captured answers and
   refuses any request it has no capture for, and with
