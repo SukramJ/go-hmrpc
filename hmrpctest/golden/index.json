@@ -1,0 +1,617 @@
+[
+  {
+    "name": "CCU.getVersion",
+    "protocol": "jsonrpc",
+    "target": "api",
+    "method": "CCU.getVersion",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "request": "jsonrpc/api/CCU.getVersion.request",
+    "response": "jsonrpc/api/CCU.getVersion.response"
+  },
+  {
+    "name": "Device.listAllDetail",
+    "protocol": "jsonrpc",
+    "target": "api",
+    "method": "Device.listAllDetail",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "request": "jsonrpc/api/Device.listAllDetail.request",
+    "response": "jsonrpc/api/Device.listAllDetail.response.gz"
+  },
+  {
+    "name": "Interface.isPresent",
+    "protocol": "jsonrpc",
+    "target": "api",
+    "method": "Interface.isPresent",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "request": "jsonrpc/api/Interface.isPresent.request",
+    "response": "jsonrpc/api/Interface.isPresent.response"
+  },
+  {
+    "name": "Interface.listInterfaces",
+    "protocol": "jsonrpc",
+    "target": "api",
+    "method": "Interface.listInterfaces",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "request": "jsonrpc/api/Interface.listInterfaces.request",
+    "response": "jsonrpc/api/Interface.listInterfaces.response"
+  },
+  {
+    "name": "Program.getAll",
+    "protocol": "jsonrpc",
+    "target": "api",
+    "method": "Program.getAll",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "request": "jsonrpc/api/Program.getAll.request",
+    "response": "jsonrpc/api/Program.getAll.response"
+  },
+  {
+    "name": "ReGa.runScript",
+    "protocol": "jsonrpc",
+    "target": "api",
+    "method": "ReGa.runScript",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "request": "jsonrpc/api/ReGa.runScript.request",
+    "response": "jsonrpc/api/ReGa.runScript.response"
+  },
+  {
+    "name": "Room.getAll",
+    "protocol": "jsonrpc",
+    "target": "api",
+    "method": "Room.getAll",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "request": "jsonrpc/api/Room.getAll.request",
+    "response": "jsonrpc/api/Room.getAll.response"
+  },
+  {
+    "name": "Session.login",
+    "protocol": "jsonrpc",
+    "target": "api",
+    "method": "Session.login",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "request": "jsonrpc/api/Session.login.request",
+    "response": "jsonrpc/api/Session.login.response"
+  },
+  {
+    "name": "Session.logout",
+    "protocol": "jsonrpc",
+    "target": "api",
+    "method": "Session.logout",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "request": "jsonrpc/api/Session.logout.request",
+    "response": "jsonrpc/api/Session.logout.response"
+  },
+  {
+    "name": "Subsection.getAll",
+    "protocol": "jsonrpc",
+    "target": "api",
+    "method": "Subsection.getAll",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "request": "jsonrpc/api/Subsection.getAll.request",
+    "response": "jsonrpc/api/Subsection.getAll.response"
+  },
+  {
+    "name": "SysVar.getAll",
+    "protocol": "jsonrpc",
+    "target": "api",
+    "method": "SysVar.getAll",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "request": "jsonrpc/api/SysVar.getAll.request",
+    "response": "jsonrpc/api/SysVar.getAll.response"
+  },
+  {
+    "name": "error_method_not_found",
+    "protocol": "jsonrpc",
+    "target": "api",
+    "method": "system.notAMethod",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "request": "jsonrpc/api/error_method_not_found.request",
+    "response": "jsonrpc/api/error_method_not_found.response",
+    "error": "json-rpc error 401"
+  },
+  {
+    "name": "error_missing_argument",
+    "protocol": "jsonrpc",
+    "target": "api",
+    "method": "Interface.getValue",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "request": "jsonrpc/api/error_missing_argument.request",
+    "response": "jsonrpc/api/error_missing_argument.response",
+    "error": "json-rpc error 402"
+  },
+  {
+    "name": "fault_unknown_device",
+    "protocol": "xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "getValue",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "xmlrpc/BidCoS-RF/fault_unknown_device.request",
+    "response": "xmlrpc/BidCoS-RF/fault_unknown_device.response",
+    "error": "fault -2"
+  },
+  {
+    "name": "fault_unknown_method",
+    "protocol": "xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "system.notAMethod",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "xmlrpc/BidCoS-RF/fault_unknown_method.request",
+    "response": "xmlrpc/BidCoS-RF/fault_unknown_method.response",
+    "error": "fault -1"
+  },
+  {
+    "name": "fault_unknown_paramset",
+    "protocol": "xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "getParamset",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "xmlrpc/BidCoS-RF/fault_unknown_paramset.request",
+    "response": "xmlrpc/BidCoS-RF/fault_unknown_paramset.response",
+    "error": "fault -3"
+  },
+  {
+    "name": "getDeviceDescription",
+    "protocol": "xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "getDeviceDescription",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "xmlrpc/BidCoS-RF/getDeviceDescription.request",
+    "response": "xmlrpc/BidCoS-RF/getDeviceDescription.response"
+  },
+  {
+    "name": "getInstallMode",
+    "protocol": "xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "getInstallMode",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "xmlrpc/BidCoS-RF/getInstallMode.request",
+    "response": "xmlrpc/BidCoS-RF/getInstallMode.response"
+  },
+  {
+    "name": "getLinks",
+    "protocol": "xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "getLinks",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "xmlrpc/BidCoS-RF/getLinks.request",
+    "response": "xmlrpc/BidCoS-RF/getLinks.response"
+  },
+  {
+    "name": "getParamsetDescription_MASTER",
+    "protocol": "xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "getParamsetDescription",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "xmlrpc/BidCoS-RF/getParamsetDescription_MASTER.request",
+    "response": "xmlrpc/BidCoS-RF/getParamsetDescription_MASTER.response"
+  },
+  {
+    "name": "getParamsetDescription_VALUES",
+    "protocol": "xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "getParamsetDescription",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "xmlrpc/BidCoS-RF/getParamsetDescription_VALUES.request",
+    "response": "xmlrpc/BidCoS-RF/getParamsetDescription_VALUES.response"
+  },
+  {
+    "name": "getParamset_VALUES",
+    "protocol": "xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "getParamset",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "xmlrpc/BidCoS-RF/getParamset_VALUES.request",
+    "response": "xmlrpc/BidCoS-RF/getParamset_VALUES.response"
+  },
+  {
+    "name": "getServiceMessages",
+    "protocol": "xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "getServiceMessages",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "xmlrpc/BidCoS-RF/getServiceMessages.request",
+    "response": "xmlrpc/BidCoS-RF/getServiceMessages.response"
+  },
+  {
+    "name": "getVersion",
+    "protocol": "xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "getVersion",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "xmlrpc/BidCoS-RF/getVersion.request",
+    "response": "xmlrpc/BidCoS-RF/getVersion.response"
+  },
+  {
+    "name": "listBidcosInterfaces",
+    "protocol": "xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "listBidcosInterfaces",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "xmlrpc/BidCoS-RF/listBidcosInterfaces.request",
+    "response": "xmlrpc/BidCoS-RF/listBidcosInterfaces.response"
+  },
+  {
+    "name": "listDevices",
+    "protocol": "xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "listDevices",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "xmlrpc/BidCoS-RF/listDevices.request",
+    "response": "xmlrpc/BidCoS-RF/listDevices.response"
+  },
+  {
+    "name": "system.listMethods",
+    "protocol": "xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "system.listMethods",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "xmlrpc/BidCoS-RF/system.listMethods.request",
+    "response": "xmlrpc/BidCoS-RF/system.listMethods.response"
+  },
+  {
+    "name": "fault_unknown_device",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "getValue",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/fault_unknown_device.request",
+    "response": "xmlrpc/HmIP-RF/fault_unknown_device.response",
+    "error": "fault -2"
+  },
+  {
+    "name": "fault_unknown_method",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "system.notAMethod",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/fault_unknown_method.request",
+    "response": "xmlrpc/HmIP-RF/fault_unknown_method.response",
+    "error": "malformed reply: client exception"
+  },
+  {
+    "name": "fault_unknown_paramset",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "getParamset",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/fault_unknown_paramset.request",
+    "response": "xmlrpc/HmIP-RF/fault_unknown_paramset.response"
+  },
+  {
+    "name": "getDeviceDescription",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "getDeviceDescription",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/getDeviceDescription.request",
+    "response": "xmlrpc/HmIP-RF/getDeviceDescription.response"
+  },
+  {
+    "name": "getInstallMode",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "getInstallMode",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/getInstallMode.request",
+    "response": "xmlrpc/HmIP-RF/getInstallMode.response"
+  },
+  {
+    "name": "getLinks",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "getLinks",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/getLinks.request",
+    "response": "xmlrpc/HmIP-RF/getLinks.response"
+  },
+  {
+    "name": "getParamsetDescription_MASTER",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "getParamsetDescription",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/getParamsetDescription_MASTER.request",
+    "response": "xmlrpc/HmIP-RF/getParamsetDescription_MASTER.response"
+  },
+  {
+    "name": "getParamsetDescription_VALUES",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "getParamsetDescription",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/getParamsetDescription_VALUES.request",
+    "response": "xmlrpc/HmIP-RF/getParamsetDescription_VALUES.response"
+  },
+  {
+    "name": "getParamset_VALUES",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "getParamset",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/getParamset_VALUES.request",
+    "response": "xmlrpc/HmIP-RF/getParamset_VALUES.response"
+  },
+  {
+    "name": "getServiceMessages",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "getServiceMessages",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/getServiceMessages.request",
+    "response": "xmlrpc/HmIP-RF/getServiceMessages.response"
+  },
+  {
+    "name": "getValue",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "getValue",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/getValue.request",
+    "response": "xmlrpc/HmIP-RF/getValue.response"
+  },
+  {
+    "name": "getVersion",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "getVersion",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/getVersion.request",
+    "response": "xmlrpc/HmIP-RF/getVersion.response"
+  },
+  {
+    "name": "listDevices",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "listDevices",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/listDevices.request",
+    "response": "xmlrpc/HmIP-RF/listDevices.response.gz"
+  },
+  {
+    "name": "system.listMethods",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "system.listMethods",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/system.listMethods.request",
+    "response": "xmlrpc/HmIP-RF/system.listMethods.response"
+  },
+  {
+    "name": "system.multicall",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "system.multicall",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/system.multicall.request",
+    "response": "xmlrpc/HmIP-RF/system.multicall.response",
+    "error": "fault -2"
+  },
+  {
+    "name": "system.multicall_valid",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "system.multicall",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/system.multicall_valid.request",
+    "response": "xmlrpc/HmIP-RF/system.multicall_valid.response"
+  },
+  {
+    "name": "write_getValue_before",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "getValue",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/write_getValue_before.request",
+    "response": "xmlrpc/HmIP-RF/write_getValue_before.response"
+  },
+  {
+    "name": "write_getValue_off",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "getValue",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/write_getValue_off.request",
+    "response": "xmlrpc/HmIP-RF/write_getValue_off.response"
+  },
+  {
+    "name": "write_getValue_on",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "getValue",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/write_getValue_on.request",
+    "response": "xmlrpc/HmIP-RF/write_getValue_on.response"
+  },
+  {
+    "name": "write_setValue_off",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "setValue",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/write_setValue_off.request",
+    "response": "xmlrpc/HmIP-RF/write_setValue_off.response"
+  },
+  {
+    "name": "write_setValue_on",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "setValue",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/write_setValue_on.request",
+    "response": "xmlrpc/HmIP-RF/write_setValue_on.response"
+  },
+  {
+    "name": "fault_unknown_device",
+    "protocol": "xmlrpc",
+    "target": "VirtualDevices",
+    "method": "getValue",
+    "status": 200,
+    "request": "xmlrpc/VirtualDevices/fault_unknown_device.request",
+    "response": "xmlrpc/VirtualDevices/fault_unknown_device.response"
+  },
+  {
+    "name": "fault_unknown_method",
+    "protocol": "xmlrpc",
+    "target": "VirtualDevices",
+    "method": "system.notAMethod",
+    "status": 200,
+    "request": "xmlrpc/VirtualDevices/fault_unknown_method.request",
+    "response": "xmlrpc/VirtualDevices/fault_unknown_method.response",
+    "error": "malformed reply: client exception"
+  },
+  {
+    "name": "fault_unknown_paramset",
+    "protocol": "xmlrpc",
+    "target": "VirtualDevices",
+    "method": "getParamset",
+    "status": 200,
+    "request": "xmlrpc/VirtualDevices/fault_unknown_paramset.request",
+    "response": "xmlrpc/VirtualDevices/fault_unknown_paramset.response",
+    "error": "fault -321"
+  },
+  {
+    "name": "getDeviceDescription",
+    "protocol": "xmlrpc",
+    "target": "VirtualDevices",
+    "method": "getDeviceDescription",
+    "status": 200,
+    "request": "xmlrpc/VirtualDevices/getDeviceDescription.request",
+    "response": "xmlrpc/VirtualDevices/getDeviceDescription.response"
+  },
+  {
+    "name": "getInstallMode",
+    "protocol": "xmlrpc",
+    "target": "VirtualDevices",
+    "method": "getInstallMode",
+    "status": 200,
+    "request": "xmlrpc/VirtualDevices/getInstallMode.request",
+    "response": "xmlrpc/VirtualDevices/getInstallMode.response",
+    "error": "malformed reply: client exception"
+  },
+  {
+    "name": "getLinks",
+    "protocol": "xmlrpc",
+    "target": "VirtualDevices",
+    "method": "getLinks",
+    "status": 200,
+    "request": "xmlrpc/VirtualDevices/getLinks.request",
+    "response": "xmlrpc/VirtualDevices/getLinks.response"
+  },
+  {
+    "name": "getParamsetDescription_MASTER",
+    "protocol": "xmlrpc",
+    "target": "VirtualDevices",
+    "method": "getParamsetDescription",
+    "status": 200,
+    "request": "xmlrpc/VirtualDevices/getParamsetDescription_MASTER.request",
+    "response": "xmlrpc/VirtualDevices/getParamsetDescription_MASTER.response"
+  },
+  {
+    "name": "getParamsetDescription_VALUES",
+    "protocol": "xmlrpc",
+    "target": "VirtualDevices",
+    "method": "getParamsetDescription",
+    "status": 200,
+    "request": "xmlrpc/VirtualDevices/getParamsetDescription_VALUES.request",
+    "response": "xmlrpc/VirtualDevices/getParamsetDescription_VALUES.response"
+  },
+  {
+    "name": "getParamset_VALUES",
+    "protocol": "xmlrpc",
+    "target": "VirtualDevices",
+    "method": "getParamset",
+    "status": 200,
+    "request": "xmlrpc/VirtualDevices/getParamset_VALUES.request",
+    "response": "xmlrpc/VirtualDevices/getParamset_VALUES.response"
+  },
+  {
+    "name": "getServiceMessages",
+    "protocol": "xmlrpc",
+    "target": "VirtualDevices",
+    "method": "getServiceMessages",
+    "status": 200,
+    "request": "xmlrpc/VirtualDevices/getServiceMessages.request",
+    "response": "xmlrpc/VirtualDevices/getServiceMessages.response",
+    "error": "malformed reply: client exception"
+  },
+  {
+    "name": "getValue",
+    "protocol": "xmlrpc",
+    "target": "VirtualDevices",
+    "method": "getValue",
+    "status": 200,
+    "request": "xmlrpc/VirtualDevices/getValue.request",
+    "response": "xmlrpc/VirtualDevices/getValue.response"
+  },
+  {
+    "name": "getVersion",
+    "protocol": "xmlrpc",
+    "target": "VirtualDevices",
+    "method": "getVersion",
+    "status": 200,
+    "request": "xmlrpc/VirtualDevices/getVersion.request",
+    "response": "xmlrpc/VirtualDevices/getVersion.response"
+  },
+  {
+    "name": "listDevices",
+    "protocol": "xmlrpc",
+    "target": "VirtualDevices",
+    "method": "listDevices",
+    "status": 200,
+    "request": "xmlrpc/VirtualDevices/listDevices.request",
+    "response": "xmlrpc/VirtualDevices/listDevices.response"
+  },
+  {
+    "name": "system.listMethods",
+    "protocol": "xmlrpc",
+    "target": "VirtualDevices",
+    "method": "system.listMethods",
+    "status": 200,
+    "request": "xmlrpc/VirtualDevices/system.listMethods.request",
+    "response": "xmlrpc/VirtualDevices/system.listMethods.response"
+  },
+  {
+    "name": "system.multicall",
+    "protocol": "xmlrpc",
+    "target": "VirtualDevices",
+    "method": "system.multicall",
+    "status": 200,
+    "request": "xmlrpc/VirtualDevices/system.multicall.request",
+    "response": "xmlrpc/VirtualDevices/system.multicall.response"
+  },
+  {
+    "name": "system.multicall_valid",
+    "protocol": "xmlrpc",
+    "target": "VirtualDevices",
+    "method": "system.multicall",
+    "status": 200,
+    "request": "xmlrpc/VirtualDevices/system.multicall_valid.request",
+    "response": "xmlrpc/VirtualDevices/system.multicall_valid.response"
+  }
+]

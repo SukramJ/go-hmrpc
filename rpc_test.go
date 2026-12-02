@@ -206,3 +206,46 @@ func TestMulticallPassesTransportErrorsThrough(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestMulticallFlatReadsBareResults(t *testing.T) {
+	desc := value.Struct{Members: []value.Member{{Name: "ADDRESS", Value: value.String("A")}}}
+	fault := value.Struct{Members: []value.Member{
+		{Name: "faultCode", Value: value.Int(-2)},
+		{Name: "faultString", Value: value.String("Invalid device")},
+	}}
+	answer := value.Array{value.Bool(false), desc, value.Array{value.Int(1)}, fault}
+	calls := make([]hmrpc.MulticallCall, 4)
+	res, err := hmrpc.MulticallFlat(context.Background(), fixedCaller{v: answer}, calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res[0].Value != value.Bool(false) || !reflect.DeepEqual(res[1].Value, desc) {
+		t.Fatalf("bare results = %+v", res[:2])
+	}
+	if !reflect.DeepEqual(res[2].Value, value.Array{value.Int(1)}) {
+		t.Fatalf("an array result must stay the array, got %+v", res[2])
+	}
+	if f, ok := errors.AsType[*hmrpc.Fault](res[3].Err); !ok || f.Code != hmrpc.FaultUnknownDevice {
+		t.Fatalf("fault entry = %+v", res[3])
+	}
+	// The same answer in the standard reader is malformed: a bare bool.
+	if _, err := hmrpc.Multicall(context.Background(), fixedCaller{v: answer}, calls); !errors.Is(err, hmrpc.ErrMalformed) {
+		t.Fatalf("standard reader on a flat answer: err = %v", err)
+	}
+}
+
+func TestMulticallFlatRejectsMalformedAnswers(t *testing.T) {
+	one := []hmrpc.MulticallCall{{Method: "x"}}
+	for name, answer := range map[string]value.Value{
+		"not an array":  value.String("x"),
+		"wrong count":   value.Array{},
+		"missing entry": value.Array{nil},
+	} {
+		if _, err := hmrpc.MulticallFlat(context.Background(), fixedCaller{v: answer}, one); !errors.Is(err, hmrpc.ErrMalformed) {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+	if _, err := hmrpc.MulticallFlat(context.Background(), fixedCaller{err: &hmrpc.Fault{Code: -2}}, one); err == nil {
+		t.Fatal("a fault for the whole batch must be the error")
+	}
+}

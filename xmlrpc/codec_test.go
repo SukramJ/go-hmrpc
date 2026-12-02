@@ -447,3 +447,37 @@ func TestMulticallAnswerOverTheWireCarriesNoNil(t *testing.T) {
 		t.Fatalf("multicall response carries <nil>:\n%s", buf.String())
 	}
 }
+
+func TestMulticallMethodNameIsWrittenUntyped(t *testing.T) {
+	sub := value.Struct{Members: []value.Member{
+		{Name: "methodName", Value: value.String("getValue")},
+		{Name: "params", Value: value.Array{value.String("A:1"), value.String("STATE")}},
+	}}
+	var buf bytes.Buffer
+	if err := EncodeCall(&buf, &MethodCall{Method: "system.multicall", Params: []value.Value{value.Array{sub}}}); err != nil {
+		t.Fatal(err)
+	}
+	out := buf.String()
+	if !strings.Contains(out, "<name>methodName</name><value>getValue</value>") {
+		t.Fatalf("methodName not untyped:\n%s", out)
+	}
+	if !strings.Contains(out, "<value><string>STATE</string></value>") {
+		t.Fatalf("parameters must stay typed:\n%s", out)
+	}
+	mc, err := DecodeCall(strings.NewReader(out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := value.Field[value.String](mustIndex(t, mc.Params[0], 0), "methodName"); got != "getValue" {
+		t.Fatalf("round trip methodName = %q", got)
+	}
+}
+
+func mustIndex(t *testing.T, v value.Value, i int) value.Value {
+	t.Helper()
+	a, err := value.AsArray(v)
+	if err != nil || len(a) <= i {
+		t.Fatalf("not an array with index %d: %v", i, v)
+	}
+	return a[i]
+}

@@ -193,11 +193,30 @@ type MulticallResult struct {
 	Err   error
 }
 
-// Multicall sends calls as one system.multicall through c. The returned
-// slice has one entry per call, in order. A transport failure or a fault
-// for the whole batch is returned as the error; a fault for one sub-call is
-// that entry's Err.
+// Multicall sends calls as one system.multicall through c and reads the
+// answer in the standard form, each result wrapped in a one-element array
+// and each failed sub-call a fault struct. The BidCos processes answer this
+// way. The returned slice has one entry per call, in order. A transport
+// failure or a fault for the whole batch is returned as the error; a fault
+// for one sub-call is that entry's Err.
 func Multicall(ctx context.Context, c Caller, calls []MulticallCall) ([]MulticallResult, error) {
+	return multicall(ctx, c, calls, multicallResult)
+}
+
+// MulticallFlat is [Multicall] for the form the HmIP-RF and VirtualDevices
+// processes answer in: each result bare, without the wrapping array. A
+// struct holding exactly faultCode and faultString is read as a fault.
+// HmIP-RF answers a batch in which one sub-call fails with one fault for the
+// whole batch, returned as the error. The two forms cannot be told apart
+// from the answer alone, since a bare result may itself be a one-element
+// array, so the caller, who knows the process it calls, chooses. Witnessed
+// against a live CCU; see the system.multicall fixtures under
+// hmrpctest/golden/xmlrpc.
+func MulticallFlat(ctx context.Context, c Caller, calls []MulticallCall) ([]MulticallResult, error) {
+	return multicall(ctx, c, calls, flatResult)
+}
+
+func multicall(ctx context.Context, c Caller, calls []MulticallCall, read func(value.Value) (MulticallResult, error)) ([]MulticallResult, error) {
 	batch := make(value.Array, len(calls))
 	for i, call := range calls {
 		params := call.Params
@@ -222,12 +241,27 @@ func Multicall(ctx context.Context, c Caller, calls []MulticallCall) ([]Multical
 	}
 	out := make([]MulticallResult, len(arr))
 	for i, r := range arr {
-		out[i], err = multicallResult(r)
+		out[i], err = read(r)
 		if err != nil {
 			return nil, fmt.Errorf("system.multicall result %d: %w", i, err)
 		}
 	}
 	return out, nil
+}
+
+// flatResult reads one entry of a [MulticallFlat] answer.
+func flatResult(r value.Value) (MulticallResult, error) {
+	if s, ok := r.(value.Struct); ok && len(s.Members) == 2 {
+		code, errC := value.Field[value.Int](s, "faultCode")
+		msg, errS := value.Field[value.String](s, "faultString")
+		if errC == nil && errS == nil {
+			return MulticallResult{Err: &Fault{Code: FaultCode(code), Message: string(msg)}}, nil
+		}
+	}
+	if r == nil {
+		return MulticallResult{}, fmt.Errorf("%w: missing result", ErrMalformed)
+	}
+	return MulticallResult{Value: r}, nil
 }
 
 func multicallResult(r value.Value) (MulticallResult, error) {

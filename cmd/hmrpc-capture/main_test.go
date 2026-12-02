@@ -1,0 +1,272 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 SukramJ.
+
+package main
+
+import (
+	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"math/big"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	hmrpc "sukramj.dev/go-hmrpc"
+	"sukramj.dev/go-hmrpc/internal/anon"
+	"sukramj.dev/go-hmrpc/jsonrpc"
+	"sukramj.dev/go-hmrpc/value"
+)
+
+func newRun() *run {
+	return &run{anon: anon.New([]byte("k")), stats: map[string]int{}, vocab: map[string]bool{}, pending: map[string]bool{}}
+}
+
+// TestReadMethodsHoldNoWrite keeps the allowlist free of anything that
+// changes state on the CCU: the tool runs against a live installation.
+func TestReadMethodsHoldNoWrite(t *testing.T) {
+	writePrefixes := []string{"set", "put", "init", "add", "delete", "remove", "report", "install", "change", "activate", "update", "restore", "clear", "abort", "determine", "rssi", "ping", "logLevel"}
+	for m := range readMethods {
+		name := m[strings.LastIndex(m, ".")+1:]
+		for _, p := range writePrefixes {
+			if strings.HasPrefix(strings.ToLower(name), strings.ToLower(p)) {
+				t.Errorf("%s looks like a write", m)
+			}
+		}
+	}
+}
+
+func TestGuardStopsAMethodOutsideTheAllowlist(t *testing.T) {
+	r := newRun()
+	r.guard("getValue")
+	defer func() {
+		if recover() == nil {
+			t.Fatal("setValue passed the guard")
+		}
+	}()
+	r.guard("setValue")
+}
+
+func TestCollectAndFlushReplaceIdentifyingStrings(t *testing.T) {
+	r := newRun()
+	r.vocab["STATE"] = true
+	r.collect(value.Array{value.Struct{Members: []value.Member{
+		{Name: "ADDRESS", Value: value.String("ABC1234567:1")},
+		{Name: "NAME", Value: value.String("Küche Licht")},
+		{Name: "TYPE", Value: value.String("HMIP-PS")},
+		{Name: "value", Value: value.String("12.5")},
+		{Name: "info", Value: value.String("ok")},
+		{Name: "description", Value: value.String("STATE")},
+	}}})
+	var js any
+	_ = json.Unmarshal([]byte(`{"address":"XYZ9876543210","name":"Bad","list":["0001234567"]}`), &js)
+	r.collectJSON("", js)
+	r.flush()
+	raw := []byte("ABC1234567:1 ABC1234567 Küche Licht XYZ9876543210 0001234567 Bad HMIP-PS 12.5 ok STATE")
+	out := string(r.anon.Apply(raw))
+	for _, gone := range []string{"ABC1234567", "Küche Licht", "XYZ9876543210", "0001234567", "Bad"} {
+		if strings.Contains(out, gone) {
+			t.Errorf("%q survived: %s", gone, out)
+		}
+	}
+	for _, kept := range []string{"HMIP-PS", "12.5", "ok", "STATE"} {
+		if !strings.Contains(out, kept) {
+			t.Errorf("%q was replaced: %s", kept, out)
+		}
+	}
+	if len(r.skipped) != 3 {
+		t.Errorf("skipped = %q", r.skipped)
+	}
+}
+
+func TestWriteStoresBlobsAndIndex(t *testing.T) {
+	dir := t.TempDir()
+	r := newRun()
+	r.anon.Add("Secret Room")
+	large := bytes.Repeat([]byte("x"), 70<<10)
+	r.out = []*Exchange{
+		{Name: "a/b", Protocol: "xmlrpc", Target: "HmIP-RF", Method: "m", req: []byte("Secret Room"), resp: []byte("<ok/>")},
+		{Name: "big", Protocol: "jsonrpc", Target: "api", Method: "n", req: []byte("{}"), resp: append(large, 0xE4)},
+	}
+	if err := r.write(dir); err != nil {
+		t.Fatal(err)
+	}
+	req, err := os.ReadFile(filepath.Join(dir, "xmlrpc", "HmIP-RF", "a_b.request"))
+	if err != nil || strings.Contains(string(req), "Secret") || len(req) != len("Secret Room") {
+		t.Fatalf("request %q, %v", req, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "jsonrpc", "api", "big.response.gz")); err != nil {
+		t.Fatal(err)
+	}
+	var idx []Exchange
+	raw, _ := os.ReadFile(filepath.Join(dir, "index.json"))
+	if err := json.Unmarshal(raw, &idx); err != nil || len(idx) != 2 {
+		t.Fatalf("index %s, %v", raw, err)
+	}
+}
+
+func TestWriteRefusesWhenAnOriginalSurvives(t *testing.T) {
+	dir := t.TempDir()
+	r := newRun()
+	// A replacement that contains its original leaves it in the bytes.
+	r.anon.AddFixed("abc", "xabcx")
+	r.out = []*Exchange{{Name: "n", Protocol: "xmlrpc", Target: "t", req: []byte("abc")}}
+	if err := r.write(dir); err == nil || !strings.Contains(err.Error(), "nothing written") {
+		t.Fatalf("err = %v", err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Fatalf("wrote %d entries despite a leak", len(entries))
+	}
+}
+
+func TestReadCred(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "cred")
+	_ = os.WriteFile(p, []byte("# comment\nCCU_USER=\"u\"\nCCU_PASS='p'\n"), 0o600)
+	if u, pw, err := readCred(p); err != nil || u != "u" || pw != "p" {
+		t.Fatalf("%q %q %v", u, pw, err)
+	}
+	_ = os.WriteFile(p, []byte("CCU_USER=u\n"), 0o600)
+	if _, _, err := readCred(p); err == nil {
+		t.Fatal("missing password accepted")
+	}
+	if _, _, err := readCred(filepath.Join(t.TempDir(), "none")); err == nil {
+		t.Fatal("missing file accepted")
+	}
+}
+
+func TestErrorClassNamesTheSentinelOnly(t *testing.T) {
+	for want, err := range map[string]error{
+		"fault -2":                 &hmrpc.Fault{Code: -2, Message: "Bücherregal"},
+		"json-rpc error 401":       &jsonrpc.Error{Code: 401, Message: "x"},
+		hmrpc.ErrReplyLost.Error(): errors.Join(hmrpc.ErrReplyLost, errors.New("10.0.0.1")),
+		"error":                    errors.New("host 10.0.0.1"),
+	} {
+		if got := errorClass(err); got != want {
+			t.Errorf("errorClass(%v) = %q, want %q", err, got, want)
+		}
+	}
+}
+
+func TestDeviceListHelpers(t *testing.T) {
+	d := func(a string) value.Value {
+		return value.Struct{Members: []value.Member{{Name: "ADDRESS", Value: value.String(a)}}}
+	}
+	devs := value.Array{d("DEV0000001"), d("DEV0000001:0"), d("DEV0000001:1"), d("DEV0000001:2"), d("DEV0000002:1"), value.Struct{}}
+	if dev, ch := pick(devs); dev != "DEV0000001" || ch != "DEV0000001:1" {
+		t.Fatalf("pick = %s %s", dev, ch)
+	}
+	if got := channels(devs, 5); strings.Join(got, ",") != "DEV0000001:1,DEV0000002:1" {
+		t.Fatalf("channels = %v", got)
+	}
+	if got := channels(devs, 1); len(got) != 1 {
+		t.Fatalf("channels limit = %v", got)
+	}
+	if firstKey(d("x")) != "ADDRESS" || firstKey(value.Struct{}) != "" || firstKey(value.Int(1)) != "" {
+		t.Fatal("firstKey")
+	}
+	if sanitize("a/b c:d") != "a_b_c_d" {
+		t.Fatal("sanitize")
+	}
+}
+
+func TestGuardWriteAllowsOnlyTheSanctionedSwitch(t *testing.T) {
+	guardWrite("setValue", writeAddress, writeParameter, value.Bool(false))
+	for name, call := range map[string]func(){
+		"other address":   func() { guardWrite("setValue", "00021BE9957782:3", writeParameter, value.Bool(true)) },
+		"other parameter": func() { guardWrite("setValue", writeAddress, "LEVEL", value.Bool(true)) },
+		"other method":    func() { guardWrite("putParamset", writeAddress, writeParameter, value.Bool(true)) },
+		"non-bool value":  func() { guardWrite("setValue", writeAddress, writeParameter, value.Int(1)) },
+	} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("%s passed the write guard", name)
+				}
+			}()
+			call()
+		}()
+	}
+}
+
+func TestCATransportTrustsOnlyTheNamedCertificate(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) }))
+	defer srv.Close()
+	dir := t.TempDir()
+	pemFile := func(name string, c *x509.Certificate) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: c.Raw}), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	get := func(rt http.RoundTripper) error {
+		resp, err := (&http.Client{Transport: rt}).Get(srv.URL)
+		if err == nil {
+			_ = resp.Body.Close()
+		}
+		return err
+	}
+	good, err := caTransport(pemFile("good.pem", srv.Certificate()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := get(good); err != nil {
+		t.Fatalf("named certificate refused: %v", err)
+	}
+	bad, err := caTransport(pemFile("bad.pem", selfSigned(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := get(bad); err == nil {
+		t.Fatal("a certificate other than the named one was accepted")
+	}
+	if err := get(transport); err == nil {
+		t.Fatal("the default transport spoke HTTPS without -ca")
+	}
+	if _, err := caTransport(filepath.Join(dir, "none.pem")); err == nil {
+		t.Error("missing file accepted")
+	}
+	empty := filepath.Join(dir, "empty.pem")
+	_ = os.WriteFile(empty, []byte("no pem"), 0o600)
+	if _, err := caTransport(empty); err == nil {
+		t.Error("file without a certificate accepted")
+	}
+}
+
+// selfSigned returns a CA certificate for 127.0.0.1 that is not the one
+// every httptest server shares.
+func selfSigned(t *testing.T) *x509.Certificate {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
+		IPAddresses:           []net.IP{net.IPv4(127, 0, 0, 1)},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}

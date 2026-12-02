@@ -1,0 +1,10 @@
+{
+  "id": 0,
+  "version": "1.1",
+  "result": null,
+  "error": {
+    "name": "JSONRPCError",
+    "code": 402,
+    "message": "missing argument (address)"
+  }
+}

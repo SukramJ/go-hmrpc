@@ -23,3 +23,21 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   citations in comments and Markdown, resolvable Markdown links and
   references.
 - Developer documentation: architecture, provenance rule, test strategy.
+- Package `hmrpctest`: the embedded golden corpus, 64 exchanges captured
+  from a live CCU (BidCoS-RF, HmIP-RF and VirtualDevices over
+  XML-RPC, plus the JSON-RPC API). All of them are reads except one
+  `setValue` on and off on a switch channel sanctioned for live tests.
+  Identifying strings are pseudonymised without changing byte length or
+  character classes.
+- `cmd/hmrpc-capture`: the tool that writes that corpus. It sends only
+  methods from a read allowlist, plus, on request, that single guarded
+  write, which always ends with an explicit off. It refuses to write a
+  fixture in which an original survives.
+- `hmrpc.MulticallFlat`: reads `system.multicall` answers in the form the
+  HmIP-RF and VirtualDevices processes send, with bare results.
+
+### Fixed
+
+- `system.multicall` is sent with each `methodName` untyped. The HmIP-RF
+  and VirtualDevices processes never answer a batch whose method names are
+  typed `<string>` values.

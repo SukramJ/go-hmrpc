@@ -77,7 +77,7 @@ func encodeStruct(e *xml.Encoder, s value.Struct) error {
 		if err := writeBareElement(e, "name", m.Name); err != nil {
 			return err
 		}
-		if err := encodeValue(e, m.Value); err != nil {
+		if err := encodeMember(e, m); err != nil {
 			return err
 		}
 		if err := e.EncodeToken(memberEl.End()); err != nil {
@@ -85,6 +85,33 @@ func encodeStruct(e *xml.Encoder, s value.Struct) error {
 		}
 	}
 	return encodeTokens(e, structEl.End(), valueElement.End())
+}
+
+// encodeMember writes a member's value. The method name of a
+// system.multicall entry goes out untyped, <value>name</value>: the HmIP-RF
+// and VirtualDevices processes never answer a batch whose methodName is a
+// typed <string>, while the same batch with the name untyped is answered at
+// once. Typed strings elsewhere, sub-call parameters included, are read
+// fine. Witnessed against a live CCU; the fixtures under
+// hmrpctest/golden/xmlrpc pin the answered form.
+func encodeMember(e *xml.Encoder, m value.Member) error {
+	if s, ok := m.Value.(value.String); ok && m.Name == "methodName" {
+		return writeUntyped(e, string(s))
+	}
+	return encodeValue(e, m.Value)
+}
+
+// writeUntyped writes <value>content</value>, a string without a type tag.
+func writeUntyped(e *xml.Encoder, content string) error {
+	if err := e.EncodeToken(valueElement); err != nil {
+		return err
+	}
+	if content != "" {
+		if err := e.EncodeToken(xml.CharData(content)); err != nil {
+			return err
+		}
+	}
+	return e.EncodeToken(valueElement.End())
 }
 
 func encodeArray(e *xml.Encoder, a value.Array) error {

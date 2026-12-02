@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="ISO-8859-1"?>
+<methodCall><methodName>getLinks</methodName><params><param><value><string>JYB9337822:5</string></value></param><param><value><int>0</int></value></param></params></methodCall>
