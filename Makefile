@@ -140,6 +140,11 @@ cover-check: ## per-package coverage gate (COVER_MIN percent, default 90); packa
 	done; \
 	exit $$status
 
+.PHONY: conformance-live
+conformance-live: ## read-only conformance run against a live CCU: HMRPC_LIVE_CCU=<host> HMRPC_LIVE_CRED=<file with CCU_USER=/CCU_PASS=>
+	@test -n "$(HMRPC_LIVE_CCU)" || { echo "set HMRPC_LIVE_CCU (and HMRPC_LIVE_CRED)"; exit 2; }
+	HMRPC_LIVE_CCU="$(HMRPC_LIVE_CCU)" HMRPC_LIVE_CRED="$(HMRPC_LIVE_CRED)" $(GO) test -count=1 -v -run TestConformanceLive ./hmrpctest
+
 .PHONY: clean
 clean: ## remove coverage profiles
 	rm -f coverage.out coverage.* *.coverprofile profile.cov

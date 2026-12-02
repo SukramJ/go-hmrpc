@@ -8,7 +8,9 @@
 // identifying strings (addresses, serials, names, the host, the session id)
 // replaced by pseudonyms of the same length and character classes, so
 // lengths and charsets stay valid; credentials are replaced outright. The
-// corpus is written by cmd/hmrpc-capture, which only issues read calls.
+// corpus is written by cmd/hmrpc-capture, which issues read calls only,
+// except one guarded setValue on and off on a switch channel sanctioned
+// for live tests (the write_* exchanges of HmIP-RF).
 package hmrpctest
 
 import (

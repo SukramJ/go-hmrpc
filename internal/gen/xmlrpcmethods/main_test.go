@@ -36,6 +36,9 @@ func TestGeneratedFilesAreCurrent(t *testing.T) {
 	for _, rel := range []string{"catalog_gen.go", "docs/methods.md"} {
 		got, _ := os.ReadFile(filepath.Join(tmp, rel))
 		want, _ := os.ReadFile(filepath.Join(repo, rel))
+		// A Windows checkout may have turned the checked-in file's line
+		// endings into CRLF.
+		want = bytes.ReplaceAll(want, []byte("\r\n"), []byte("\n"))
 		if !bytes.Equal(got, want) {
 			t.Errorf("%s is stale: run go generate", rel)
 		}

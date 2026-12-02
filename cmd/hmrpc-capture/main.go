@@ -21,7 +21,9 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -123,7 +125,40 @@ func (r *recorder) take() *Exchange {
 	return e
 }
 
-var transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} //nolint:gosec // a CCU serves a self-signed certificate
+// transport carries every recorded HTTP exchange. It speaks HTTPS only
+// once -tls-pin has named the server's certificate.
+var transport http.RoundTripper = &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, VerifyConnection: refuseUnpinned}}
+
+func refuseUnpinned(tls.ConnectionState) error {
+	return errors.New("HTTPS needs -tls-pin")
+}
+
+// pinnedTransport accepts exactly the certificate whose SHA-256 over the
+// DER bytes is pin (hex, colons allowed). A CCU serves a self-signed
+// certificate, so the chain cannot be verified; the pin replaces that
+// check rather than dropping it.
+func pinnedTransport(pin string) (http.RoundTripper, error) {
+	want, err := hex.DecodeString(strings.ReplaceAll(strings.ToLower(pin), ":", ""))
+	if err != nil || len(want) != sha256.Size {
+		return nil, errors.New("-tls-pin must be a SHA-256 fingerprint in hex")
+	}
+	// VerifyConnection, unlike VerifyPeerCertificate, also runs on a
+	// resumed session.
+	verify := func(cs tls.ConnectionState) error {
+		if len(cs.PeerCertificates) == 0 {
+			return errors.New("no certificate")
+		}
+		if sum := sha256.Sum256(cs.PeerCertificates[0].Raw); !bytes.Equal(sum[:], want) {
+			return errors.New("certificate does not match -tls-pin")
+		}
+		return nil
+	}
+	return &http.Transport{TLSClientConfig: &tls.Config{
+		MinVersion:         tls.VersionTLS12,
+		InsecureSkipVerify: true, //nolint:gosec // the chain check is replaced by the pin in VerifyConnection
+		VerifyConnection:   verify,
+	}}, nil
+}
 
 // tapConn records the bytes of one BIN-RPC connection.
 type tapConn struct {
@@ -172,8 +207,17 @@ func main() {
 	host := flag.String("host", "", "CCU address")
 	cred := flag.String("cred", "", "file with CCU_USER= and CCU_PASS= lines")
 	out := flag.String("out", "hmrpctest/golden", "fixture directory")
+	pin := flag.String("tls-pin", "", "SHA-256 fingerprint of the CCU's HTTPS certificate (needed for json)")
 	only := flag.String("only", "xml,json", "comma-separated parts to capture: xml, bin, json, write (switches the sanctioned channel on and off), or lite alone (an openccu-lite box; -cred names its token file)")
 	flag.Parse()
+	if *pin != "" {
+		t, err := pinnedTransport(*pin)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "hmrpc-capture:", err)
+			os.Exit(2)
+		}
+		transport = t
+	}
 	if err := capture(*host, *cred, *out, *only); err != nil {
 		fmt.Fprintln(os.Stderr, "hmrpc-capture:", err)
 		os.Exit(1)
@@ -251,7 +295,11 @@ var numeric = regexp.MustCompile(`^[-+]?\d+(\.\d+)?([eE][-+]?\d+)?$`)
 func (r *run) flush() {
 	for t := range r.pending {
 		if serial.MatchString(t) && strings.ContainsAny(t, "0123456789") {
-			r.anon.Add(t) // an address, even when it reads as a number
+			// An address, even when it reads as a number. Only the device
+			// part is replaced: the channel number is structure, and a
+			// channel must keep its device's pseudonym.
+			dev, _, _ := strings.Cut(t, ":")
+			r.anon.Add(dev)
 			continue
 		}
 		if r.vocab[t] || numeric.MatchString(t) || len(t) < 3 {
@@ -625,11 +673,13 @@ func (r *run) walk(member string, v value.Value) {
 	}
 }
 
-// addWithChannel records s and, for a channel address, its device part, so
-// that both forms are replaced consistently.
+// addWithChannel records s; for a channel address it records only the
+// device part, so the device and its channels share one pseudonym and the
+// channel number stays.
 func (r *run) addWithChannel(s string) {
 	if dev, _, ok := strings.Cut(s, ":"); ok && serial.MatchString(dev) {
 		r.pending[dev] = true
+		return
 	}
 	r.pending[s] = true
 }

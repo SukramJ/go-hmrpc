@@ -5,8 +5,12 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -228,5 +232,57 @@ func TestReadToken(t *testing.T) {
 	}
 	if _, err := readToken(filepath.Join(t.TempDir(), "none")); err == nil {
 		t.Fatal("missing file accepted")
+	}
+}
+
+func TestChannelAddressesKeepTheirDeviceAndNumber(t *testing.T) {
+	r := newRun()
+	r.collect(value.Array{
+		value.Struct{Members: []value.Member{{Name: "ADDRESS", Value: value.String("ABC1234567")}}},
+		value.Struct{Members: []value.Member{{Name: "ADDRESS", Value: value.String("ABC1234567:1")}, {Name: "PARENT", Value: value.String("ABC1234567")}}},
+	})
+	r.pending["XYZ7654321:12"] = true
+	r.flush()
+	out := string(r.anon.Apply([]byte("ABC1234567 ABC1234567:1 XYZ7654321:12")))
+	f := strings.Fields(out)
+	if f[1] != f[0]+":1" {
+		t.Fatalf("channel %q does not extend device %q", f[1], f[0])
+	}
+	if !strings.HasSuffix(f[2], ":12") || strings.Contains(out, "ABC1234567") || strings.Contains(out, "XYZ7654321") {
+		t.Fatalf("out = %s", out)
+	}
+}
+
+func TestPinnedTransportAcceptsOnlyThePinnedCertificate(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) }))
+	defer srv.Close()
+	sum := sha256.Sum256(srv.Certificate().Raw)
+	good, err := pinnedTransport(hex.EncodeToString(sum[:]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func(rt http.RoundTripper) error {
+		resp, err := (&http.Client{Transport: rt}).Get(srv.URL)
+		if err == nil {
+			_ = resp.Body.Close()
+		}
+		return err
+	}
+	if err := get(good); err != nil {
+		t.Fatalf("pinned certificate refused: %v", err)
+	}
+	other := sum
+	other[0] ^= 0xFF
+	bad, _ := pinnedTransport(hex.EncodeToString(other[:]))
+	if err := get(bad); err == nil {
+		t.Fatal("a certificate other than the pinned one was accepted")
+	}
+	if err := get(transport); err == nil {
+		t.Fatal("the default transport spoke HTTPS without a pin")
+	}
+	for _, p := range []string{"", "zz", "abcd"} {
+		if _, err := pinnedTransport(p); err == nil {
+			t.Errorf("pin %q accepted", p)
+		}
 	}
 }
