@@ -1,0 +1,2 @@
+# The golden corpus is the server's bytes; no line-ending conversion.
+hmrpctest/golden/** -text
