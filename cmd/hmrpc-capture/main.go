@@ -21,9 +21,8 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/tls"
-	"encoding/hex"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -125,39 +124,24 @@ func (r *recorder) take() *Exchange {
 	return e
 }
 
-// transport carries every recorded HTTP exchange. It speaks HTTPS only
-// once -tls-pin has named the server's certificate.
-var transport http.RoundTripper = &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, VerifyConnection: refuseUnpinned}}
+// transport carries every recorded HTTP exchange. It trusts no
+// certificate until -ca names one.
+var transport http.RoundTripper = &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: x509.NewCertPool()}}
 
-func refuseUnpinned(tls.ConnectionState) error {
-	return errors.New("HTTPS needs -tls-pin")
-}
-
-// pinnedTransport accepts exactly the certificate whose SHA-256 over the
-// DER bytes is pin (hex, colons allowed). A CCU serves a self-signed
-// certificate, so the chain cannot be verified; the pin replaces that
-// check rather than dropping it.
-func pinnedTransport(pin string) (http.RoundTripper, error) {
-	want, err := hex.DecodeString(strings.ReplaceAll(strings.ToLower(pin), ":", ""))
-	if err != nil || len(want) != sha256.Size {
-		return nil, errors.New("-tls-pin must be a SHA-256 fingerprint in hex")
+// caTransport trusts exactly the certificates in the PEM file at path. A
+// CCU serves a self-signed certificate marked as a CA and naming its own
+// address, so passing that certificate is enough for the standard chain
+// and host-name verification to succeed, and for nothing else to.
+func caTransport(path string) (http.RoundTripper, error) {
+	pem, err := os.ReadFile(path) //nolint:gosec // the operator names the file on the command line
+	if err != nil {
+		return nil, err
 	}
-	// VerifyConnection, unlike VerifyPeerCertificate, also runs on a
-	// resumed session.
-	verify := func(cs tls.ConnectionState) error {
-		if len(cs.PeerCertificates) == 0 {
-			return errors.New("no certificate")
-		}
-		if sum := sha256.Sum256(cs.PeerCertificates[0].Raw); !bytes.Equal(sum[:], want) {
-			return errors.New("certificate does not match -tls-pin")
-		}
-		return nil
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(pem) {
+		return nil, fmt.Errorf("%s holds no PEM certificate", path)
 	}
-	return &http.Transport{TLSClientConfig: &tls.Config{
-		MinVersion:         tls.VersionTLS12,
-		InsecureSkipVerify: true, //nolint:gosec // the chain check is replaced by the pin in VerifyConnection
-		VerifyConnection:   verify,
-	}}, nil
+	return &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool}}, nil
 }
 
 // tapConn records the bytes of one BIN-RPC connection.
@@ -207,11 +191,11 @@ func main() {
 	host := flag.String("host", "", "CCU address")
 	cred := flag.String("cred", "", "file with CCU_USER= and CCU_PASS= lines")
 	out := flag.String("out", "hmrpctest/golden", "fixture directory")
-	pin := flag.String("tls-pin", "", "SHA-256 fingerprint of the CCU's HTTPS certificate (needed for json)")
-	only := flag.String("only", "xml,json", "comma-separated parts to capture: xml, bin, json, and write (switches the sanctioned channel on and off)")
+	ca := flag.String("ca", "", "PEM file with the CCU's HTTPS certificate (needed for json)")
+	only := flag.String("only", "xml,json", "comma-separated parts to capture: xml, bin (CUxD), json, and write (switches the sanctioned channel on and off)")
 	flag.Parse()
-	if *pin != "" {
-		t, err := pinnedTransport(*pin)
+	if *ca != "" {
+		t, err := caTransport(*ca)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "hmrpc-capture:", err)
 			os.Exit(2)
@@ -257,7 +241,12 @@ func capture(host, credFile, outDir, only string) error {
 		r.xml("VirtualDevices", "http://"+host+":9292/groups")
 	}
 	if on("bin") {
-		r.bin("BidCoS-RF", net.JoinHostPort(host, "2001"))
+		// The only BIN-RPC listener a CCU exposes is CUxD's. On OpenCCU
+		// port 2001 is lighttpd proxying XML-RPC over HTTP to rfd on
+		// 127.0.0.1:32001 (OpenCCU
+		// buildroot-external/overlay/base/etc/lighttpd/conf.d/webui_remoteapi.conf:118-126),
+		// so a BIN-RPC frame sent there never gets an answer.
+		r.bin("CUxD", net.JoinHostPort(host, "8701"))
 	}
 	if on("json") {
 		r.json("https://" + host + "/api/homematic.cgi")

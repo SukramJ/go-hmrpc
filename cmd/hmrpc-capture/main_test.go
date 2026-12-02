@@ -5,16 +5,22 @@ package main
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
+	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	hmrpc "sukramj.dev/go-hmrpc"
 	"sukramj.dev/go-hmrpc/internal/anon"
@@ -87,10 +93,10 @@ func TestWriteStoresBlobsAndIndex(t *testing.T) {
 	dir := t.TempDir()
 	r := newRun()
 	r.anon.Add("Secret Room")
-	big := bytes.Repeat([]byte("x"), 70<<10)
+	large := bytes.Repeat([]byte("x"), 70<<10)
 	r.out = []*Exchange{
 		{Name: "a/b", Protocol: "xmlrpc", Target: "HmIP-RF", Method: "m", req: []byte("Secret Room"), resp: []byte("<ok/>")},
-		{Name: "big", Protocol: "jsonrpc", Target: "api", Method: "n", req: []byte("{}"), resp: append(big, 0xE4)},
+		{Name: "big", Protocol: "jsonrpc", Target: "api", Method: "n", req: []byte("{}"), resp: append(large, 0xE4)},
 	}
 	if err := r.write(dir); err != nil {
 		t.Fatal(err)
@@ -192,13 +198,16 @@ func TestGuardWriteAllowsOnlyTheSanctionedSwitch(t *testing.T) {
 	}
 }
 
-func TestPinnedTransportAcceptsOnlyThePinnedCertificate(t *testing.T) {
+func TestCATransportTrustsOnlyTheNamedCertificate(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) }))
 	defer srv.Close()
-	sum := sha256.Sum256(srv.Certificate().Raw)
-	good, err := pinnedTransport(hex.EncodeToString(sum[:]))
-	if err != nil {
-		t.Fatal(err)
+	dir := t.TempDir()
+	pemFile := func(name string, c *x509.Certificate) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: c.Raw}), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
 	}
 	get := func(rt http.RoundTripper) error {
 		resp, err := (&http.Client{Transport: rt}).Get(srv.URL)
@@ -207,21 +216,57 @@ func TestPinnedTransportAcceptsOnlyThePinnedCertificate(t *testing.T) {
 		}
 		return err
 	}
-	if err := get(good); err != nil {
-		t.Fatalf("pinned certificate refused: %v", err)
+	good, err := caTransport(pemFile("good.pem", srv.Certificate()))
+	if err != nil {
+		t.Fatal(err)
 	}
-	other := sum
-	other[0] ^= 0xFF
-	bad, _ := pinnedTransport(hex.EncodeToString(other[:]))
+	if err := get(good); err != nil {
+		t.Fatalf("named certificate refused: %v", err)
+	}
+	bad, err := caTransport(pemFile("bad.pem", selfSigned(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := get(bad); err == nil {
-		t.Fatal("a certificate other than the pinned one was accepted")
+		t.Fatal("a certificate other than the named one was accepted")
 	}
 	if err := get(transport); err == nil {
-		t.Fatal("the default transport spoke HTTPS without a pin")
+		t.Fatal("the default transport spoke HTTPS without -ca")
 	}
-	for _, p := range []string{"", "zz", "abcd"} {
-		if _, err := pinnedTransport(p); err == nil {
-			t.Errorf("pin %q accepted", p)
-		}
+	if _, err := caTransport(filepath.Join(dir, "none.pem")); err == nil {
+		t.Error("missing file accepted")
 	}
+	empty := filepath.Join(dir, "empty.pem")
+	_ = os.WriteFile(empty, []byte("no pem"), 0o600)
+	if _, err := caTransport(empty); err == nil {
+		t.Error("file without a certificate accepted")
+	}
+}
+
+// selfSigned returns a CA certificate for 127.0.0.1 that is not the one
+// every httptest server shares.
+func selfSigned(t *testing.T) *x509.Certificate {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
+		IPAddresses:           []net.IP{net.IPv4(127, 0, 0, 1)},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
 }
