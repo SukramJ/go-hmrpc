@@ -1,0 +1,253 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 SukramJ.
+
+package hmrpc
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"sync"
+
+	"sukramj.dev/go-hmrpc/value"
+)
+
+// Caller sends one RPC call and returns its result. The XML-RPC and BIN-RPC
+// clients implement it; everything built on top of a transport (the typed
+// interface-process methods, [Multicall]) takes a Caller, so it works over
+// either protocol.
+type Caller interface {
+	Call(ctx context.Context, method string, params ...value.Value) (value.Value, error)
+}
+
+// Handler serves RPC calls. The XML-RPC and BIN-RPC servers dispatch every
+// decoded call to one Handler; an error becomes a fault through [FaultFrom].
+type Handler interface {
+	ServeRPC(ctx context.Context, method string, params []value.Value) (value.Value, error)
+}
+
+// HandlerFunc adapts a function to [Handler].
+type HandlerFunc func(ctx context.Context, method string, params []value.Value) (value.Value, error)
+
+// ServeRPC implements [Handler].
+func (f HandlerFunc) ServeRPC(ctx context.Context, method string, params []value.Value) (value.Value, error) {
+	return f(ctx, method, params)
+}
+
+// MethodFunc serves one method of a [Mux].
+type MethodFunc func(ctx context.Context, params []value.Value) (value.Value, error)
+
+// FaultMethodNotFound is the code a [Mux] answers an unknown method with,
+// the value the XML-RPC introspection convention uses. A CCU interface
+// process does not branch on it: it only tests whether the answer is a
+// fault (OpenCCU-Base src/libhsscomm/HSSManager.cpp:132-139).
+const FaultMethodNotFound FaultCode = -32601
+
+// Mux is a [Handler] that dispatches by method name. A new Mux serves the
+// introspection methods system.listMethods, system.methodHelp and
+// system.methodSignature, and system.multicall, which runs each sub-call
+// through the Mux itself. Safe for concurrent use.
+type Mux struct {
+	mu       sync.RWMutex
+	methods  map[string]MethodFunc
+	fallback Handler
+}
+
+// NewMux returns a Mux with the system methods registered.
+func NewMux() *Mux {
+	m := &Mux{methods: make(map[string]MethodFunc)}
+	m.methods["system.listMethods"] = m.listMethods
+	m.methods["system.methodHelp"] = func(context.Context, []value.Value) (value.Value, error) {
+		return value.String(""), nil
+	}
+	m.methods["system.methodSignature"] = func(context.Context, []value.Value) (value.Value, error) {
+		return value.Array{value.String("undef")}, nil
+	}
+	m.methods["system.multicall"] = m.multicall
+	return m
+}
+
+// Handle registers fn for method, replacing an earlier registration. It
+// panics on an empty name or a nil fn, both programming errors.
+func (m *Mux) Handle(method string, fn MethodFunc) {
+	if method == "" {
+		panic("hmrpc: Mux.Handle with an empty method name")
+	}
+	if fn == nil {
+		panic("hmrpc: Mux.Handle with a nil MethodFunc")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.methods[method] = fn
+}
+
+// HandleFallback serves every method without a registration. Without a
+// fallback, such a method is answered with [FaultMethodNotFound].
+func (m *Mux) HandleFallback(h Handler) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.fallback = h
+}
+
+// Methods returns the registered method names, sorted.
+func (m *Mux) Methods() []string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]string, 0, len(m.methods))
+	for n := range m.methods {
+		out = append(out, n)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// ServeRPC implements [Handler].
+func (m *Mux) ServeRPC(ctx context.Context, method string, params []value.Value) (value.Value, error) {
+	m.mu.RLock()
+	fn, ok := m.methods[method]
+	fallback := m.fallback
+	m.mu.RUnlock()
+	switch {
+	case ok:
+		return fn(ctx, params)
+	case fallback != nil:
+		return fallback.ServeRPC(ctx, method, params)
+	default:
+		return nil, &Fault{Code: FaultMethodNotFound, Message: "method not found: " + method}
+	}
+}
+
+func (m *Mux) listMethods(context.Context, []value.Value) (value.Value, error) {
+	names := m.Methods()
+	out := make(value.Array, len(names))
+	for i, n := range names {
+		out[i] = value.String(n)
+	}
+	return out, nil
+}
+
+// multicall serves system.multicall: one array of {methodName, params}
+// structs in, one array out with, per sub-call, either a one-element array
+// holding the result or a {faultCode, faultString} struct.
+func (m *Mux) multicall(ctx context.Context, params []value.Value) (value.Value, error) {
+	if len(params) != 1 {
+		return nil, &Fault{Code: FaultGeneral, Message: fmt.Sprintf("system.multicall: want 1 parameter, got %d", len(params))}
+	}
+	calls, err := value.AsArray(params[0])
+	if err != nil {
+		return nil, &Fault{Code: FaultGeneral, Message: "system.multicall: " + err.Error()}
+	}
+	results := make(value.Array, 0, len(calls))
+	for i, c := range calls {
+		name, inner, err := multicallEntry(c)
+		if err != nil {
+			return nil, &Fault{Code: FaultGeneral, Message: fmt.Sprintf("system.multicall call %d: %v", i, err)}
+		}
+		res, err := m.ServeRPC(ctx, name, inner)
+		if err != nil {
+			results = append(results, faultStruct(FaultFrom(err)))
+			continue
+		}
+		// A void sub-call answers true, never nil: the HmIP-RF process
+		// cannot read a <nil/> followed by a further array element in a
+		// multicall answer and fails the whole batch with "Unknown type:
+		// data".
+		if _, isNil := res.(value.Nil); isNil || res == nil {
+			res = value.Bool(true)
+		}
+		results = append(results, value.Array{res})
+	}
+	return results, nil
+}
+
+func multicallEntry(v value.Value) (string, []value.Value, error) {
+	name, err := value.Field[value.String](v, "methodName")
+	if err != nil {
+		return "", nil, err
+	}
+	params, err := value.Field[value.Array](v, "params")
+	if err != nil {
+		return "", nil, err
+	}
+	return string(name), params, nil
+}
+
+func faultStruct(f *Fault) value.Struct {
+	return value.Struct{Members: []value.Member{
+		{Name: "faultCode", Value: value.Int(int32(f.Code))}, //nolint:gosec // fault codes are int32 on the wire
+		{Name: "faultString", Value: value.String(f.Message)},
+	}}
+}
+
+// MulticallCall is one sub-call of [Multicall].
+type MulticallCall struct {
+	Method string
+	Params []value.Value
+}
+
+// MulticallResult is the outcome of one sub-call: Value on success, Err (a
+// [*Fault]) when the remote answered that sub-call with a fault.
+type MulticallResult struct {
+	Value value.Value
+	Err   error
+}
+
+// Multicall sends calls as one system.multicall through c. The returned
+// slice has one entry per call, in order. A transport failure or a fault
+// for the whole batch is returned as the error; a fault for one sub-call is
+// that entry's Err.
+func Multicall(ctx context.Context, c Caller, calls []MulticallCall) ([]MulticallResult, error) {
+	batch := make(value.Array, len(calls))
+	for i, call := range calls {
+		params := call.Params
+		if params == nil {
+			params = []value.Value{}
+		}
+		batch[i] = value.Struct{Members: []value.Member{
+			{Name: "methodName", Value: value.String(call.Method)},
+			{Name: "params", Value: value.Array(params)},
+		}}
+	}
+	res, err := c.Call(ctx, "system.multicall", batch)
+	if err != nil {
+		return nil, err
+	}
+	arr, err := value.AsArray(res)
+	if err != nil {
+		return nil, fmt.Errorf("system.multicall answer: %w: %w", ErrMalformed, err)
+	}
+	if len(arr) != len(calls) {
+		return nil, fmt.Errorf("system.multicall answer: %w: %d results for %d calls", ErrMalformed, len(arr), len(calls))
+	}
+	out := make([]MulticallResult, len(arr))
+	for i, r := range arr {
+		out[i], err = multicallResult(r)
+		if err != nil {
+			return nil, fmt.Errorf("system.multicall result %d: %w", i, err)
+		}
+	}
+	return out, nil
+}
+
+func multicallResult(r value.Value) (MulticallResult, error) {
+	switch x := r.(type) {
+	case value.Array:
+		if len(x) != 1 {
+			return MulticallResult{}, fmt.Errorf("%w: result array of length %d", ErrMalformed, len(x))
+		}
+		return MulticallResult{Value: x[0]}, nil
+	case value.Struct:
+		code, err := value.Field[value.Int](x, "faultCode")
+		if err != nil {
+			return MulticallResult{}, errors.Join(ErrMalformed, err)
+		}
+		msg, err := value.Field[value.String](x, "faultString")
+		if err != nil {
+			return MulticallResult{}, errors.Join(ErrMalformed, err)
+		}
+		return MulticallResult{Err: &Fault{Code: FaultCode(code), Message: string(msg)}}, nil
+	default:
+		return MulticallResult{}, fmt.Errorf("%w: result of kind %s", ErrMalformed, r.Kind())
+	}
+}
