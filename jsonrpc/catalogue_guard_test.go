@@ -174,15 +174,15 @@ func TestTypedMethodsSendEveryDeclaredArgument(t *testing.T) {
 						t.Errorf("%s sent %v, missing declared argument %q", got.method, got.keys, arg)
 					}
 				}
-				wantSession := withCredentials && m.Session
+				// With credentials every call carries the session, whether or not
+				// the method declares it: the dispatcher checks only that declared
+				// arguments are present (OpenCCU-Base www/api/homematic.cgi:123-131)
+				// and skips the level check for LEVEL NONE (:108), so the extra
+				// argument is harmless. Without credentials nothing carries one.
 				has := slices.Contains(got.keys, sessionParamKey)
-				if has && !wantSession && withCredentials {
-					t.Skipf("production bug: %s declares no %s but Client.Call adds it to every call once a session exists",
-						got.method, sessionParamKey)
-				}
-				if has != wantSession {
+				if has != withCredentials {
 					t.Errorf("%s: %s sent = %v, want %v (credentials %v, Method.Session %v)",
-						got.method, sessionParamKey, has, wantSession, withCredentials, m.Session)
+						got.method, sessionParamKey, has, withCredentials, withCredentials, m.Session)
 				}
 			})
 		}
