@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="ISO-8859-1"?>
+<methodCall><methodName>getParamsetDescription</methodName><params><param><value><string>TscPhW-QV:3</string></value></param><param><value><string>VALUES</string></value></param></params></methodCall>

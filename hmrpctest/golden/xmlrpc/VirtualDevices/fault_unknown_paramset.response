@@ -1,0 +1,1 @@
+<?xml version='1.0' encoding='ISO-8859-1'?><methodResponse><fault><value><struct><member><name>faultCode</name><value><i4>-321</i4></value></member><member><name>faultString</name><value>Cannot invoke "java.util.Map.size()" because "&lt;parameter1>" is null</value></member></struct></value></fault></methodResponse>

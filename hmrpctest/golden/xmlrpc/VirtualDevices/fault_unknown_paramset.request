@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="ISO-8859-1"?>
+<methodCall><methodName>getParamset</methodName><params><param><value><string>TJV5430472</string></value></param><param><value><string>NO_SUCH_SET</string></value></param></params></methodCall>

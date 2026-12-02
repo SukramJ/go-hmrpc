@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="iso-8859-1"?>
+<methodResponse><params><param>
+	<value><array><data><value><struct><member><name>ADDRESS</name><value>TUH3856568</value></member><member><name>CONNECTED</name><value><boolean>1</boolean></value></member><member><name>DEFAULT</name><value><boolean>1</boolean></value></member><member><name>DESCRIPTION</name><value></value></member><member><name>DUTY_CYCLE</name><value><i4>23</i4></value></member><member><name>FIRMWARE_VERSION</name><value>4.4.22</value></member><member><name>TYPE</name><value>CCU2</value></member></struct></value></data></array></value>
+</param></params></methodResponse>

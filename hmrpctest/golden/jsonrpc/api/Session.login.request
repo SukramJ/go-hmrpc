@@ -1,0 +1,1 @@
+{"jsonrpc":"1.1","method":"Session.login","params":{"password":"password","username":"user"},"id":0}
