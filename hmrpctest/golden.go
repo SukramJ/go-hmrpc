@@ -52,8 +52,10 @@ type Exchange struct {
 }
 
 // Exchanges returns the index of the golden corpus, in capture order.
-func Exchanges() ([]Exchange, error) {
-	raw, err := golden.ReadFile("golden/index.json")
+func Exchanges() ([]Exchange, error) { return exchanges(Golden()) }
+
+func exchanges(fsys fs.FS) ([]Exchange, error) {
+	raw, err := fs.ReadFile(fsys, "index.json")
 	if err != nil {
 		return nil, err
 	}
@@ -65,17 +67,17 @@ func Exchanges() ([]Exchange, error) {
 }
 
 // Request returns the request bytes of e.
-func (e Exchange) Request() ([]byte, error) { return read(e.RequestPath) }
+func (e Exchange) Request() ([]byte, error) { return read(Golden(), e.RequestPath) }
 
 // Response returns the response bytes of e, decompressed when stored
 // gzipped. An empty answer is an empty slice.
-func (e Exchange) Response() ([]byte, error) { return read(e.ResponsePath) }
+func (e Exchange) Response() ([]byte, error) { return read(Golden(), e.ResponsePath) }
 
-func read(path string) ([]byte, error) {
+func read(fsys fs.FS, path string) ([]byte, error) {
 	if path == "" {
 		return nil, nil
 	}
-	raw, err := fs.ReadFile(golden, "golden/"+path)
+	raw, err := fs.ReadFile(fsys, path)
 	if err != nil {
 		return nil, err
 	}
@@ -93,12 +95,17 @@ func read(path string) ([]byte, error) {
 	return out, err
 }
 
-// Golden returns the corpus as a file system rooted at the index.
-func Golden() fs.FS {
-	sub, err := fs.Sub(golden, "golden")
+// goldenRoot is the corpus with the embedding directory stripped.
+var goldenRoot = mustSub(golden, "golden")
+
+func mustSub(fsys fs.FS, dir string) fs.FS {
+	sub, err := fs.Sub(fsys, dir)
 	if err != nil {
-		// invariant: "golden" is the embedded directory itself.
+		// invariant: dir is a valid path, the embedded directory itself.
 		panic(err)
 	}
 	return sub
 }
+
+// Golden returns the corpus as a file system rooted at the index.
+func Golden() fs.FS { return goldenRoot }
