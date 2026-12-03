@@ -17,10 +17,12 @@ import (
 	"sukramj.dev/go-hmrpc/binrpc"
 	"sukramj.dev/go-hmrpc/internal/httpx"
 	"sukramj.dev/go-hmrpc/jsonrpc"
+	"sukramj.dev/go-hmrpc/occulited"
 	"sukramj.dev/go-hmrpc/proc"
 	"sukramj.dev/go-hmrpc/receiver"
 	"sukramj.dev/go-hmrpc/rega"
 	"sukramj.dev/go-hmrpc/reliability"
+	"sukramj.dev/go-hmrpc/value"
 	"sukramj.dev/go-hmrpc/xmlrpc"
 )
 
@@ -195,6 +197,13 @@ func (c *Connection) newIface(name, id, rawURL string) (*iface, error) {
 	if err != nil {
 		return nil, fmt.Errorf("ccu: interface %s: %w", name, err)
 	}
+	if c.cfg.SystemType == SystemLite {
+		// The lite-rpc proxy answers a call the token lacks the tier for
+		// with a generic fault; classified here, beneath the reliability
+		// layer, it reaches the retrier and the consumer as a scope refusal
+		// instead of a transient fault.
+		raw = liteCaller{raw}
+	}
 	ic := &iface{c: c, name: name, id: id, url: rawURL, bin: bin, raw: raw, kick: make(chan loss, 1), types: map[string]map[string]string{}}
 	ic.rel = reliability.Wrap(raw,
 		reliability.WithPolicy(c.pol.Calls),
@@ -210,6 +219,19 @@ func (c *Connection) newIface(name, id, rawURL string) (*iface, error) {
 	)
 	ic.proc = proc.New(gate{ic})
 	return ic, nil
+}
+
+// liteCaller passes every error of an openccu-lite proxy call through
+// [occulited.ClassifyFault].
+type liteCaller struct{ next hmrpc.Caller }
+
+// Call implements [hmrpc.Caller].
+func (l liteCaller) Call(ctx context.Context, method string, params ...value.Value) (value.Value, error) {
+	v, err := l.next.Call(ctx, method, params...)
+	if err != nil {
+		return nil, occulited.ClassifyFault(err)
+	}
+	return v, nil
 }
 
 // Name returns [Config.Name].

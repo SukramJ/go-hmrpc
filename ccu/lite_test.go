@@ -73,6 +73,10 @@ func newFakeBox(t *testing.T) *fakeBox {
 		}
 		return out, nil
 	})
+	mux.Handle("setValue", func(context.Context, []value.Value) (value.Value, error) {
+		b.record("setValue")
+		return nil, &hmrpc.Fault{Code: hmrpc.FaultGeneral, Message: "not permitted: setValue needs rpc:operate"}
+	})
 	mux.Handle("getValue", func(_ context.Context, p []value.Value) (value.Value, error) {
 		b.record(fmt.Sprintf("getValue %v", p))
 		return value.Bool(true), nil
@@ -749,6 +753,35 @@ func TestLiteTypeReadIsRetriedAfterATransportFailureButNotAfterAFault(t *testing
 	}
 	if n := b.reads("0099:1"); n != 1 {
 		t.Fatalf("an address refused with a fault was read %d times", n)
+	}
+}
+
+// TestLiteTierRefusalIsAScopeRefusalAndSentOnce pins that the proxy's
+// tier refusal, a -1 fault, reaches a consumer of Connection.Caller as
+// hmrpc.ErrScopeMissing and is not retried.
+func TestLiteTierRefusalIsAScopeRefusalAndSentOnce(t *testing.T) {
+	b := newFakeBox(t)
+	c := startConn(t, liteConfig(t, b, &typedRecorder{}, nil, "HmIP-RF"))
+	b.frames <- b.hello(map[string]string{"HmIP-RF": "up"})
+	eventually(t, "connected", stateIs(c, "HmIP-RF", StateConnected))
+	caller, err := c.Caller("HmIP-RF")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = caller.Call(context.Background(), "setValue", value.String("0001:1"), value.String("STATE"), value.Bool(true))
+	if !errors.Is(err, hmrpc.ErrScopeMissing) {
+		t.Fatalf("setValue = %v, want hmrpc.ErrScopeMissing", err)
+	}
+	b.mu.Lock()
+	n := 0
+	for _, call := range b.calls {
+		if call == "setValue" {
+			n++
+		}
+	}
+	b.mu.Unlock()
+	if n != 1 {
+		t.Fatalf("the proxy saw setValue %d times, want 1", n)
 	}
 }
 
