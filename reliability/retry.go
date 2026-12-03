@@ -193,7 +193,7 @@ func (r *Retrier) do(ctx context.Context, method string, recovery RecoveryWaiter
 // A breaker rejection can, but only when the retrier waits for recovery.
 func retryable(err error, waitsForRecovery bool) bool {
 	if f, ok := errors.AsType[*hmrpc.Fault](err); ok {
-		return f.Code.Transient()
+		return f.Transient()
 	}
 	switch {
 	case errors.Is(err, hmrpc.ErrNoConnection), errors.Is(err, ErrQueueFull):
