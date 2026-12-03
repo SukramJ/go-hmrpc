@@ -3,11 +3,13 @@
 
 package jsonrpc
 
-//go:generate go run ../internal/gen/jsonrpcmethods -src ../../OpenCCU-Base -out methods_gen.go
+//go:generate go run ../internal/gen/jsonrpcmethods -src ../../OpenCCU-Base -effects ../internal/gen/jsonrpcmethods/effects.json -out methods_gen.go
 
 import (
 	"slices"
 	"sort"
+
+	hmrpc "sukramj.dev/go-hmrpc"
 )
 
 // Level is the WebUI user level a method requires.
@@ -52,6 +54,13 @@ type Method struct {
 	// passed to the method's script, which may read more than it declares
 	// (Channel.setName declares only id and reads name as well).
 	Args []string
+	// Effect says whether the method's script changes state, read from
+	// the script itself.
+	Effect hmrpc.Effect
+	// ResendSafe reports that a second identical call leaves the state of
+	// the first, so [Client.Call] sends it once more after a lost reply.
+	// Every read is; a write only when it sets an absolute state.
+	ResendSafe bool
 }
 
 // Methods returns the catalogue, sorted by name. The slice is a copy.

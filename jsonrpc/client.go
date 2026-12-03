@@ -260,9 +260,10 @@ type wireError struct {
 //
 // A reply lost after the request went out ([hmrpc.ErrReplyLost]) — the
 // CCU's web server closing a keep-alive connection as the request is
-// written — is sent once more when the caller passed
-// [RepeatAfterLostReply]. Everything else, Session.* included, is sent
-// once: the CCU may already have executed it. A connection that was never
+// written — is sent once more when the catalogue marks the method
+// [Method.ResendSafe] or the caller passed [RepeatAfterLostReply].
+// Everything else, Session.* included, is sent once: the CCU may already
+// have executed it. A connection that was never
 // established is not a lost reply and is returned as is.
 func (c *Client) Call(ctx context.Context, method string, params Params, out any, opts ...CallOption) error {
 	var o callOptions
@@ -282,7 +283,7 @@ func (c *Client) Call(ctx context.Context, method string, params Params, out any
 	start := time.Now()
 
 	err := c.callOnce(ctx, method, params, out, true /*allowRetry*/)
-	if errors.Is(err, hmrpc.ErrReplyLost) && o.repeatable {
+	if errors.Is(err, hmrpc.ErrReplyLost) && (o.repeatable || resendSafe(method)) {
 		c.logger.Debug("jsonrpc resend after lost reply",
 			slog.String("method", method), slog.String("err", err.Error()))
 		err = c.callOnce(ctx, method, params, out, true /*allowRetry*/)
@@ -302,11 +303,19 @@ type callOptions struct {
 	repeatable bool
 }
 
+// resendSafe reports whether the catalogue marks method as safe to send
+// twice. A method the catalogue does not know is not.
+func resendSafe(method string) bool {
+	m, ok := Lookup(method)
+	return ok && m.ResendSafe
+}
+
 // RepeatAfterLostReply marks a call as safe to send again once after its
-// reply was lost ([hmrpc.ErrReplyLost]): the CCU's web server may close a
-// keep-alive connection just as a request is written. Only the caller knows
-// whether a call may run twice — ReGa.runScript, for one, is a single method
-// for reading and writing scripts — so nothing is resent without it.
+// reply was lost ([hmrpc.ErrReplyLost]), beyond what the catalogue already
+// marks [Method.ResendSafe]: the CCU's web server may close a keep-alive
+// connection just as a request is written. It is for a method whose
+// effect depends on its arguments — ReGa.runScript runs reading and
+// writing scripts alike, so only the caller knows a given script reads.
 func RepeatAfterLostReply() CallOption {
 	return func(o *callOptions) { o.repeatable = true }
 }

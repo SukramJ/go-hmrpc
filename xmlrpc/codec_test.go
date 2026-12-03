@@ -102,6 +102,30 @@ func TestEncodeWritesDateTimeInItsOwnLocationWithoutZone(t *testing.T) {
 	}
 }
 
+// TestEncodeEmptyMemberNameAsEmptyElement pins a framing element with no
+// content: an empty member name is written as an empty element and read
+// back as an empty string. (An empty method name is refused before.)
+func TestEncodeEmptyMemberNameAsEmptyElement(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	call := &MethodCall{Method: "m", Params: []value.Value{value.Struct{Members: []value.Member{{Name: "", Value: value.Int(1)}}}}}
+	if err := EncodeCall(&buf, call); err != nil {
+		t.Fatal(err)
+	}
+	wire := buf.String()
+	if !strings.Contains(wire, "<name></name>") {
+		t.Fatalf("empty member name not written as an empty element: %q", wire)
+	}
+	got, err := DecodeCall(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := value.AsStruct(got.Params[0])
+	if err != nil || len(s.Members) != 1 || s.Members[0].Name != "" {
+		t.Fatalf("round trip = %+v (%v)", got, err)
+	}
+}
+
 func TestEncodeEscapesXMLSpecialsInStrings(t *testing.T) {
 	t.Parallel()
 	original := `<script>alert("&boom&")</script>`

@@ -6,6 +6,26 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-03
+
+### Changed
+
+- `jsonrpc`: the method catalogue carries `Effect` and `ResendSafe` per
+  method, judged on each method's script in OpenCCU-Base at the
+  catalogue's revision; `internal/gen/jsonrpcmethods/effects.json` names
+  the deciding line. `Client.Call` sends a call once more after a lost
+  reply when the catalogue marks it resend-safe (every read, and a write
+  that sets an absolute state), without `RepeatAfterLostReply`. Program
+  runs, value writes, creations, deletions, session calls and
+  `ReGa.runScript` stay single. The generator refuses a method table and
+  an effects file that disagree in revision or methods.
+
+### Added
+
+- Tests pin the `@` delimiters of the backup download's session id,
+  exact member-name matching in `value.Struct.Get`, and an empty member
+  name written as an empty element.
+
 ## [0.2.1] - 2026-12-03
 
 ### Changed

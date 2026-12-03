@@ -8,9 +8,12 @@ ReGa scripts.
 The `Client` keeps a WebUI session: it logs in with `Session.login`, renews
 the session before it idles out, logs in again when the CCU reports the
 session stale, hands a session it abandons back to the CCU, and backs off
-after rejected logins. The package does not decide which calls may be
-repeated after a lost reply (the caller passes `RepeatAfterLostReply`), does
-not build TLS (it takes an `*http.Client`), and carries no ReGa script
+after rejected logins. After a lost reply it sends a call once more when
+the catalogue marks the method resend-safe: every read, and a write that
+sets an absolute state, each judged on the method's script in OpenCCU-Base
+(`internal/gen/jsonrpcmethods/effects.json`, with the deciding line per
+method). `RepeatAfterLostReply` adds a call the catalogue cannot judge,
+such as a reading `ReGa.runScript`. The package does not build TLS (it takes an `*http.Client`), and carries no ReGa script
 library: it runs a script the caller supplies.
 
 ## API
@@ -59,7 +62,7 @@ method and the host. An error object of the API arrives as `*jsonrpc.Error`
 | HTTP 5xx | `ErrInternalBackendException` |
 | other non-200 status, response above the limit | `ErrClientException` |
 | transport failure before the request was written | `ErrNoConnection` |
-| transport failure after it | `ErrReplyLost`; resent once only with `RepeatAfterLostReply` |
+| transport failure after it | `ErrReplyLost`; resent once when `Lookup(method).ResendSafe` or with `RepeatAfterLostReply` |
 | script parameter missing or carrying a control character | `ErrScriptParam`, nothing sent |
 | `SetSystemVariable` with a string value | `ErrUnsupported` |
 

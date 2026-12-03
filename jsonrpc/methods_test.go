@@ -675,7 +675,7 @@ func TestDownloadBackupSuccess(t *testing.T) {
 	})
 	mux.HandleFunc("/config/cp_security.cgi", func(w http.ResponseWriter, r *http.Request) {
 		// Verify the CCU-style @sid@ query parameter is present.
-		if !containsSubstr(r.URL.RawQuery, wantSID) {
+		if !containsSubstr(r.URL.RawQuery, "sid=@"+wantSID+"@") {
 			http.Error(w, "missing sid", http.StatusUnauthorized)
 			return
 		}
