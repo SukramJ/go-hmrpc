@@ -17,7 +17,9 @@ call's protocol, method, host and interface. Match with `errors.Is` /
 | `ErrMalformed` | the answer violates the protocol; wraps `ErrClientException` | unparsable XML, bad BIN-RPC header |
 | `ErrInternalBackendException` | the remote reported an internal failure | HTTP 5xx; JSON-RPC -32603 |
 | `ErrUnsupported` | the method is not offered, or cannot be carried | `system.listMethods` lacks it |
-| `ErrUnencodableString` | a string contains a character outside ISO-8859-1 | XML-RPC / BIN-RPC encoders |
+| `ErrUnencodableString` | a string contains a character outside ISO-8859-1 | XML-RPC / BIN-RPC encoders; `rega` scripts |
+| `rega.ErrSyntax` | ReGa did not parse the script | completion marker absent ([rega.md](./rega.md)) |
+| `rega.ErrAborted` | the script stopped before its end | completion marker `false` |
 
 `ErrReplyLost` deserves care: whether the remote executed the call is
 unknown. Repeat only a method the catalogue marks as safe to repeat.

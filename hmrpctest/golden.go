@@ -14,7 +14,9 @@
 // for live tests (the write_* exchanges of HmIP-RF) and, on a CCU set aside
 // for testing, init and ping to record the callbacks the interface
 // processes send (protocols callback-xmlrpc and callback-binrpc, where the
-// request is the process's and the response this module's).
+// request is the process's and the response this module's), CUxD's
+// virtual test devices switched and set back, and read-only ReGa scripts
+// through /tclrega.exe (protocol rega).
 package hmrpctest
 
 import (
@@ -36,10 +38,12 @@ type Exchange struct {
 	// Name identifies the exchange within its target, e.g. "listDevices" or
 	// "fault_unknown_device".
 	Name string `json:"name"`
-	// Protocol is "xmlrpc", "binrpc" or "jsonrpc".
+	// Protocol is "xmlrpc", "binrpc", "jsonrpc", "occulited", "rega",
+	// "callback-xmlrpc" or "callback-binrpc".
 	Protocol string `json:"protocol"`
-	// Target is the interface (BidCoS-RF, HmIP-RF, VirtualDevices) or "api"
-	// for the JSON-RPC API.
+	// Target is the interface process (BidCoS-RF, HmIP-RF, VirtualDevices,
+	// CUxD, ReGaHss), "api" for the JSON-RPC API, or "lite" for an
+	// openccu-lite box.
 	Target string `json:"target"`
 	// Method is the RPC method sent.
 	Method string `json:"method"`

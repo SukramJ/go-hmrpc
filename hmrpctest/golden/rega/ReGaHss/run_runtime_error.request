@@ -1,0 +1,3 @@
+WriteLine("a"); var o = dom.GetObject("hmrpc-capture-missing"); WriteLine(o.Name()); WriteLine("b"); boolean reached = true;
+;
+boolean hmrpc_done_eea88a19a25eb108 = true;

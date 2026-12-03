@@ -775,6 +775,98 @@
     "response": "occulited/lite/upnp.response"
   },
   {
+    "name": "run_arith",
+    "protocol": "rega",
+    "target": "ReGaHss",
+    "method": "/tclrega.exe",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "rega/ReGaHss/run_arith.request",
+    "response": "rega/ReGaHss/run_arith.response"
+  },
+  {
+    "name": "run_comment_last",
+    "protocol": "rega",
+    "target": "ReGaHss",
+    "method": "/tclrega.exe",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "rega/ReGaHss/run_comment_last.request",
+    "response": "rega/ReGaHss/run_comment_last.response"
+  },
+  {
+    "name": "run_empty",
+    "protocol": "rega",
+    "target": "ReGaHss",
+    "method": "/tclrega.exe",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "rega/ReGaHss/run_empty.request",
+    "response": "rega/ReGaHss/run_empty.response"
+  },
+  {
+    "name": "run_escape",
+    "protocol": "rega",
+    "target": "ReGaHss",
+    "method": "/tclrega.exe",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "rega/ReGaHss/run_escape.request",
+    "response": "rega/ReGaHss/run_escape.response"
+  },
+  {
+    "name": "run_latin1",
+    "protocol": "rega",
+    "target": "ReGaHss",
+    "method": "/tclrega.exe",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "rega/ReGaHss/run_latin1.request",
+    "response": "rega/ReGaHss/run_latin1.response"
+  },
+  {
+    "name": "run_no_semicolon",
+    "protocol": "rega",
+    "target": "ReGaHss",
+    "method": "/tclrega.exe",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "rega/ReGaHss/run_no_semicolon.request",
+    "response": "rega/ReGaHss/run_no_semicolon.response"
+  },
+  {
+    "name": "run_runtime_error",
+    "protocol": "rega",
+    "target": "ReGaHss",
+    "method": "/tclrega.exe",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "rega/ReGaHss/run_runtime_error.request",
+    "response": "rega/ReGaHss/run_runtime_error.response",
+    "error": "rega: script stopped before its end"
+  },
+  {
+    "name": "run_syntax_error",
+    "protocol": "rega",
+    "target": "ReGaHss",
+    "method": "/tclrega.exe",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "rega/ReGaHss/run_syntax_error.request",
+    "response": "rega/ReGaHss/run_syntax_error.response",
+    "error": "rega: script not run: ReGa could not parse it"
+  },
+  {
+    "name": "run_types",
+    "protocol": "rega",
+    "target": "ReGaHss",
+    "method": "/tclrega.exe",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "rega/ReGaHss/run_types.request",
+    "response": "rega/ReGaHss/run_types.response"
+  },
+  {
     "name": "deinit_binrpc",
     "protocol": "xmlrpc",
     "target": "BidCoS-RF",
@@ -978,6 +1070,16 @@
     "response": "xmlrpc/BidCoS-RF/system.listMethods.response"
   },
   {
+    "name": "system.listMethods_tls",
+    "protocol": "xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "system.listMethods",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "xmlrpc/BidCoS-RF/system.listMethods_tls.request",
+    "response": "xmlrpc/BidCoS-RF/system.listMethods_tls.response"
+  },
+  {
     "name": "deinit_binrpc",
     "protocol": "xmlrpc",
     "target": "HmIP-RF",
@@ -1160,6 +1262,15 @@
     "response": "xmlrpc/HmIP-RF/system.listMethods.response"
   },
   {
+    "name": "system.listMethods_tls",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "system.listMethods",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/system.listMethods_tls.request",
+    "response": "xmlrpc/HmIP-RF/system.listMethods_tls.response"
+  },
+  {
     "name": "system.multicall",
     "protocol": "xmlrpc",
     "target": "HmIP-RF",
@@ -1222,6 +1333,26 @@
     "status": 200,
     "request": "xmlrpc/HmIP-RF/write_setValue_on.request",
     "response": "xmlrpc/HmIP-RF/write_setValue_on.response"
+  },
+  {
+    "name": "system.listMethods",
+    "protocol": "xmlrpc",
+    "target": "ReGaHss",
+    "method": "system.listMethods",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "xmlrpc/ReGaHss/system.listMethods.request",
+    "response": "xmlrpc/ReGaHss/system.listMethods.response"
+  },
+  {
+    "name": "system.listMethods_tls",
+    "protocol": "xmlrpc",
+    "target": "ReGaHss",
+    "method": "system.listMethods",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "xmlrpc/ReGaHss/system.listMethods_tls.request",
+    "response": "xmlrpc/ReGaHss/system.listMethods_tls.response"
   },
   {
     "name": "deinit_binrpc",
@@ -1406,6 +1537,15 @@
     "status": 200,
     "request": "xmlrpc/VirtualDevices/system.listMethods.request",
     "response": "xmlrpc/VirtualDevices/system.listMethods.response"
+  },
+  {
+    "name": "system.listMethods_tls",
+    "protocol": "xmlrpc",
+    "target": "VirtualDevices",
+    "method": "system.listMethods",
+    "status": 200,
+    "request": "xmlrpc/VirtualDevices/system.listMethods_tls.request",
+    "response": "xmlrpc/VirtualDevices/system.listMethods_tls.response"
   },
   {
     "name": "system.multicall",

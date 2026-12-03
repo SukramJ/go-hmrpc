@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="iso-8859-1"?>
+<methodResponse><params><param>
+	<value><array><data><value>deleteDevices</value><value>event</value><value>listDevices</value><value>newDevices</value><value>replaceDevice</value><value>reportValueUsage</value><value>setReadyConfig</value><value>system.listMethods</value><value>system.methodHelp</value><value>updateDevice</value><value>system.multicall</value></data></array></value>
+</param></params></methodResponse>

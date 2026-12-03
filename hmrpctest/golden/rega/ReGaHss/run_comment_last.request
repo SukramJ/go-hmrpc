@@ -1,0 +1,3 @@
+WriteLine(1); ! a trailing comment
+;
+boolean hmrpc_done_3a5198b24275a1bc = true;

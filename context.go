@@ -17,6 +17,8 @@ const (
 	BINRPC    Protocol = "bin-rpc"
 	JSONRPC   Protocol = "json-rpc"
 	Occulited Protocol = "occulited"
+	// ReGa is a script run through the CCU's /tclrega.exe endpoint.
+	ReGa Protocol = "rega"
 )
 
 // Context describes one call: where it went and what it asked for. Every

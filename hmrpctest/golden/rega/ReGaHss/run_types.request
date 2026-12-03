@@ -1,0 +1,3 @@
+integer i = 5; string t = "abc"; boolean b = true; real r = 1.5;
+;
+boolean hmrpc_done_ba0dd1c22018bd1d = true;

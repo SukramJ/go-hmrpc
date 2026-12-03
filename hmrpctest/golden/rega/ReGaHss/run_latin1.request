@@ -1,0 +1,3 @@
+string u = "дцья"; WriteLine(u);
+;
+boolean hmrpc_done_22e7e0ab488bd84d = true;
