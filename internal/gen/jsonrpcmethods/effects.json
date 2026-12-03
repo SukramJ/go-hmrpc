@@ -1,0 +1,1294 @@
+{
+ "source": "OpenCCU-Base",
+ "revision": "fa70ac3e",
+ "methods": [
+  {
+   "name": "BidCoS.changeLanGatewayKey",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/bidcos/changeLanGatewayKey.tcl:25-33",
+   "note": "writes a LAN gateway key-change request file; key action, not repeated"
+  },
+  {
+   "name": "BidCoS_RF.createKeyFile",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/bidcosrf/createkeyfile.tcl:48-58",
+   "note": "overwrites /etc/config/keys with the hashed user key; key material, not repeated"
+  },
+  {
+   "name": "BidCoS_RF.getConfigurationRF",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/bidcosrf/getconfiguration-rf.tcl:30-58",
+   "note": "parses /etc/config/rfd.conf and returns the interface sections"
+  },
+  {
+   "name": "BidCoS_RF.isKeySet",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/bidcosrf/iskeyset.tcl:8",
+   "note": "runs crypttool -v, which validates against the current key (src/crypttool/crypttool.cpp:44)"
+  },
+  {
+   "name": "BidCoS_RF.setConfigurationRF",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/bidcosrf/setconfiguration-rf.tcl:30-67",
+   "note": "rewrites the rfd.conf interface sections from the argument; absolute"
+  },
+  {
+   "name": "BidCoS_RF.validateKey",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/bidcosrf/validatekey.tcl:10",
+   "note": "runs crypttool -v with the given key; validation only (src/crypttool/crypttool.cpp:44)"
+  },
+  {
+   "name": "BidCoS_Wired.getConfigurationWired",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/bidcoswired/getconfiguration-wired.tcl:30-58",
+   "note": "parses /etc/config/hs485d.conf and returns the interface sections"
+  },
+  {
+   "name": "BidCoS_Wired.setConfigurationWired",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/bidcoswired/setconfiguration-wired.tcl:47-83",
+   "note": "rewrites the hs485d.conf interface sections from the argument; absolute"
+  },
+  {
+   "name": "CCU.createFile",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/ccu/createfile.tcl:15",
+   "note": "touches the given path; a repeat only refreshes the modification time"
+  },
+  {
+   "name": "CCU.downloadFirmware",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/ccu/downloadFirmware.tcl:14-19",
+   "note": "downloads the latest firmware image into /usr/local/tmp; firmware action"
+  },
+  {
+   "name": "CCU.existsFile",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/ccu/existsfile.tcl:12",
+   "note": "tests whether the given path exists"
+  },
+  {
+   "name": "CCU.getAddonVersions",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/ccu/getaddonversions.tcl:19-50",
+   "note": "reads /tmp/addon_updates.json and runs each rc.d add-on script with 'info'"
+  },
+  {
+   "name": "CCU.getAddress",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/ccu/getaddress.tcl:23-27",
+   "note": "reads BidCoS-Address from /var/ids"
+  },
+  {
+   "name": "CCU.getAuthEnabled",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/ccu/getauthenabled.tcl:12",
+   "note": "SEC_getAuthEnabled tests the authEnabled flag file (OpenCCU libsecuritylevel.tcl, outside OpenCCU-Base)"
+  },
+  {
+   "name": "CCU.getHeatingGroupList",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/ccu/getheatinggrouplist.tcl:14-16",
+   "note": "reads /etc/config/groups.gson"
+  },
+  {
+   "name": "CCU.getHmIPAddress",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/ccu/gethmipaddress.tcl:23-27",
+   "note": "reads Adapter.1.Address from /etc/config/hmip_address.conf"
+  },
+  {
+   "name": "CCU.getHttpsRedirectEnabled",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/ccu/gethttpsredirectenabled.tcl:12",
+   "note": "tests the httpsRedirectEnabled flag file"
+  },
+  {
+   "name": "CCU.getInfoLedConfig",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/ccu/getinfoledconfig.tcl:35-50",
+   "note": "reads /etc/config/hss_led_info.conf"
+  },
+  {
+   "name": "CCU.getSNMPEnabled",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/ccu/getsnmpenabled.tcl:13-21",
+   "note": "reads the SNMP config file"
+  },
+  {
+   "name": "CCU.getSSHState",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/ccu/getsshstate.tcl:12",
+   "note": "tests the sshEnabled flag file"
+  },
+  {
+   "name": "CCU.getSecurityLevel",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/ccu/getsecuritylevel.tcl:15",
+   "note": "SEC_getsecuritylevel reads firewall config and flag files (OpenCCU libsecuritylevel.tcl, outside OpenCCU-Base)"
+  },
+  {
+   "name": "CCU.getSerial",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/ccu/getserial.tcl:23-27",
+   "note": "reads SerialNumber from /var/ids"
+  },
+  {
+   "name": "CCU.getStickyUnreachState",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/ccu/getstickyunreachstate.tcl:12",
+   "note": "tests the hideStickyUnreach flag file"
+  },
+  {
+   "name": "CCU.getSystemLanguage",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/ccu/getsystemlanguage.tcl:14-19",
+   "note": "reads /etc/config/systemLanguage"
+  },
+  {
+   "name": "CCU.getVersion",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/ccu/getversion.tcl:23-27",
+   "note": "reads VERSION from /VERSION"
+  },
+  {
+   "name": "CCU.hideStickyUnreach",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/ccu/setstickyunreach.tcl:13-17",
+   "note": "creates or removes the hideStickyUnreach flag file per mode; absolute"
+  },
+  {
+   "name": "CCU.restartReGa",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/ccu/restartReGa.tcl:10",
+   "note": "restarts ReGaHss via monit; a repeat restarts again"
+  },
+  {
+   "name": "CCU.restartSSHDaemon",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/ccu/restartsshdaemon.tcl:10",
+   "note": "restarts sshd via monit; a repeat restarts again"
+  },
+  {
+   "name": "CCU.setAuthEnabled",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/ccu/setauthenabled.tcl:17-28",
+   "note": "decided by a library outside the pinned revision; not resent"
+  },
+  {
+   "name": "CCU.setFirewallConfigured",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/ccu/setfirewallconfigured.tcl:11",
+   "note": "touches the firewallConfigured flag file; absolute"
+  },
+  {
+   "name": "CCU.setHttpsRedirectEnabled",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/ccu/sethttpsredirectenabled.tcl:16-27",
+   "note": "touches or removes the httpsRedirectEnabled flag file; absolute"
+  },
+  {
+   "name": "CCU.setInfoLedConfig",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/ccu/setinfoledconfig.tcl:27-30",
+   "note": "overwrites hss_led_info.conf with both flags; absolute"
+  },
+  {
+   "name": "CCU.setSNMPEnabled",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/ccu/setsnmpenabled.tcl:24-34",
+   "note": "decided by a library outside the pinned revision; not resent"
+  },
+  {
+   "name": "CCU.setSSH",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/ccu/setssh.tcl:13-19",
+   "note": "touches or removes the sshEnabled flag and reapplies the firewall; absolute"
+  },
+  {
+   "name": "CCU.setSSHPassword",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/ccu/setsshpassword.tcl:11-13",
+   "note": "replaces the root hash in /etc/config/shadow; a repeat sets the same password"
+  },
+  {
+   "name": "CCU.setSecurityHint",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/ccu/setsecurityhint.tcl:12",
+   "note": "touches the userAckSecurityHint flag file; absolute"
+  },
+  {
+   "name": "CCU.setSecurityLevel",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/ccu/setsecuritylevel.tcl:17-23",
+   "note": "decided by a library outside the pinned revision; not resent"
+  },
+  {
+   "name": "CCU.setSystemLanguage",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/ccu/setsystemlanguage.tcl:254-262",
+   "note": "renames default objects only from the other language (:49-58), saves, writes the language file"
+  },
+  {
+   "name": "CCU.setUserAckInstallWizard",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/ccu/setuserackinstallwizard.tcl:21-29",
+   "note": "touches the per-user wizard flag and deletes the legacy flag; absolute"
+  },
+  {
+   "name": "Channel.getChannelType",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/channel/getchanneltype.tcl:12-18",
+   "note": "returns HssType of the ReGa channel"
+  },
+  {
+   "name": "Channel.getName",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/channel/getname.tcl:12-33",
+   "note": "returns the ReGa name of the channel with the given address"
+  },
+  {
+   "name": "Channel.getValue",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/channel/getvalue.tcl:12-18",
+   "note": "returns State() of the ReGa object"
+  },
+  {
+   "name": "Channel.hasProgramIds",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/channel/hasprogramids.tcl:12-23",
+   "note": "tests whether programs use the channel"
+  },
+  {
+   "name": "Channel.listProgramIds",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/channel/listprogramids.tcl:12-25",
+   "note": "lists programs using the channel"
+  },
+  {
+   "name": "Channel.pollComTest",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/channel/pollcomtest.tcl:14-29",
+   "note": "compares TestCompletedTime against the given timestamp"
+  },
+  {
+   "name": "Channel.setLogging",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/channel/setlogging.tcl:14-18",
+   "note": "sets ChnArchive to the given flag; absolute"
+  },
+  {
+   "name": "Channel.setMode",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/channel/setmode.tcl:17-20",
+   "note": "sets ChnAESActive to the given mode; absolute"
+  },
+  {
+   "name": "Channel.setName",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/channel/setname.tcl:18-22",
+   "note": "sets the channel name to the given string; absolute"
+  },
+  {
+   "name": "Channel.setUsability",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/channel/setusability.tcl:14-17",
+   "note": "sets the non-admin access right to full or read; absolute"
+  },
+  {
+   "name": "Channel.setVisibility",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/channel/setvisibility.tcl:14-18",
+   "note": "sets Visible to the given flag; absolute"
+  },
+  {
+   "name": "Channel.startComTest",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/channel/startcomtest.tcl:13-17",
+   "note": "starts a communication test on the channel; a repeat starts another"
+  },
+  {
+   "name": "Device.get",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/device/get.tcl:17-140",
+   "note": "returns device and channel attributes from ReGa"
+  },
+  {
+   "name": "Device.getNewDeviceCount",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/device/getnewdevicecount.tcl:13-26",
+   "note": "counts devices with ReadyConfig false"
+  },
+  {
+   "name": "Device.getRFAddressByAddress",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/device/getrfaddressbyaddress.tcl:13-36",
+   "note": "reads RF_ADDRESS from the device's DEVDESC metadata"
+  },
+  {
+   "name": "Device.getRFAddressOfAllDevices",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/device/getrfaddressofalldevices.tcl:13-34",
+   "note": "reads RF_ADDRESS from DEVDESC metadata of all configured devices"
+  },
+  {
+   "name": "Device.getReGaIDByAddress",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/device/getregaidbyaddress.tcl:13-24",
+   "note": "looks up the ReGa ID of the device address"
+  },
+  {
+   "name": "Device.hasLinksOrPrograms",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/device/haslinksorprograms.tcl:88-137",
+   "note": "ReGa usage counts plus getLinks and getDeviceDescription reads"
+  },
+  {
+   "name": "Device.hasPrograms",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/device/hasprograms.tcl:12-29",
+   "note": "tests ChnDPUsageCount of the device's channels"
+  },
+  {
+   "name": "Device.listAll",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/device/listall.tcl:12-26",
+   "note": "lists IDs of configured devices"
+  },
+  {
+   "name": "Device.listAllDetail",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/device/listalldetail.tcl:33-35",
+   "note": "read, but adds default metadata only when absent (also :163, :174); repeat is idempotent"
+  },
+  {
+   "name": "Device.listProgramIds",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/device/listprogramids.tcl:13-33",
+   "note": "lists programs using the device's channels"
+  },
+  {
+   "name": "Device.listStatus",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/device/liststatus.tcl:26-31",
+   "note": "getParamset VALUES of channel 0"
+  },
+  {
+   "name": "Device.pollComTest",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/device/pollcomtest.tcl:13-28",
+   "note": "compares LastTestCompletedTime against the given timestamp"
+  },
+  {
+   "name": "Device.setEnabledServiceMsg",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/device/setenabledservicemsg.tcl:21-63",
+   "note": "sets metadata and alarm Enabled, then re-sets an alarm State and RTUpdate; conservative"
+  },
+  {
+   "name": "Device.setName",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/device/setname.tcl:17-21",
+   "note": "sets the device name to the given string; absolute"
+  },
+  {
+   "name": "Device.setOperateGroupOnly",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/device/setoperategrouponly.tcl:15-19",
+   "note": "sets operateGroupOnly metadata to the given flag; absolute"
+  },
+  {
+   "name": "Device.setVisibility",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/device/setvisibility.tcl:14-18",
+   "note": "sets Visible to the given flag; absolute"
+  },
+  {
+   "name": "Device.startComTest",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/device/startcomtest.tcl:13-19",
+   "note": "starts a device communication test; a repeat starts another"
+  },
+  {
+   "name": "Event.poll",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/event/poll.tcl:9-16",
+   "note": "returns and clears the session's event queue; a resend loses the events"
+  },
+  {
+   "name": "Event.subscribe",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/event/subscribe.tcl:35-56",
+   "note": "registers the session, clears its queue, prunes stale subscribers, fires an init event"
+  },
+  {
+   "name": "Event.unsubscribe",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/event/unsubscribe.tcl:16-25",
+   "note": "removes the subscriber and deletes its queue file; deletion"
+  },
+  {
+   "name": "Firewall.getConfiguration",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/firewall/getconfiguration.tcl:23-78",
+   "note": "loads and returns the firewall configuration"
+  },
+  {
+   "name": "Firewall.setConfiguration",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/firewall/setconfiguration.tcl:27-51",
+   "note": "sets mode, IPs, ports and service access, saves and applies; absolute"
+  },
+  {
+   "name": "Interface.activateLinkParamset",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/interface/activatelinkparamset.tcl:19",
+   "note": "activateLinkParamset executes the link behaviour; a repeat triggers it again"
+  },
+  {
+   "name": "Interface.addDevice",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/interface/adddevice.tcl:15",
+   "note": "addDevice pairs a device by serial number"
+  },
+  {
+   "name": "Interface.addLink",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/interface/addlink.tcl:21",
+   "note": "addLink creates a direct link; creation, not resent"
+  },
+  {
+   "name": "Interface.changeDevice",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/interface/changedevice.tcl:17",
+   "note": "replaceDevice moves configuration from the old to the new device"
+  },
+  {
+   "name": "Interface.changeKey",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/interface/changekey.tcl:15",
+   "note": "intended key change; the call passes the passphrase where the method name belongs"
+  },
+  {
+   "name": "Interface.clearConfigCache",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/interface/clearconfigcache.tcl:15",
+   "note": "clearConfigCache deletes the stored device configuration; deletion, not resent"
+  },
+  {
+   "name": "Interface.deleteDevice",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/interface/deletedevice.tcl:20",
+   "note": "deleteDevice removes or resets a device"
+  },
+  {
+   "name": "Interface.determineParameter",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/interface/determineparameter.tcl:19",
+   "note": "determineParameter starts a determination on the device"
+  },
+  {
+   "name": "Interface.getDeviceDescription",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/getdevicedescription.tcl:15-17",
+   "note": "returns getDeviceDescription of the interface"
+  },
+  {
+   "name": "Interface.getDutyCycle",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/getdutycycle.tcl:21-27",
+   "note": "reads /tmp/dutycycle.json"
+  },
+  {
+   "name": "Interface.getInstallMode",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/getinstallmode.tcl:12-14",
+   "note": "returns getInstallMode of the interface"
+  },
+  {
+   "name": "Interface.getKeyMissmatchDevice",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/interface/getkeymissmatchdevice.tcl:13-16",
+   "note": "with reset true the stored mismatch is cleared; a resend loses the first answer"
+  },
+  {
+   "name": "Interface.getLGWConnectionStatus",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/getlgwconnectionstatus.tcl:17-22",
+   "note": "reads /var/status/<serial>.connstat"
+  },
+  {
+   "name": "Interface.getLGWStatus",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/getlgwstatus.tcl:15-20",
+   "note": "returns getLGWStatus of the interface"
+  },
+  {
+   "name": "Interface.getLinkInfo",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/getlinkinfo.tcl:19-24",
+   "note": "returns getLinkInfo of the interface"
+  },
+  {
+   "name": "Interface.getLinkPeers",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/getlinkpeers.tcl:16-28",
+   "note": "returns getLinkPeers of the interface"
+  },
+  {
+   "name": "Interface.getLinks",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/getlinks.tcl:54-84",
+   "note": "returns getLinks of the interface"
+  },
+  {
+   "name": "Interface.getLogLevel",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/getloglevel.tcl:19",
+   "note": "logLevel without an argument returns the current level"
+  },
+  {
+   "name": "Interface.getMasterValue",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/getmastervalue.tcl:17-24",
+   "note": "getParamset MASTER and returns one member"
+  },
+  {
+   "name": "Interface.getMetadata",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/getmetadata.tcl:13-23",
+   "note": "returns MetaData of a ReGa object"
+  },
+  {
+   "name": "Interface.getMetadata_crRFD",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/getmetadata_crRFD.tcl:14-16",
+   "note": "returns getMetadata of the interface"
+  },
+  {
+   "name": "Interface.getParamset",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/getparamset.tcl:17-29",
+   "note": "returns getParamset of the interface"
+  },
+  {
+   "name": "Interface.getParamsetDescription",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/getparamsetdescription.tcl:37-57",
+   "note": "returns getParamsetDescription of the interface"
+  },
+  {
+   "name": "Interface.getParamsetId",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/getparamsetid.tcl:17-19",
+   "note": "returns getParamsetId of the interface"
+  },
+  {
+   "name": "Interface.getServiceMessageCount",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/getservicemessagecount.tcl:13-15",
+   "note": "counts getServiceMessages of the interface"
+  },
+  {
+   "name": "Interface.getSuppressedServiceMessages",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/getsuppressedservicemessages.tcl:15-28",
+   "note": "returns getSuppressedServiceMessages of the interface"
+  },
+  {
+   "name": "Interface.getValue",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/getvalue.tcl:17-19",
+   "note": "returns getValue of the interface"
+  },
+  {
+   "name": "Interface.init",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/init.tcl:17",
+   "note": "init registers the callback; same url adds no second handler (rfd HSSManager.cpp:269-273)"
+  },
+  {
+   "name": "Interface.isPresent",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/ispresent.tcl:12-16",
+   "note": "probes system.listMethods of the interface"
+  },
+  {
+   "name": "Interface.listBidcosInterfaces",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/listbidcosinterfaces.tcl:18-43",
+   "note": "returns listBidcosInterfaces of the interface"
+  },
+  {
+   "name": "Interface.listDevices",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/listdevices.tcl:12-24",
+   "note": "returns listDevices of the interface"
+  },
+  {
+   "name": "Interface.listInterfaces",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/listinterfaces.tcl:15-34",
+   "note": "lists the configured interfaces from INTERFACE_LIST"
+  },
+  {
+   "name": "Interface.listTeams",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/listteams.tcl:13-25",
+   "note": "returns listTeams of the interface"
+  },
+  {
+   "name": "Interface.putParamset",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/interface/putparamset.tcl:35",
+   "note": "putParamset with any key; VALUES members can be actions"
+  },
+  {
+   "name": "Interface.putThermParamset",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/interface/putthermparamset.tcl:38-40",
+   "note": "VALUES putParamset carrying PARTY_TEMPERATURE; VALUES members can be actions"
+  },
+  {
+   "name": "Interface.refreshDeployedDeviceFirmwareList",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/refreshDeployedDeviceFirmwareList.tcl:15",
+   "note": "rescans deployed device firmware files; same result on repeat"
+  },
+  {
+   "name": "Interface.removeLink",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/interface/removelink.tcl:17",
+   "note": "removeLink deletes a direct link; deletion, not resent"
+  },
+  {
+   "name": "Interface.removeMetadata",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/interface/removemetadata.tcl:10-21",
+   "note": "RemoveMetaData on a ReGa object; deletion, not resent"
+  },
+  {
+   "name": "Interface.reportValueUsage",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/reportvalueusage.tcl:19",
+   "note": "reportValueUsage stores refCounter absolutely (rfd RFChannel.cpp:1435)"
+  },
+  {
+   "name": "Interface.restoreConfigToDevice",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/restoreconfigtodevice.tcl:15",
+   "note": "re-sends the stored configuration to the device; same state on repeat"
+  },
+  {
+   "name": "Interface.rssiInfo",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/rssiinfo.tcl:19-41",
+   "note": "rssiInfo, falling back to listDevices and getValue RSSI reads"
+  },
+  {
+   "name": "Interface.searchDaliDevices",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/interface/searchdalidevices.tcl:23-31",
+   "note": "setValue with caller-given key and value; logs failures to /tmp/searchDali.log"
+  },
+  {
+   "name": "Interface.searchDevices",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/interface/searchdevices.tcl:12-14",
+   "note": "searchDevices scans the bus for new devices; conservative"
+  },
+  {
+   "name": "Interface.setBidcosInterface",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/setbidcosinterface.tcl:19",
+   "note": "assigns the device's RF interface and roaming flag; absolute"
+  },
+  {
+   "name": "Interface.setInstallModeHMIP",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/interface/setinstallmodehmip.tcl:55-74",
+   "note": "switches install mode, optionally with a whitelisted device; HmIP side not readable"
+  },
+  {
+   "name": "Interface.setLinkInfo",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/setlinkinfo.tcl:21",
+   "note": "sets link name and description; absolute"
+  },
+  {
+   "name": "Interface.setLogLevel",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/setloglevel.tcl:22",
+   "note": "logLevel with a level sets it; absolute"
+  },
+  {
+   "name": "Interface.setMetadata",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/interface/setmetadata.tcl:11-27",
+   "note": "replaces metadata; creates a new ReGa object when none is found (:20-22)"
+  },
+  {
+   "name": "Interface.setMetadata_crRFD",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/setmetadata_crRFD.tcl:16-18",
+   "note": "setMetadata stores a value under objectId and dataId; absolute"
+  },
+  {
+   "name": "Interface.setTeam",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/setteam.tcl:17",
+   "note": "absolute team assignment; passes literal 'channelAddress'/'teamAddress' instead of the arguments"
+  },
+  {
+   "name": "Interface.setTempKey",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/settempkey.tcl:15",
+   "note": "sets the temporary key (absolute in rfd); passes literal 'passphrase' instead of the argument"
+  },
+  {
+   "name": "Interface.setValue",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/interface/setvalue.tcl:21",
+   "note": "setValue on any parameter; action parameters trigger again"
+  },
+  {
+   "name": "Interface.suppressServiceMessages",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/interface/suppressservicemessages.tcl:20",
+   "note": "sets suppression of one service message to the given flag; absolute"
+  },
+  {
+   "name": "Interface.updateFirmware",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/interface/updatefirmware.tcl:17",
+   "note": "updateFirmware starts a device firmware update"
+  },
+  {
+   "name": "Program.deleteProgramByName",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/program/deleteprogrambyname.tcl:13-16",
+   "note": "removes the named program from ReGa; deletion"
+  },
+  {
+   "name": "Program.execute",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/program/execute.tcl:13-14",
+   "note": "ProgramExecute runs the program; a repeat runs it again"
+  },
+  {
+   "name": "Program.get",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/program/get.tcl:18-28",
+   "note": "returns program attributes from ReGa"
+  },
+  {
+   "name": "Program.getAll",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/program/getall.tcl:18-36",
+   "note": "returns attributes of all programs"
+  },
+  {
+   "name": "ReGa.getAllDatapoints",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/rega/getalldatapoints.tcl:11-46",
+   "note": "enumerates ReGa objects by ID and returns their names"
+  },
+  {
+   "name": "ReGa.isPresent",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/rega/ispresent.tcl:12-16",
+   "note": "runs Write('OK') to probe ReGa"
+  },
+  {
+   "name": "ReGa.runScript",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/rega/runscript.tcl:14-16",
+   "note": "runs an arbitrary caller-supplied ReGa script"
+  },
+  {
+   "name": "RecoveryMode.enter",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/recoverymode/enter.tcl:30-45",
+   "note": "saves ReGa, writes the recovery flag, reboots"
+  },
+  {
+   "name": "Room.addChannel",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/room/addchannel.tcl:11-15",
+   "note": "adds a channel to a room; list add, duplicate behaviour not readable"
+  },
+  {
+   "name": "Room.get",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/room/get.tcl:17-37",
+   "note": "returns room attributes and channel IDs"
+  },
+  {
+   "name": "Room.getAll",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/room/getall.tcl:16-42",
+   "note": "returns all rooms with channel IDs"
+  },
+  {
+   "name": "Room.listAll",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/room/listall.tcl:12-22",
+   "note": "lists room IDs"
+  },
+  {
+   "name": "Room.listProgramIds",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/room/listprogramids.tcl:13-33",
+   "note": "lists programs using the room's channels"
+  },
+  {
+   "name": "Room.removeChannel",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/room/removechannel.tcl:11-15",
+   "note": "removes a channel from a room; deletion"
+  },
+  {
+   "name": "SafeMode.enter",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/safemode/enter.tcl:15-21",
+   "note": "writes the safemode flag, saves ReGa, reboots"
+  },
+  {
+   "name": "Session.login",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/session/login.tcl:45-58",
+   "note": "posts credentials to login.htm and returns a new session ID"
+  },
+  {
+   "name": "Session.logout",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/session/logout.tcl:12",
+   "note": "ClearSessionID ends the session"
+  },
+  {
+   "name": "Session.renew",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/session/renew.tcl:15-17",
+   "note": "fetches a page with the session ID to extend it; session call"
+  },
+  {
+   "name": "Session.setSessionVar",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/session/setsessionvar.tcl:11",
+   "note": "SetSessionVar stores a value in the session; session call"
+  },
+  {
+   "name": "Subsection.addChannel",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/subsection/addchannel.tcl:11-15",
+   "note": "adds a channel to a function; list add, duplicate behaviour not readable"
+  },
+  {
+   "name": "Subsection.get",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/subsection/get.tcl:17-37",
+   "note": "returns function attributes and channel IDs"
+  },
+  {
+   "name": "Subsection.getAll",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/subsection/getall.tcl:16-42",
+   "note": "returns all functions with channel IDs"
+  },
+  {
+   "name": "Subsection.listAll",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/subsection/listall.tcl:12-22",
+   "note": "lists function IDs"
+  },
+  {
+   "name": "Subsection.listProgramIds",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/subsection/listprogramids.tcl:13-33",
+   "note": "lists programs using the function's channels"
+  },
+  {
+   "name": "Subsection.removeChannel",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/subsection/removechannel.tcl:11-15",
+   "note": "removes a channel from a function; deletion"
+  },
+  {
+   "name": "SysVar.createBool",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/sysvar/createbool.tcl:32-53",
+   "note": "CreateObject adds a new system variable; a repeat adds another"
+  },
+  {
+   "name": "SysVar.createEnum",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/sysvar/createenum.tcl:33-53",
+   "note": "CreateObject adds a new system variable; a repeat adds another"
+  },
+  {
+   "name": "SysVar.createFloat",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/sysvar/createfloat.tcl:35-54",
+   "note": "CreateObject adds a new system variable; a repeat adds another"
+  },
+  {
+   "name": "SysVar.deleteSysVarByName",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/sysvar/deletesysvarbyname.tcl:13-17",
+   "note": "removes the named system variable; deletion"
+  },
+  {
+   "name": "SysVar.get",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/sysvar/get.tcl:34-62",
+   "note": "returns system variable attributes"
+  },
+  {
+   "name": "SysVar.getAll",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/sysvar/getall.tcl:34-70",
+   "note": "returns all system variables"
+  },
+  {
+   "name": "SysVar.getValue",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/sysvar/getvalue.tcl:12-19",
+   "note": "returns Value of the system variable"
+  },
+  {
+   "name": "SysVar.getValueByName",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/sysvar/getvaluebyname.tcl:13-19",
+   "note": "returns Value of the named system variable"
+  },
+  {
+   "name": "SysVar.setBool",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/sysvar/setbool.tcl:25-31",
+   "note": "State(value) on a system variable; each set is an update that programs may trigger on"
+  },
+  {
+   "name": "SysVar.setEnum",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/sysvar/setenum.tcl:14-20",
+   "note": "ValueList replaces the variable's value list; absolute"
+  },
+  {
+   "name": "SysVar.setFloat",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/sysvar/setfloat.tcl:14-20",
+   "note": "State(value) on a system variable; each set is an update that programs may trigger on"
+  },
+  {
+   "name": "User.deleteCertificate",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/user/deletecertificate.tcl:10",
+   "note": "deletes /etc/config/server.pem; deletion"
+  },
+  {
+   "name": "User.existsCertificate",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/user/existscertificate.tcl:12",
+   "note": "tests whether server.pem exists"
+  },
+  {
+   "name": "User.getLanguage",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/user/getlanguage.tcl:11-25",
+   "note": "reads the user's .lang profile file"
+  },
+  {
+   "name": "User.getUserFirstName",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/user/getuserfirstname.tcl:12-24",
+   "note": "returns UserFirstName from ReGa"
+  },
+  {
+   "name": "User.getUserName",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/user/getusername.tcl:12-24",
+   "note": "returns the user name from ReGa"
+  },
+  {
+   "name": "User.hasUserPWD",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/user/hasuserpwd.tcl:12-32",
+   "note": "tests whether the user has a password"
+  },
+  {
+   "name": "User.isNoExpert",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/user/isnoexpert.tcl:12-24",
+   "note": "returns UserEasyLinkMode from ReGa"
+  },
+  {
+   "name": "User.restartHmIPServer",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/user/restarthmipserver.tcl:10",
+   "note": "restarts HMIPServer via monit; a repeat restarts again"
+  },
+  {
+   "name": "User.restartLighttpd",
+   "effect": "write",
+   "resend_safe": false,
+   "source": "www/api/methods/user/restartlighttpd.tcl:10",
+   "note": "restarts lighttpd via monit; a repeat restarts again"
+  },
+  {
+   "name": "User.setLanguage",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/user/setlanguage.tcl:17-21",
+   "note": "overwrites the user's .lang file; absolute"
+  },
+  {
+   "name": "User.startHmIPServer",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/user/starthmipserver.tcl:10",
+   "note": "monit start HMIPServer; target state, a repeat on a running service is a no-op"
+  },
+  {
+   "name": "User.stopHmIPServer",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/user/stophmipserver.tcl:10",
+   "note": "monit stop HMIPServer; target state, a repeat on a stopped service is a no-op"
+  },
+  {
+   "name": "WebUI.getColors",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/webui/getcolors.tcl:29-45",
+   "note": "reads system and user color.map"
+  },
+  {
+   "name": "WebUI.setWebUIColors",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/webui/setwebuicolor.tcl:22-39",
+   "note": "rewrites the key's line in the user color.map; absolute"
+  },
+  {
+   "name": "system.describe",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/system/describe.tcl:24-40",
+   "note": "describes methods from METHOD_LIST"
+  },
+  {
+   "name": "system.getEnergyPrice",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/system/getenergyprice.tcl:16-24",
+   "note": "reads /etc/config/energyPrice"
+  },
+  {
+   "name": "system.getPositionData",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/system/getpositiondata.tcl:25-53",
+   "note": "reads longitude and latitude from ReGa plus UTC offsets"
+  },
+  {
+   "name": "system.getTweak",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/system/gettweak.tcl:30",
+   "note": "reads a key from /etc/config/tweaks"
+  },
+  {
+   "name": "system.listMethods",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/system/listmethods.tcl:19-32",
+   "note": "lists METHOD_LIST"
+  },
+  {
+   "name": "system.methodHelp",
+   "effect": "read",
+   "resend_safe": true,
+   "source": "www/api/methods/system/methodhelp.tcl:16-20",
+   "note": "returns INFO of one method"
+  },
+  {
+   "name": "system.saveObjectModel",
+   "effect": "write",
+   "resend_safe": true,
+   "source": "www/api/methods/system/saveobjectmodel.tcl:13-16",
+   "note": "runs system.Save in the background; saving twice persists the same state"
+  }
+ ]
+}

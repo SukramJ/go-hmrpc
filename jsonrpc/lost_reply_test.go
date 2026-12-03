@@ -74,19 +74,45 @@ func ctxTimeout(t *testing.T) context.Context {
 	return ctx
 }
 
-func TestCallSendsAReadOnceAfterALostReplyByDefault(t *testing.T) {
+// TestCallResendsACataloguedReadAfterALostReply: a method the catalogue
+// marks resend safe is sent once more after a lost reply without any
+// option, so a read survives the CCU closing a keep-alive connection.
+func TestCallResendsACataloguedReadAfterALostReply(t *testing.T) {
 	t.Parallel()
+	if m, ok := Lookup("SysVar.getAll"); !ok || m.Effect != hmrpc.EffectRead || !m.ResendSafe {
+		t.Fatalf("catalogue entry SysVar.getAll = %+v, %v; the test needs a resend-safe read", m, ok)
+	}
 	srv := newDroppingServer(t, "SysVar.getAll")
 	c, err := NewClient(srv.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = c.Call(ctxTimeout(t), "SysVar.getAll", nil, nil)
-	if !errors.Is(err, hmrpc.ErrReplyLost) {
+	if err := c.Call(ctxTimeout(t), "SysVar.getAll", nil, nil); err != nil {
+		t.Fatalf("Call = %v, want the resent read to succeed", err)
+	}
+	if n := srv.count("SysVar.getAll"); n != 2 {
+		t.Fatalf("SysVar.getAll reached the CCU %d times, want 2 (one lost reply, one resend)", n)
+	}
+}
+
+// TestCallSendsAnUncataloguedMethodOnceAfterALostReply: a method the
+// catalogue does not know has no stated effect and is not resent.
+func TestCallSendsAnUncataloguedMethodOnceAfterALostReply(t *testing.T) {
+	t.Parallel()
+	const method = "Vendor.getThing"
+	if _, ok := Lookup(method); ok {
+		t.Fatalf("%s is catalogued; the test needs an unknown method", method)
+	}
+	srv := newDroppingServer(t, method)
+	c, err := NewClient(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Call(ctxTimeout(t), method, nil, nil); !errors.Is(err, hmrpc.ErrReplyLost) {
 		t.Fatalf("Call = %v, want ErrReplyLost", err)
 	}
-	if n := srv.count("SysVar.getAll"); n != 1 {
-		t.Fatalf("SysVar.getAll reached the CCU %d times, want 1 (no resend without the option)", n)
+	if n := srv.count(method); n != 1 {
+		t.Fatalf("%s reached the CCU %d times, want 1", method, n)
 	}
 }
 
@@ -121,8 +147,8 @@ func TestCallSendsAWriteOnceAfterALostReply(t *testing.T) {
 	}
 }
 
-// A resend happens only when the caller marks the call repeatable; the method
-// name alone never allows one.
+// ReGa.runScript runs reading and writing scripts alike, so the catalogue
+// does not mark it; a resend happens only when the caller marks the call.
 func TestCallResendsAScriptOnlyWhenMarkedRepeatable(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
