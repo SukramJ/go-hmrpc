@@ -32,15 +32,23 @@ const (
 	// readiness marker. The connection registers, supervises and recovers
 	// as on a CCU and leaves out what a Homegear instance does not have.
 	SystemHomegear
+	// SystemLite is an openccu-lite box: occulited holds every interface
+	// process's callback subscription itself and refuses a client's init,
+	// proxies calls per interface and reports what the processes send on
+	// its event stream (docs/occulited.md). The connection reads that
+	// stream instead of registering; see [Lite].
+	SystemLite
 )
 
-// String returns "ccu" or "homegear".
+// String returns "ccu", "homegear" or "openccu-lite".
 func (t SystemType) String() string {
 	switch t {
 	case SystemCCU:
 		return "ccu"
 	case SystemHomegear:
 		return "homegear"
+	case SystemLite:
+		return "openccu-lite"
 	default:
 		return "unknown"
 	}
@@ -100,6 +108,13 @@ type Config struct {
 	// ReGaPort overrides the port of /tclrega.exe. Zero takes 8181, or
 	// 48181 with TLS. CCU only.
 	ReGaPort int
+
+	// Lite configures the connection to an openccu-lite box; required for
+	// [SystemLite] and refused otherwise. A lite connection ignores Host,
+	// Receiver and CallbackHost and refuses Credentials, TLS and
+	// HTTPClient: the box's client carries its address, token and TLS pin,
+	// and nothing calls back.
+	Lite *Lite
 
 	// Credentials authenticate every HTTP call; nil sends none. BIN-RPC
 	// carries no credentials.
@@ -260,6 +275,12 @@ func (cfg *Config) validate() ([]string, error) {
 	fail := func(format string, a ...any) ([]string, error) {
 		return nil, fmt.Errorf("%w: "+format, append([]any{ErrInvalidConfig}, a...)...)
 	}
+	if cfg.SystemType == SystemLite {
+		return cfg.validateLite()
+	}
+	if cfg.Lite != nil {
+		return fail("Lite is set, but the system type is %s", cfg.SystemType)
+	}
 	switch cfg.SystemType {
 	case SystemCCU:
 	case SystemHomegear:
@@ -346,6 +367,58 @@ func (cfg *Config) validate() ([]string, error) {
 		}
 		endpoints[strings.ToLower(u)] = itf.Name
 		urls = append(urls, u)
+	}
+	return urls, nil
+}
+
+// validateLite checks a configuration of [SystemLite]. Its interfaces have
+// no URL: the box proxies each at a path of its own.
+func (cfg *Config) validateLite() ([]string, error) {
+	fail := func(format string, a ...any) ([]string, error) {
+		return nil, fmt.Errorf("%w: "+format, append([]any{ErrInvalidConfig}, a...)...)
+	}
+	switch {
+	case !receiver.ValidName(cfg.Name):
+		return fail("name %q (letters, digits, - and _ only)", cfg.Name)
+	case cfg.Lite == nil || cfg.Lite.Client == nil:
+		return fail("an openccu-lite connection needs Lite.Client")
+	case cfg.Handler == nil:
+		return fail("no handler")
+	case len(cfg.Interfaces) == 0:
+		return fail("no interfaces")
+	case cfg.JSONRPCPort != 0 || cfg.ReGaPort != 0:
+		return fail("an openccu-lite box has no ReGa; leave JSONRPCPort and ReGaPort unset")
+	case cfg.Credentials != nil || cfg.TLS != nil || cfg.HTTPClient != nil:
+		// Basic auth would displace the box client's bearer token, and the
+		// box client carries its own TLS pin and transport.
+		return fail("an openccu-lite connection takes its token and TLS from Lite.Client; leave Credentials, TLS and HTTPClient unset")
+	}
+	idOf := cfg.InterfaceID
+	if idOf == nil {
+		idOf = DefaultInterfaceID
+	}
+	names := map[string]struct{}{}
+	ids := map[string]struct{}{}
+	urls := make([]string, 0, len(cfg.Interfaces))
+	for _, itf := range cfg.Interfaces {
+		key := strings.ToLower(itf.Name)
+		id := idOf(cfg.InstanceID, cfg.Name, itf.Name)
+		_, dupName := names[key]
+		_, dupID := ids[id]
+		switch {
+		case itf.Name == "":
+			return fail("interface without a name")
+		case dupName:
+			return fail("interface %q listed twice", itf.Name)
+		case id == "":
+			return fail("empty interface id for %q", itf.Name)
+		case dupID:
+			return fail("interface id %q built twice", id)
+		case itf.URL != "":
+			return fail("interface %q: the box proxies every interface itself; leave its URL unset", itf.Name)
+		}
+		names[key], ids[id] = struct{}{}, struct{}{}
+		urls = append(urls, cfg.Lite.Client.XMLRPCURL(itf.Name))
 	}
 	return urls, nil
 }

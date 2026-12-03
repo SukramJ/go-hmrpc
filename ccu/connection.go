@@ -114,6 +114,9 @@ func New(cfg Config) (*Connection, error) {
 		c.hc = &http.Client{Transport: tr}
 	}
 
+	if cfg.SystemType == SystemLite {
+		c.hc = cfg.Lite.Client.HTTPClient()
+	}
 	if cfg.hasWebUI() {
 		if err := c.newWebClients(); err != nil {
 			return nil, err
@@ -188,7 +191,7 @@ func (c *Connection) newIface(name, id, rawURL string) (*iface, error) {
 	if err != nil {
 		return nil, fmt.Errorf("ccu: interface %s: %w", name, err)
 	}
-	ic := &iface{c: c, name: name, id: id, url: rawURL, bin: bin, raw: raw, kick: make(chan string, 1)}
+	ic := &iface{c: c, name: name, id: id, url: rawURL, bin: bin, raw: raw, kick: make(chan string, 1), types: map[string]map[string]string{}}
 	ic.rel = reliability.Wrap(raw,
 		reliability.WithPolicy(c.pol.Calls),
 		reliability.WithStateListener(func(from, to reliability.State) {
@@ -220,12 +223,32 @@ func (c *Connection) Start(ctx context.Context) error {
 	case c.started:
 		return ErrStarted
 	}
-	if err := c.registerRoutes(); err != nil {
-		return err
+	lite := c.cfg.SystemType == SystemLite
+	if !lite {
+		if err := c.registerRoutes(); err != nil {
+			return err
+		}
 	}
 	c.started = true
 	runCtx, cancel := context.WithCancel(ctx)
 	c.cancel = cancel
+	if lite {
+		for _, ic := range c.ifaces {
+			ic.setState(StateWaitingForCCU, "")
+		}
+		c.wg.Add(1 + len(c.ifaces))
+		go func() {
+			defer c.wg.Done()
+			c.runLite(runCtx)
+		}()
+		for _, ic := range c.ifaces {
+			go func() {
+				defer c.wg.Done()
+				ic.runLite(runCtx)
+			}()
+		}
+		return nil
+	}
 
 	if c.cfg.hasWebUI() {
 		for _, ic := range c.ifaces {
@@ -477,6 +500,10 @@ func (c *Connection) Reconnect(name string) error {
 	if err != nil {
 		return err
 	}
+	if c.cfg.SystemType == SystemLite {
+		ic.liteBounce("reconnect requested")
+		return nil
+	}
 	ic.signal("reconnect requested")
 	return nil
 }
@@ -503,7 +530,7 @@ func (c *Connection) Close() error {
 			wg.Go(func() { errs[i] = ic.unregister() })
 		}
 		wg.Wait()
-		if started {
+		if started && c.cfg.SystemType != SystemLite {
 			c.deregisterRoutes()
 		}
 		if c.json != nil && c.cfg.Credentials != nil && started {

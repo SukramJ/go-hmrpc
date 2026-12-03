@@ -72,6 +72,11 @@ answered afterwards. Its negative controls run the same firewall rules with
 the PONG check off and must not notice them. The run changes the CCU's
 state and is never pointed at a CCU in use; see [ccu.md](./ccu.md).
 
+`make lite-live` (`HMRPC_LIVE_LITE`, `HMRPC_LIVE_LITE_TOKEN`, optional
+`HMRPC_LIVE_SSH`) runs a lite connection against a **test** openccu-lite
+box: it presses the BidCos-RF central's virtual key 1, compares event kinds
+with `getValue`, and restarts rfd and occulited.
+
 `make homegear-live` (`HMRPC_LIVE_HOMEGEAR`) registers with a Homegear
 instance, holds the registration on its PONGs and registers again on
 request; it switches nothing.

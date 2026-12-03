@@ -155,6 +155,11 @@ homegear-live: ## ccu.Connection against a Homegear instance (registers a callba
 	@test -n "$(HMRPC_LIVE_HOMEGEAR)" || { echo "set HMRPC_LIVE_HOMEGEAR"; exit 2; }
 	HMRPC_LIVE_HOMEGEAR="$(HMRPC_LIVE_HOMEGEAR)" $(GO) test -count=1 -v -timeout 20m -run 'TestConnectionLiveHomegear' ./ccu
 
+.PHONY: lite-live
+lite-live: ## ccu.Connection against a TEST openccu-lite box (presses a virtual key, restarts services): HMRPC_LIVE_LITE=<base URL> HMRPC_LIVE_LITE_TOKEN=<file> [HMRPC_LIVE_SSH=root@<host>]
+	@test -n "$(HMRPC_LIVE_LITE)" -a -n "$(HMRPC_LIVE_LITE_TOKEN)" || { echo "set HMRPC_LIVE_LITE and HMRPC_LIVE_LITE_TOKEN"; exit 2; }
+	HMRPC_LIVE_LITE="$(HMRPC_LIVE_LITE)" HMRPC_LIVE_LITE_TOKEN="$(HMRPC_LIVE_LITE_TOKEN)" HMRPC_LIVE_SSH="$(HMRPC_LIVE_SSH)" $(GO) test -count=1 -v -timeout 30m -run 'TestConnectionLiveLite' ./ccu
+
 .PHONY: clean
 clean: ## remove coverage profiles
 	rm -f coverage.out coverage.* *.coverprofile profile.cov

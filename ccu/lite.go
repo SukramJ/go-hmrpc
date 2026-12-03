@@ -1,0 +1,656 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 SukramJ.
+
+package ccu
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math"
+	"strings"
+	"time"
+
+	"sukramj.dev/go-hmrpc"
+	"sukramj.dev/go-hmrpc/occulited"
+	"sukramj.dev/go-hmrpc/proc"
+	"sukramj.dev/go-hmrpc/value"
+)
+
+// Lite configures a connection to an openccu-lite box ([SystemLite]).
+type Lite struct {
+	// Client is the box's client, with its base URL, token and TLS pin.
+	// Required.
+	Client *occulited.Client
+	// Events tunes the event stream: heartbeat timeout, reconnect backoff,
+	// buffer and the resume position to start from. Its filters are the
+	// connection's own and are overwritten.
+	Events occulited.EventsOptions
+	// TypeValue rebuilds the wire type of a value the stream delivers as
+	// JSON. Nil takes the parameter's TYPE from its VALUES paramset
+	// description, read through the box's proxy once per channel and
+	// cached; see [Lite] in docs/ccu.md.
+	TypeValue func(ctx context.Context, iface, address, parameter string, raw json.RawMessage) (value.Value, error)
+}
+
+// FirmwareStateHandler is implemented by a [Config.Handler] that wants the
+// firmware messages of an openccu-lite box. The box reports the firmware
+// update state of a device as the string its interface process keeps in
+// the device description's FIRMWARE_UPDATE_STATE; a CCU reports the same
+// change as a numeric firmwareUpdateStatusChanged callback, and no source
+// maps one onto the other, so the string is handed on as it is. A handler
+// without this method does not receive firmware messages.
+type FirmwareStateHandler interface {
+	FirmwareUpdateStateChanged(ctx context.Context, interfaceID, address, state string) error
+}
+
+// liteStreamTypes are the stream messages a lite connection consumes. The
+// box's own sweep readings (the state message, source "sweep") are left
+// out: no interface process reported them, so they are not callbacks.
+// hello and resync arrive whatever the filter says.
+var liteStreamTypes = []string{
+	string(occulited.KindEvent), string(occulited.KindInterface),
+	string(occulited.KindNewDevices), string(occulited.KindDeleteDevices),
+	string(occulited.KindUpdateDevice), string(occulited.KindReplaceDevice),
+	string(occulited.KindReaddedDevice), string(occulited.KindFirmware),
+}
+
+// liteState is what the stream says about one interface; the interface's
+// lite goroutine turns it into states and events.
+type liteState struct {
+	up     bool
+	sync   bool
+	reason string
+}
+
+// runLite reads the box's event stream until ctx ends and dispatches it.
+// It is the only goroutine that calls the handler and touches the value
+// type caches.
+func (c *Connection) runLite(ctx context.Context) {
+	opts := c.cfg.Lite.Events
+	opts.Interfaces = make([]string, 0, len(c.ifaces))
+	for _, ic := range c.ifaces {
+		opts.Interfaces = append(opts.Interfaces, ic.name)
+	}
+	opts.Types = liteStreamTypes
+	opts.Addresses, opts.Keys, opts.Devices = nil, nil, false
+	stream := c.cfg.Lite.Client.Events(ctx, opts)
+	helloSeen := false
+	for m := range stream.Messages() {
+		if ctx.Err() != nil {
+			continue // drain until the reader closes the channel
+		}
+		switch m.Kind {
+		case occulited.KindHello:
+			c.liteHello(ctx, m.Hello, helloSeen)
+			helloSeen = true
+		case occulited.KindClosed:
+			reason := "event stream closed"
+			if m.Err != nil {
+				reason += ": " + m.Err.Error()
+			}
+			for _, ic := range c.ifaces {
+				ic.liteSet(liteState{reason: reason})
+			}
+		case occulited.KindInterface:
+			c.liteInterface(m.Interface)
+		case occulited.KindResync:
+			if m.Resync != nil {
+				c.liteResync(m.Resync.Reason)
+			}
+		case occulited.KindEvent:
+			c.liteEvent(ctx, m.Event)
+		case occulited.KindNewDevices, occulited.KindDeleteDevices, occulited.KindUpdateDevice,
+			occulited.KindReplaceDevice, occulited.KindReaddedDevice:
+			c.liteDevices(ctx, m.Kind, m.Devices)
+		case occulited.KindFirmware:
+			c.liteFirmware(ctx, m.Firmware)
+		case occulited.KindOpen, occulited.KindComment:
+		default:
+			c.log.Debug("lite stream message ignored", slog.String("type", m.Type))
+		}
+	}
+}
+
+// liteHello applies a hello: the first one runs BeforeRegister before any
+// interface counts as connected; every later one follows a reconnect of
+// the stream, and what the stream missed meanwhile is read back through
+// AfterReconnect.
+func (c *Connection) liteHello(ctx context.Context, h *occulited.Hello, reconnect bool) {
+	if h == nil {
+		return
+	}
+	if !reconnect {
+		if hook := c.cfg.Hooks.BeforeRegister; hook != nil {
+			if err := hook(ctx); err != nil && ctx.Err() == nil {
+				c.log.Warn("before-register hook failed", slog.Any("err", err))
+				c.emit(HookFailed{Base: c.base(), Hook: "BeforeRegister", Err: err})
+			}
+		}
+	}
+	states := make(map[string]string, len(h.Interfaces))
+	for _, hi := range h.Interfaces {
+		states[strings.ToLower(hi.Name)] = hi.State
+	}
+	for _, ic := range c.ifaces {
+		st, listed := states[strings.ToLower(ic.name)]
+		// The box counts a silent process as running (occulited.HelloInterface).
+		up := st == "up" || st == "silent"
+		reason := "interface " + st + " on the box"
+		if !listed {
+			reason = "interface not reported by the box"
+		}
+		if reconnect {
+			ic.clearTypes()
+		}
+		ic.liteSet(liteState{up: up, sync: up && reconnect, reason: reasonIf(!up || reconnect, reason, "event stream reconnected")})
+	}
+}
+
+func reasonIf(cond bool, a, b string) string {
+	if cond && a != "" {
+		return a
+	}
+	return b
+}
+
+// liteInterface follows an interface process's state change on the box.
+func (c *Connection) liteInterface(ch *occulited.InterfaceChange) {
+	if ch == nil {
+		return
+	}
+	ic, ok := c.byName[strings.ToLower(ch.Interface)]
+	if !ok {
+		return
+	}
+	switch ch.State {
+	case "down", "removed":
+		ic.liteSet(liteState{reason: "interface " + ch.State + " on the box"})
+	case "up", "added":
+		ic.liteSet(liteState{up: true, reason: "interface " + ch.State + " on the box"})
+	case "restarted":
+		// The process lost its volatile state; what it reported before is
+		// read back.
+		ic.clearTypes()
+		ic.liteSet(liteState{up: true, sync: true, reason: "interface restarted on the box"})
+	default:
+		c.log.Debug("lite interface state ignored", slog.String("interface", ic.name), slog.String("state", ch.State))
+	}
+}
+
+// liteResync reads back what the stream missed on every interface that is
+// up (occulited.Resync: boot, gap or overflow).
+func (c *Connection) liteResync(reason string) {
+	for _, ic := range c.ifaces {
+		ic.clearTypes()
+		ic.mu.Lock()
+		up := ic.lite.up
+		ic.mu.Unlock()
+		if up {
+			ic.liteSet(liteState{up: true, sync: true, reason: "event stream resync: " + reason})
+		}
+	}
+}
+
+// liteEvent hands a value event on with its wire type rebuilt. PONG events
+// are dropped: the box passes on every client's keep-alive answer (its
+// own clients ping too), and a lite connection does not ping.
+func (c *Connection) liteEvent(ctx context.Context, e *occulited.Event) {
+	if e == nil {
+		return
+	}
+	ic, ok := c.byName[strings.ToLower(e.Interface)]
+	if !ok || isPong(e.Address, e.Key) {
+		return
+	}
+	v, err := c.liteValue(ctx, ic, e.Address, e.Key, e.Value)
+	if err != nil {
+		c.log.Warn("lite event dropped", slog.String("interface", ic.name), slog.String("address", e.Address),
+			slog.String("parameter", e.Key), slog.Any("err", err))
+		return
+	}
+	if err := c.cfg.Handler.Event(ctx, ic.id, e.Address, e.Key, v); err != nil {
+		c.log.Debug("handler refused event", slog.String("interface", ic.name), slog.Any("err", err))
+	}
+}
+
+// liteDevices hands the device lifecycle messages on. The stream names
+// addresses only; a new device's descriptions are read through the proxy,
+// device first and then its channels, the shape newDevices has on a CCU.
+func (c *Connection) liteDevices(ctx context.Context, kind occulited.Kind, d *occulited.DeviceChange) {
+	if d == nil || d.IsSnapshot() {
+		return
+	}
+	ic, ok := c.byName[strings.ToLower(d.Interface)]
+	if !ok {
+		return
+	}
+	for _, a := range d.Addresses {
+		ic.forgetTypes(a)
+	}
+	h := c.cfg.Handler
+	var err error
+	switch kind {
+	case occulited.KindNewDevices:
+		if descs := c.liteDescribe(ctx, ic, d.Addresses); len(descs) > 0 {
+			err = h.NewDevices(ctx, ic.id, descs)
+		}
+	case occulited.KindDeleteDevices:
+		err = h.DeleteDevices(ctx, ic.id, d.Addresses)
+	case occulited.KindUpdateDevice:
+		if d.Hint == nil {
+			// A box that does not pass the hint on gives no hint to hand
+			// on; inventing one would tell the handler what changed.
+			c.log.Warn("lite updateDevice without a hint dropped", slog.String("interface", ic.name), slog.Any("addresses", d.Addresses))
+			return
+		}
+		for _, a := range d.Addresses {
+			if e := h.UpdateDevice(ctx, ic.id, a, *d.Hint); e != nil {
+				err = e
+			}
+		}
+	case occulited.KindReplaceDevice:
+		oldA, newA := d.Old, d.New
+		if oldA == "" && newA == "" && len(d.Addresses) == 2 {
+			oldA, newA = d.Addresses[0], d.Addresses[1]
+		}
+		if oldA == "" || newA == "" {
+			return
+		}
+		ic.forgetTypes(oldA)
+		ic.forgetTypes(newA)
+		err = h.ReplaceDevice(ctx, ic.id, oldA, newA)
+	case occulited.KindReaddedDevice:
+		err = h.ReaddedDevice(ctx, ic.id, d.Addresses)
+	default:
+		// runLite routes only the device lifecycle kinds here.
+	}
+	if err != nil {
+		c.log.Debug("handler refused device message", slog.String("interface", ic.name), slog.String("kind", string(kind)), slog.Any("err", err))
+	}
+}
+
+// liteDescribe reads the descriptions of the announced addresses and of
+// the channels each lists in CHILDREN, each address once.
+func (c *Connection) liteDescribe(ctx context.Context, ic *iface, addresses []string) []value.Value {
+	seen := map[string]bool{}
+	var out []value.Value
+	var walk func(addr string, children bool)
+	walk = func(addr string, children bool) {
+		if seen[addr] {
+			return
+		}
+		seen[addr] = true
+		cctx, cancel := context.WithTimeout(ctx, c.pol.CallTimeout)
+		v, err := ic.rel.Call(cctx, "getDeviceDescription", value.String(addr))
+		cancel()
+		if err != nil {
+			c.log.Warn("lite newDevices: description not read", slog.String("interface", ic.name),
+				slog.String("address", addr), slog.Any("err", err))
+			return
+		}
+		out = append(out, v)
+		if !children {
+			return
+		}
+		s, ok := v.(value.Struct)
+		if !ok {
+			return
+		}
+		if kids, ok := s.Get("CHILDREN"); ok {
+			if arr, ok := kids.(value.Array); ok {
+				for _, k := range arr {
+					if ks, ok := k.(value.String); ok && ks != "" {
+						walk(string(ks), false)
+					}
+				}
+			}
+		}
+	}
+	for _, a := range addresses {
+		walk(a, true)
+	}
+	return out
+}
+
+// liteFirmware hands a firmware message to a [FirmwareStateHandler].
+func (c *Connection) liteFirmware(ctx context.Context, f *occulited.FirmwareChange) {
+	fh, ok := c.cfg.Handler.(FirmwareStateHandler)
+	if f == nil || !ok {
+		return
+	}
+	ic, ok := c.byName[strings.ToLower(f.Interface)]
+	if !ok {
+		return
+	}
+	if err := fh.FirmwareUpdateStateChanged(ctx, ic.id, f.Address, f.UpdateState); err != nil {
+		c.log.Debug("handler refused firmware message", slog.String("interface", ic.name), slog.Any("err", err))
+	}
+}
+
+// liteValue rebuilds the wire type of a stream value.
+func (c *Connection) liteValue(ctx context.Context, ic *iface, address, parameter string, raw json.RawMessage) (value.Value, error) {
+	if f := c.cfg.Lite.TypeValue; f != nil {
+		return f(ctx, ic.name, address, parameter, raw)
+	}
+	return jsonValue(raw, ic.paramType(ctx, address, parameter))
+}
+
+// paramType returns the TYPE of parameter in the VALUES paramset of
+// address, or "" when it is not known. A description is read once per
+// address; an address the process refuses with a fault is remembered as
+// undescribed, a transport failure is tried again with the next event.
+func (ic *iface) paramType(ctx context.Context, address, parameter string) string {
+	if types, ok := ic.types[address]; ok {
+		return types[parameter]
+	}
+	cctx, cancel := context.WithTimeout(ctx, ic.c.pol.CallTimeout)
+	defer cancel()
+	desc, err := proc.New(ic.rel).GetParamsetDescription(cctx, address, "VALUES")
+	if err != nil {
+		var f *hmrpc.Fault
+		if errors.As(err, &f) {
+			ic.types[address] = map[string]string{}
+		}
+		ic.c.log.Debug("lite value type unknown", slog.String("interface", ic.name),
+			slog.String("address", address), slog.Any("err", err))
+		return ""
+	}
+	types := make(map[string]string, len(desc.Parameters))
+	for i := range desc.Parameters {
+		types[desc.Parameters[i].ID] = desc.Parameters[i].Type
+	}
+	ic.types[address] = types
+	return types[parameter]
+}
+
+// forgetTypes drops the cached types of a device and its channels, or of
+// one channel.
+func (ic *iface) forgetTypes(address string) {
+	for a := range ic.types {
+		if a == address || strings.HasPrefix(a, address+":") {
+			delete(ic.types, a)
+		}
+	}
+}
+
+// clearTypes drops every cached type of the interface.
+func (ic *iface) clearTypes() { clear(ic.types) }
+
+// jsonValue converts a stream value to the wire kind its parameter TYPE
+// has on the interface processes: BOOL and ACTION a boolean, INTEGER an
+// int, ENUM the option's integer index, FLOAT a double, STRING a string
+// (OpenCCU-Base src/libhsscomm/HSSLogicalTypeBoolean.cpp:52,
+// HSSLogicalTypeAction.cpp:47-60, HSSLogicalTypeInteger.cpp:85-93,
+// HSSLogicalTypeOption.cpp:74, HSSLogicalTypeFloat.cpp:88,
+// HSSLogicalTypeString.cpp:52). A value whose JSON does not fit its TYPE,
+// or whose TYPE is unknown, takes the kind its JSON has: a number without
+// fraction or exponent an int when it fits one, other numbers a double.
+func jsonValue(raw json.RawMessage, typ string) (value.Value, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var x any // wire-decoded JSON before type dispatch
+	if err := dec.Decode(&x); err != nil {
+		return nil, fmt.Errorf("ccu: stream value %s: %w", raw, err)
+	}
+	switch v := x.(type) {
+	case bool:
+		return value.Bool(v), nil
+	case string:
+		return value.String(v), nil
+	case json.Number:
+		switch typ {
+		case "FLOAT":
+			if f, err := v.Float64(); err == nil {
+				return value.Double(f), nil
+			}
+		case "INTEGER", "ENUM":
+			if f, err := v.Float64(); err == nil && f == math.Trunc(f) && f >= math.MinInt32 && f <= math.MaxInt32 {
+				return value.Int(int32(f)), nil
+			}
+		case "BOOL", "ACTION":
+			if f, err := v.Float64(); err == nil {
+				return value.Bool(f != 0), nil
+			}
+		}
+		if i, err := v.Int64(); err == nil && i >= math.MinInt32 && i <= math.MaxInt32 {
+			return value.Int(int32(i)), nil
+		}
+		f, err := v.Float64()
+		if err != nil {
+			return nil, fmt.Errorf("ccu: stream value %s: %w", raw, err)
+		}
+		return value.Double(f), nil
+	case nil:
+		return nil, fmt.Errorf("ccu: stream value is null")
+	default:
+		return nil, fmt.Errorf("ccu: stream value %s is not a scalar", raw)
+	}
+}
+
+// liteSet records what the stream says about the interface and wakes its
+// lite goroutine. A verdict of down is remembered until the goroutine has
+// acted on it, so a down followed by an up while the goroutine is busy is
+// still a loss.
+func (ic *iface) liteSet(s liteState) {
+	ic.mu.Lock()
+	s.sync = s.sync || (s.up && ic.lite.sync)
+	ic.lite = s
+	if !s.up {
+		ic.liteBounced = true
+	}
+	ic.mu.Unlock()
+	ic.signal(s.reason)
+}
+
+// liteBounce treats a connected interface as lost and brought back:
+// [Connection.Reconnect] on an openccu-lite connection.
+func (ic *iface) liteBounce(reason string) {
+	ic.mu.Lock()
+	ic.liteBounced = true
+	ic.lite.reason = reason
+	ic.mu.Unlock()
+	ic.signal(reason)
+}
+
+// runLite turns the stream's verdicts on the interface into states,
+// events, the device inventory and the AfterReconnect hook, until ctx
+// ends.
+func (ic *iface) runLite(ctx context.Context) {
+	defer func() {
+		ic.mu.Lock()
+		ic.callable = false
+		ic.mu.Unlock()
+	}()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ic.kick:
+		}
+		if !ic.liteSettle(ctx) {
+			return
+		}
+	}
+}
+
+// liteLost reports the loss of a connected interface.
+func (ic *iface) liteLost(reason string) {
+	ic.c.log.Warn("interface lost", slog.String("interface", ic.name), slog.String("reason", reason))
+	ic.c.emit(ConnectionLost{Base: ic.c.base(), Interface: ic.name, Reason: reason})
+	ic.mu.Lock()
+	ic.lostAt = time.Now()
+	ic.mu.Unlock()
+	ic.setState(StateReconnecting, reason)
+	ic.c.emit(RecoveryStarted{Base: ic.c.base(), Interface: ic.name, Reason: reason})
+}
+
+// liteSettle brings the interface in line with the stream's latest
+// verdict. It returns false when ctx ended.
+//
+// Becoming connected, and every read-back the stream asks for, runs the
+// device inventory exchange an interface process runs after init, then
+// AfterReconnect for an interface that had been connected before.
+func (ic *iface) liteSettle(ctx context.Context) bool {
+	pol := ic.c.pol.Recovery
+	attempt := 0
+	for {
+		ic.mu.Lock()
+		s := ic.lite
+		bounced := ic.liteBounced
+		ic.liteBounced = false
+		ic.lite.sync = false
+		ever := ic.everConnected
+		st := ic.state
+		ic.mu.Unlock()
+
+		if st == StateConnected && (!s.up || bounced) {
+			ic.mu.Lock()
+			ic.callable = false
+			ic.mu.Unlock()
+			ic.liteLost(s.reason)
+			st = StateReconnecting
+		}
+		if !s.up {
+			ic.mu.Lock()
+			ic.callable = false
+			ic.mu.Unlock()
+			return true
+		}
+		if st == StateConnected && !s.sync {
+			return true
+		}
+		ic.mu.Lock()
+		ic.callable = true
+		ic.mu.Unlock()
+
+		attempt++
+		stage, err := ic.liteReadBack(ctx, st, ever, attempt)
+		if ctx.Err() != nil {
+			return false
+		}
+		if err == nil {
+			ic.liteConnected(st, attempt)
+			return true
+		}
+		var wait time.Duration
+		if st != StateConnected && pol.MaxAttempts > 0 && attempt >= pol.MaxAttempts {
+			ic.c.emit(RecoveryAttempted{Base: ic.c.base(), Interface: ic.name, Attempt: attempt, Stage: stage, Err: err})
+			if attempt == pol.MaxAttempts {
+				ic.setState(StateFailed, err.Error())
+				ic.c.emit(RecoveryFailed{Base: ic.c.base(), Interface: ic.name, Attempts: attempt, Err: err})
+			}
+			wait = pol.HeartbeatInterval
+		} else {
+			// A read-back while connected never fails the interface: its
+			// events flow, only what was missed is still missing.
+			wait = backoff(pol, attempt)
+			ic.c.emit(RecoveryAttempted{Base: ic.c.base(), Interface: ic.name, Attempt: attempt, Stage: stage, Err: err, NextDelay: wait})
+		}
+		// The read-back is due again.
+		ic.mu.Lock()
+		ic.lite.sync = true
+		ic.mu.Unlock()
+		if !ic.sleep(ctx, wait) {
+			return false
+		}
+	}
+}
+
+// liteReadBack runs the inventory exchange and, for an interface that had
+// been connected, AfterReconnect.
+func (ic *iface) liteReadBack(ctx context.Context, st State, ever bool, attempt int) (Stage, error) {
+	enter := func(stage Stage) {
+		if st != StateConnected {
+			ic.c.emit(RecoveryStageChanged{Base: ic.c.base(), Interface: ic.name, Attempt: attempt, Stage: stage})
+		}
+	}
+	enter(StageRegister)
+	if err := ic.liteInventory(ctx); err != nil {
+		return StageRegister, err
+	}
+	hook := ic.c.cfg.Hooks.AfterReconnect
+	if !ever || hook == nil {
+		return 0, nil
+	}
+	enter(StageAfterReconnect)
+	if err := hook(ctx, ic.name); err != nil {
+		if ctx.Err() == nil {
+			ic.c.emit(HookFailed{Base: ic.c.base(), Hook: "AfterReconnect", Interface: ic.name, Err: err})
+		}
+		return StageAfterReconnect, fmt.Errorf("after-reconnect hook: %w", err)
+	}
+	return 0, nil
+}
+
+// liteInventory runs the exchange an interface process runs after init:
+// it asks the handler which devices it knows (ListDevices, entries with
+// ADDRESS and VERSION) and announces with NewDevices every description
+// whose address the handler does not know or whose VERSION differs
+// (OpenCCU-Base src/libhsscomm/HSSManager.cpp:200-216). On a box nothing
+// else announces the devices an interface already has.
+func (ic *iface) liteInventory(ctx context.Context) error {
+	known, err := ic.c.cfg.Handler.ListDevices(ctx, ic.id)
+	if err != nil {
+		return fmt.Errorf("handler listDevices: %w", err)
+	}
+	versions := make(map[string]int32, len(known))
+	for _, k := range known {
+		s, ok := k.(value.Struct)
+		if !ok {
+			continue
+		}
+		a, _ := s.Get("ADDRESS")
+		v, _ := s.Get("VERSION")
+		addr, _ := a.(value.String)
+		ver, _ := v.(value.Int)
+		versions[string(addr)] = int32(ver)
+	}
+	cctx, cancel := context.WithTimeout(ctx, ic.c.pol.CallTimeout)
+	all, err := ic.rel.Call(cctx, "listDevices")
+	cancel()
+	if err != nil {
+		return fmt.Errorf("listDevices: %w", err)
+	}
+	arr, ok := all.(value.Array)
+	if !ok {
+		return fmt.Errorf("listDevices: answer is %s, not an array", all.Kind())
+	}
+	var announce []value.Value
+	for _, d := range arr {
+		s, ok := d.(value.Struct)
+		if !ok {
+			continue
+		}
+		a, _ := s.Get("ADDRESS")
+		v, _ := s.Get("VERSION")
+		addr, _ := a.(value.String)
+		ver, _ := v.(value.Int)
+		if have, ok := versions[string(addr)]; !ok || have != int32(ver) {
+			announce = append(announce, d)
+		}
+	}
+	if len(announce) == 0 {
+		return nil
+	}
+	if err := ic.c.cfg.Handler.NewDevices(ctx, ic.id, announce); err != nil {
+		return fmt.Errorf("handler newDevices: %w", err)
+	}
+	return nil
+}
+
+// liteConnected marks the interface connected and reports a completed
+// recovery when it had been lost.
+func (ic *iface) liteConnected(from State, attempts int) {
+	ic.mu.Lock()
+	ic.everConnected = true
+	lostAt := ic.lostAt
+	ic.mu.Unlock()
+	ic.setState(StateConnected, "")
+	if (from == StateReconnecting || from == StateFailed) && !lostAt.IsZero() {
+		ic.c.emit(RecoveryCompleted{Base: ic.c.base(), Interface: ic.name, Attempts: attempts, Duration: time.Since(lostAt)})
+	}
+}

@@ -106,7 +106,8 @@ name, and retry / breaker / throttle with the consumer's numbers. What it
 never does is read the consumer's model, choose its boot order, or present
 state to a person: those come in through hooks and go out as typed state.
 TLS and proxy construction stay the consumer's (`*http.Client`, dialer), and
-so does anything that interprets paramset metadata.
+so does anything that interprets paramset metadata beyond the wire type of a
+value (which an openccu-lite connection rebuilds from `TYPE`).
 
 ## Development Commands
 

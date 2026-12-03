@@ -50,6 +50,14 @@ type iface struct {
 	// interface; only an interface that was listed can go missing.
 	listed       bool
 	lastCallback time.Time
+	// lite is the event stream's latest verdict on the interface, and
+	// lostAt when it was lost; openccu-lite only.
+	lite        liteState
+	liteBounced bool
+	lostAt      time.Time
+	// types caches the VALUES parameter types per address; only the
+	// stream goroutine of an openccu-lite connection touches it.
+	types        map[string]map[string]string
 	awaitingPong bool
 	lastPingAt   time.Time
 	missed       int
