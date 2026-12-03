@@ -154,3 +154,11 @@ a real CCU before it becomes a default.
 requests, rejections and openings; retries, successes after retry,
 exhausted calls, recovery waits and lost-reply stops; per-throttle in-flight,
 waiting, queued, rejected, purged and paced calls; coalescer totals.
+
+Three hooks report as things happen, each set with an option on `Wrap`:
+`WithStateListener` (breaker transitions), `WithCoalesceHook` (a read
+joining one in flight) and `WithExhaustedHook` (a call that failed on its
+last allowed attempt, with the method, the attempts and the error the
+caller gets). A call that stops early, on an error a repeat cannot change,
+a lost reply that is not safe to resend, or a done context, is not
+exhausted. Each hook runs on the calling goroutine and must not block.

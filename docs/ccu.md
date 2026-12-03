@@ -32,17 +32,19 @@ over BIN-RPC, a Homegear instance, and an openccu-lite box.
 | `Connection.JSONRPC()`, `ReGa()` | the session-managed JSON-RPC client and the `/tclrega.exe` client, over the connection's HTTP client and credentials |
 | `Connection.State(name)`, `States()` | the current `State` per interface |
 | `Connection.InterfaceID(name)` | the interface id announced in `init` |
+| `Connection.CallStats(name)` | a `reliability.Stats` snapshot of the layer the interface's calls run through (breaker, retries, throttles, coalescer); the connection's own `init`, `deinit`, `ping` and probe bypass it |
 | `Connection.Reconnect(name)` | treat a connected interface as lost, or cut a recovery wait short |
 | `SystemCCU`, `SystemHomegear`, `SystemLite` | the `SystemType` values |
 | `Lite` | `Client` (the box's `*occulited.Client`), `Events` (heartbeat, backoff, buffer, resume position), `TypeValue` (optional replacement of the value typing) |
 | `FirmwareStateHandler` | optional handler method for an openccu-lite box's firmware messages, which carry the update state as a string |
-| `Config` | identity (`Name`, `InstanceID`, `InterfaceID`), target (`SystemType`, `Host`, `Interfaces`, `JSONRPCPort`, `ReGaPort`), `Credentials`, `TLS`, `HTTPClient`, `Receiver`, `CallbackHost`, `Handler`, `Hooks`, `Watcher`, `Observer`, `Policy`, `Logger` |
+| `Config` | identity (`Name`, `InstanceID`, `InterfaceID`), target (`SystemType`, `Host`, `Interfaces`, `JSONRPCPort`, `ReGaPort`), `Credentials`, `TLS`, `HTTPClient`, `Receiver`, `CallbackHost`, `CallbackObserver` (a `receiver.Observer` set on every route the connection registers; ignored by an openccu-lite connection, which registers none), `Handler`, `Hooks`, `Watcher`, `Observer`, `Policy`, `Logger` |
 | `Hooks` | `BeforeRegister(ctx)`, `AfterReconnect(ctx, iface)` |
 | `Watcher`, `WatcherFunc` | receives every `Event`, in order, one at a time |
 | `DefaultURL(host, iface, tls)` | the endpoint of an interface process on a CCU; CUxD's is `xmlrpc_bin://<host>:8701`, TLS or not |
 | `DefaultHomegearURL(host, tls)` | a Homegear instance's XML-RPC endpoint: port 2001, or 2002 with TLS |
 | `DefaultInterfaceID(instance, name, iface)` | `<instance>-<name>-<iface>`, the instance left out when empty or equal to the name |
 | `DefaultPolicy()` | every threshold; see "Policy" |
+| `Cause` | why an interface left `Connected`, never got there, or became `Failed`; see "Events" |
 | `ErrNotConnected` (wraps `hmrpc.ErrNoConnection`), `ErrUnknownInterface`, `ErrNoCallbackHost`, `ErrInvalidConfig`, `ErrStarted`, `ErrClosed` | sentinels |
 
 ## Lifecycle
@@ -61,7 +63,11 @@ over BIN-RPC, a Homegear instance, and an openccu-lite box.
    then `init(url, id)`. The URL is the receiver's
    `http://<host>:<port>/RPC2/<Name>`; the host is `Config.CallbackHost` or
    the address the system routes toward the interface's host, looked up at
-   every registration. State `Registering` → `Connected`.
+   every registration. State `Registering` → `Connected`. When the reply to
+   `init` is lost after the request went out (`hmrpc.ErrReplyLost`, a
+   call timeout included) and a callback under the interface's id arrived
+   since the request was sent, the registration counts as made: the
+   process calls back under the id `init` announced.
 4. **Supervise**, every `Supervision.CheckInterval`, per interface:
    - if the previous ping's PONG has not arrived, the miss is counted and
      reported as `PongMissed`;
@@ -70,7 +76,13 @@ over BIN-RPC, a Homegear instance, and an openccu-lite box.
    - no callback for `CallbackFreshness`: lost ("no callback"); judged only
      while the PONG check is on, since without the keep-alive PONG silence is
      what an idle interface sounds like;
-   - otherwise `ping(<interface id>)` is sent; a failing ping: lost.
+   - otherwise `ping(<interface id>)` is sent; a failing ping: lost. The
+     PONG that answers it is reported as `PongReceived` with the time since
+     the ping.
+
+   A negative `CheckInterval` turns all of this off, the interface list
+   probe below included; a dropped registration then goes unnoticed until
+   `Reconnect`.
 
    Connection-wide: with credentials, JSON-RPC `Interface.listInterfaces`;
    a connected interface the CCU listed before and no longer lists is lost,
@@ -121,14 +133,17 @@ over BIN-RPC, a Homegear instance, and an openccu-lite box.
 
 Every threshold is configurable; a zero field takes the default, and where
 a feature can be switched off a negative value (or the `Disable…` flag)
-does so. The defaults are openccu-loom's operating values, carried over
+does so. A negative value of a field that cannot be switched off (the
+readiness interval and timeouts, `CallbackFreshness`, the backoffs,
+`HeartbeatInterval`, `DeinitTimeout`, `CallTimeout`) is refused by `New`
+with `ErrInvalidConfig`. The defaults are openccu-loom's operating values, carried over
 unchanged. They are operating choices, not CCU facts.
 
 | Field | Default |
 | --- | --- |
 | `Calls` | `reliability.DefaultPolicy()` |
 | `Readiness.Interval` / `ProbeTimeout` / `BootTimeout` / `RecoveryTimeout` | 3 s / 5 s / unbounded / 30 s |
-| `Supervision.CheckInterval` | 30 s |
+| `Supervision.CheckInterval` | 30 s (negative: supervision off) |
 | `Supervision.CallbackFreshness` | 180 s |
 | `Supervision.MissedPongs` | 3 |
 | `Supervision.DisableInterfaceListProbe` | false (the probe runs with credentials) |
@@ -140,10 +155,34 @@ unchanged. They are operating choices, not CCU facts.
 ## Events
 
 `StateChanged`, `ReadinessChanged`, `ConnectionLost`, `PongMissed`,
-`RecoveryStarted`, `RecoveryStageChanged`, `RecoveryAttempted`,
-`RecoveryCompleted`, `RecoveryFailed`, `CircuitChanged`, `CallCoalesced`,
+`PongReceived`, `RecoveryStarted`, `RecoveryStageChanged`,
+`RecoveryAttempted`, `RecoveryCompleted`, `RecoveryFailed`,
+`CircuitChanged`, `CallCoalesced`, `RetryExhausted`,
 `ReGaLivenessChanged`, `HookFailed`. Each embeds `Base` (connection name and
-time). A watcher must not block, must not call `Close` and must not make a
+time).
+
+`StateChanged`, `ConnectionLost` and `RecoveryStarted` carry, next to the
+human-readable `Reason`, a `Cause` and the error behind it (`Err`, matched
+with `errors.Is`):
+
+| Cause | When | `Err` |
+| --- | --- | --- |
+| `registration_failed` | the first registration failed | the `init` error, or `ErrNoCallbackHost` |
+| `ping_failed` | the keep-alive ping failed | the ping error |
+| `pong_missed` | `MissedPongs` PONGs missed and no callback since the first | nil |
+| `callback_silence` | no callback for `CallbackFreshness` | nil |
+| `not_listed` | the CCU's interface list dropped the interface | nil |
+| `reconnect_requested` | `Connection.Reconnect` | nil |
+| `recovery_exhausted` | `MaxAttempts` reached; the move to `Failed` | the last attempt's error |
+| `stream_closed` | openccu-lite: the event stream closed | the stream's error, if any |
+| `interface_down` | openccu-lite: the box reports the interface down or removed, or no longer reports it | nil |
+
+`PongReceived` carries the round-trip time since the latest ping and the
+number of pings missed before it; after a miss the PONG may answer an
+earlier ping, and the time is then a lower bound. `RetryExhausted` reports
+a call through `Interface` or `Caller` that failed on its last allowed
+attempt, with the method, the attempts and the error the caller gets; it
+is reported on the calling goroutine. A watcher must not block, must not call `Close` and must not make a
 call through the connection (that call can report an event of its own,
 which would wait for the Notify in progress); events of one connection are
 delivered one at a time, in order.

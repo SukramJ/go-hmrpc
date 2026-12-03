@@ -138,6 +138,12 @@ type Config struct {
 	// the CCU reaches this process at, at every registration.
 	CallbackHost string
 
+	// CallbackObserver sees every callback dispatched to the connection's
+	// routes on the receiver, PONGs included; nil sees none. It is passed
+	// to [receiver.WithObserver] for each route the connection registers.
+	// An openccu-lite connection registers no route and ignores it.
+	CallbackObserver receiver.Observer
+
 	// Handler receives the CCU's callbacks for every interface. PONG events
 	// never reach it; they are the connection's own keep-alive. Required.
 	Handler callback.Handler

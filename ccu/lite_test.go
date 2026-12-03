@@ -419,6 +419,7 @@ func TestLiteStreamLossAndReconnectRunAfterReconnect(t *testing.T) {
 
 	b.drop <- struct{}{}
 	eventually(t, "lost", func() bool { return len(eventsOf[ConnectionLost](w)) == 1 })
+	assertLossCause(t, w, "HmIP-RF", CauseStreamClosed)
 	if s, _ := c.State("HmIP-RF"); s != StateReconnecting {
 		t.Fatalf("state after the stream closed = %s", s)
 	}
@@ -653,6 +654,8 @@ func TestLiteDownThenUpWhileBusyIsStillALoss(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	close(release)
 	eventually(t, "loss reported", func() bool { return len(eventsOf[ConnectionLost](w)) == 1 })
+	// The up that followed the down does not overwrite why it was lost.
+	assertLossCause(t, w, "HmIP-RF", CauseInterfaceDown)
 	eventually(t, "read back after the bounce", func() bool { return hooks.Load() == 2 })
 	eventually(t, "connected", stateIs(c, "HmIP-RF", StateConnected))
 }
@@ -673,6 +676,7 @@ func TestLiteReconnectOnRequestIsALossAndAReadBack(t *testing.T) {
 	if hooks.Load() != 1 || len(eventsOf[ConnectionLost](w)) != 1 {
 		t.Fatalf("hooks = %d, losses = %d", hooks.Load(), len(eventsOf[ConnectionLost](w)))
 	}
+	assertLossCause(t, w, "HmIP-RF", CauseReconnectRequested)
 }
 
 func TestLiteResyncWhileConnectedNeverFailsTheInterface(t *testing.T) {

@@ -17,6 +17,7 @@ type options struct {
 	policy       Policy
 	stateChange  []StateListener
 	coalesceHook CoalesceHook
+	exhausted    ExhaustedHook
 }
 
 // WithPolicy replaces [DefaultPolicy].
@@ -33,6 +34,12 @@ func WithStateListener(l StateListener) Option {
 // identical read in flight.
 func WithCoalesceHook(h CoalesceHook) Option {
 	return func(o *options) { o.coalesceHook = h }
+}
+
+// WithExhaustedHook sets the hook told about every call that failed on
+// its last allowed attempt.
+func WithExhaustedHook(h ExhaustedHook) Option {
+	return func(o *options) { o.exhausted = h }
 }
 
 // Caller is an [hmrpc.Caller] that sends every call through the
@@ -87,6 +94,7 @@ func Wrap(next hmrpc.Caller, opts ...Option) *Caller {
 		c.breaker.OnStateChange(l)
 	}
 	c.retrier = NewRetrier(p.Retry, c.breaker)
+	c.retrier.exhausted = o.exhausted
 	if p.Coalesce {
 		c.coalescer = NewCoalescer(o.coalesceHook)
 	}

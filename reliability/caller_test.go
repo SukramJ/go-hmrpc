@@ -332,3 +332,56 @@ func TestDefaultPolicyValues(t *testing.T) {
 		t.Fatal("empty context carries options")
 	}
 }
+
+func TestCallerReportsOnlyExhaustedCallsToTheHook(t *testing.T) {
+	t.Parallel()
+	type report struct {
+		method   string
+		attempts int
+		err      error
+	}
+	var mu sync.Mutex
+	var got []report
+	hook := func(method string, attempts int, err error) {
+		mu.Lock()
+		got = append(got, report{method, attempts, err})
+		mu.Unlock()
+	}
+	var fail atomic.Pointer[error]
+	next := callerFunc(func(context.Context, string, ...value.Value) (value.Value, error) {
+		if err := fail.Load(); err != nil {
+			return nil, *err
+		}
+		return value.Int(1), nil
+	})
+	setFail := func(err error) {
+		if err == nil {
+			fail.Store(nil)
+			return
+		}
+		fail.Store(&err)
+	}
+	c := Wrap(next, WithPolicy(fastPolicy()), WithExhaustedHook(hook))
+
+	// A permanent fault stops at once, and a success after a retry is
+	// no exhaustion either.
+	setFail(&hmrpc.Fault{Code: hmrpc.FaultUnknownParamset})
+	_, _ = c.Call(context.Background(), "getValue")
+	setFail(nil)
+	if _, err := c.Call(context.Background(), "getValue"); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("hook called for a call that was not exhausted: %+v", got)
+	}
+
+	setFail(errWire)
+	_, err := c.Call(context.Background(), "getValue")
+	want := fastPolicy().Retry.MaxAttempts
+	if len(got) != 1 || got[0].method != "getValue" || got[0].attempts != want || got[0].err.Error() != err.Error() {
+		t.Fatalf("hook reports = %+v, call error %v, want one with %d attempts", got, err, want)
+	}
+	if s := c.Stats(); s.Retry.Exhausted != 1 {
+		t.Fatalf("stats %+v", s)
+	}
+}

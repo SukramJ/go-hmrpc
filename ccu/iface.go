@@ -36,7 +36,7 @@ type iface struct {
 	// kick carries a reason to drop a connected registration, or to skip
 	// the current wait of a recovery. Buffered by one; a second signal
 	// while one is pending is dropped, since one is enough.
-	kick chan string
+	kick chan loss
 
 	mu            sync.Mutex
 	state         State
@@ -64,6 +64,19 @@ type iface struct {
 	firstMissAt  time.Time
 }
 
+// loss is why an interface left, or never reached, [StateConnected]. The
+// zero value means none.
+type loss struct {
+	cause  Cause
+	reason string
+	err    error
+}
+
+// lossOf builds a loss whose reason is prefix followed by err.
+func lossOf(cause Cause, prefix string, err error) loss {
+	return loss{cause: cause, reason: prefix + err.Error(), err: err}
+}
+
 // State returns the interface's state.
 func (ic *iface) State() State {
 	ic.mu.Lock()
@@ -73,7 +86,7 @@ func (ic *iface) State() State {
 
 // setState moves to s and reports the transition; a move to the current
 // state reports nothing.
-func (ic *iface) setState(s State, reason string) {
+func (ic *iface) setState(s State, why loss) {
 	ic.mu.Lock()
 	from := ic.state
 	ic.state = s
@@ -82,15 +95,15 @@ func (ic *iface) setState(s State, reason string) {
 		return
 	}
 	ic.c.log.Info("interface state", slog.String("interface", ic.name),
-		slog.String("from", from.String()), slog.String("to", s.String()), slog.String("reason", reason))
-	ic.c.emit(StateChanged{Base: ic.c.base(), Interface: ic.name, From: from, To: s, Reason: reason})
+		slog.String("from", from.String()), slog.String("to", s.String()), slog.String("reason", why.reason))
+	ic.c.emit(StateChanged{Base: ic.c.base(), Interface: ic.name, From: from, To: s, Reason: why.reason, Cause: why.cause, Err: why.err})
 }
 
 // signal asks the run goroutine to drop the registration or to skip a
 // wait.
-func (ic *iface) signal(reason string) {
+func (ic *iface) signal(why loss) {
 	select {
-	case ic.kick <- reason:
+	case ic.kick <- why:
 	default:
 	}
 }
@@ -117,12 +130,12 @@ func (ic *iface) run(ctx context.Context) {
 		return
 	case <-ic.c.booted:
 	}
-	ic.setState(StateRegistering, "")
+	ic.setState(StateRegistering, loss{})
 	if err := ic.register(ctx); err != nil {
 		if ctx.Err() != nil {
 			return
 		}
-		if !ic.recover(ctx, "registration failed: "+err.Error()) {
+		if !ic.recover(ctx, lossOf(CauseRegistrationFailed, "registration failed: ", err)) {
 			return
 		}
 	} else {
@@ -134,18 +147,27 @@ func (ic *iface) run(ctx context.Context) {
 	case <-ic.kick:
 	default:
 	}
-	t := time.NewTicker(ic.c.pol.Supervision.CheckInterval)
-	defer t.Stop()
+	// A negative CheckInterval turns supervision off: no tick, and only a
+	// signal (Reconnect, the interface list probe is off with it) drops
+	// the registration.
+	every := ic.c.pol.Supervision.CheckInterval
+	var tick <-chan time.Time
+	var t *time.Ticker
+	if every > 0 {
+		t = time.NewTicker(every)
+		defer t.Stop()
+		tick = t.C
+	}
 	for {
-		var reason string
+		var why loss
 		select {
 		case <-ctx.Done():
 			return
-		case reason = <-ic.kick:
-		case <-t.C:
-			reason = ic.check(ctx)
+		case why = <-ic.kick:
+		case <-tick:
+			why = ic.check(ctx)
 		}
-		if reason == "" {
+		if why.cause == CauseNone {
 			continue
 		}
 		if ctx.Err() != nil {
@@ -154,12 +176,14 @@ func (ic *iface) run(ctx context.Context) {
 		ic.mu.Lock()
 		ic.callable = false
 		ic.mu.Unlock()
-		ic.c.log.Warn("interface lost", slog.String("interface", ic.name), slog.String("reason", reason))
-		ic.c.emit(ConnectionLost{Base: ic.c.base(), Interface: ic.name, Reason: reason})
-		if !ic.recover(ctx, reason) {
+		ic.c.log.Warn("interface lost", slog.String("interface", ic.name), slog.String("reason", why.reason))
+		ic.c.emit(ConnectionLost{Base: ic.c.base(), Interface: ic.name, Reason: why.reason, Cause: why.cause, Err: why.err})
+		if !ic.recover(ctx, why) {
 			return
 		}
-		t.Reset(ic.c.pol.Supervision.CheckInterval)
+		if t != nil {
+			t.Reset(every)
+		}
 	}
 }
 
@@ -168,12 +192,12 @@ func (ic *iface) connected() {
 	ic.mu.Lock()
 	ic.everConnected = true
 	ic.mu.Unlock()
-	ic.setState(StateConnected, "")
+	ic.setState(StateConnected, loss{})
 }
 
 // check evaluates liveness and sends the next keep-alive ping. It returns
-// the reason the interface counts as lost, or "".
-func (ic *iface) check(ctx context.Context) string {
+// why the interface counts as lost, or the zero loss.
+func (ic *iface) check(ctx context.Context) loss {
 	sup := ic.c.pol.Supervision
 	pong := sup.MissedPongs > 0
 	now := time.Now()
@@ -198,9 +222,9 @@ func (ic *iface) check(ctx context.Context) string {
 	}
 	switch {
 	case dead:
-		return fmt.Sprintf("no PONG for %d keep-alive pings and no callback since the first", missedNow)
+		return loss{cause: CausePongMissed, reason: fmt.Sprintf("no PONG for %d keep-alive pings and no callback since the first", missedNow)}
 	case pong && silent > sup.CallbackFreshness:
-		return fmt.Sprintf("no callback for %s", silent.Round(time.Second))
+		return loss{cause: CauseCallbackSilence, reason: fmt.Sprintf("no callback for %s", silent.Round(time.Second))}
 	}
 
 	ic.mu.Lock()
@@ -213,19 +237,33 @@ func (ic *iface) check(ctx context.Context) string {
 	// first for that reason.
 	if err := proc.New(ic.raw).Ping(pctx, ic.id); err != nil {
 		if ctx.Err() != nil {
-			return ""
+			return loss{}
 		}
-		return "ping failed: " + err.Error()
+		return lossOf(CausePingFailed, "ping failed: ", err)
 	}
-	return ""
+	return loss{}
 }
 
-// pong records this interface's own PONG.
+// pong records this interface's own PONG and reports it when a ping was
+// owed.
 func (ic *iface) pong() {
+	now := time.Now()
 	ic.mu.Lock()
+	owed, missed, rtt := ic.awaitingPong, ic.missed, now.Sub(ic.lastPingAt)
 	ic.awaitingPong = false
 	ic.missed = 0
 	ic.mu.Unlock()
+	if owed {
+		ic.c.emit(PongReceived{Base: ic.c.base(), Interface: ic.name, RTT: rtt, Missed: missed})
+	}
+}
+
+// callbackSince reports whether a callback for this interface's id
+// arrived after t.
+func (ic *iface) callbackSince(t time.Time) bool {
+	ic.mu.Lock()
+	defer ic.mu.Unlock()
+	return ic.lastCallback.After(t)
 }
 
 // stamp records a callback addressed to this interface's registration.
@@ -285,8 +323,20 @@ func (ic *iface) register(ctx context.Context) error {
 	ic.mu.Unlock()
 	ictx, cancel := context.WithTimeout(ctx, ic.c.pol.CallTimeout)
 	defer cancel()
+	sent := time.Now()
 	if err := p.Init(ictx, cb, ic.id); err != nil {
-		return fmt.Errorf("init: %w", err)
+		// A reply lost after the request went out leaves open whether the
+		// process took the registration. A callback under this id since
+		// the request was sent settles it: a process calls back under the
+		// id init announced, and this id was announced by nothing else
+		// (an earlier registration under it was removed by the deinit
+		// above). Without that, the interface would cycle through
+		// recovery, and could end Failed, while its events flow.
+		if !errors.Is(err, hmrpc.ErrReplyLost) || !ic.callbackSince(sent) {
+			return fmt.Errorf("init: %w", err)
+		}
+		ic.c.log.Info("init reply lost, but the process calls back: registered",
+			slog.String("interface", ic.name), slog.Any("err", err))
 	}
 	now := time.Now()
 	ic.mu.Lock()
@@ -332,11 +382,11 @@ func (ic *iface) unregister() error {
 
 // recover runs recovery attempts until one succeeds (true) or ctx ends
 // (false).
-func (ic *iface) recover(ctx context.Context, reason string) bool {
+func (ic *iface) recover(ctx context.Context, why loss) bool {
 	pol := ic.c.pol.Recovery
 	start := time.Now()
-	ic.setState(StateReconnecting, reason)
-	ic.c.emit(RecoveryStarted{Base: ic.c.base(), Interface: ic.name, Reason: reason})
+	ic.setState(StateReconnecting, why)
+	ic.c.emit(RecoveryStarted{Base: ic.c.base(), Interface: ic.name, Reason: why.reason, Cause: why.cause, Err: why.err})
 	for attempt := 1; ; attempt++ {
 		stage, err := ic.attempt(ctx, attempt)
 		if err == nil {
@@ -363,7 +413,7 @@ func (ic *iface) recover(ctx context.Context, reason string) bool {
 		if pol.MaxAttempts > 0 && attempt >= pol.MaxAttempts {
 			ic.c.emit(RecoveryAttempted{Base: ic.c.base(), Interface: ic.name, Attempt: attempt, Stage: stage, Err: err})
 			if attempt == pol.MaxAttempts {
-				ic.setState(StateFailed, err.Error())
+				ic.setState(StateFailed, lossOf(CauseRecoveryExhausted, "", err))
 				ic.c.emit(RecoveryFailed{Base: ic.c.base(), Interface: ic.name, Attempts: attempt, Err: err})
 			}
 			wait = pol.HeartbeatInterval

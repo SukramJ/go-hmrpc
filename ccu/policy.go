@@ -4,6 +4,7 @@
 package ccu
 
 import (
+	"fmt"
 	"time"
 
 	"sukramj.dev/go-hmrpc/reliability"
@@ -56,7 +57,9 @@ type ReadinessPolicy struct {
 type SupervisionPolicy struct {
 	// CheckInterval is the period of the keep-alive check: one ping per
 	// interface, the freshness and PONG evaluation, and the CCU interface
-	// list probe.
+	// list probe. Negative turns supervision off: no ping, no PONG or
+	// freshness evaluation, no interface list probe. A registration the
+	// process dropped then goes unnoticed until [Connection.Reconnect].
 	CheckInterval time.Duration
 	// CallbackFreshness is how long an interface may stay silent (no
 	// callback, PONG included) before it counts as lost. It is the fallback
@@ -155,6 +158,32 @@ func DefaultPolicy() Policy {
 		DeinitTimeout: DefaultDeinitTimeout,
 		CallTimeout:   DefaultCallTimeout,
 	}
+}
+
+// validate refuses a negative value where the field has no "off" meaning.
+// Such a value would reach a timer or ticker: a ticker panics on it, a
+// timer fires at once and turns a wait into a busy loop.
+func (p Policy) validate() error {
+	for _, f := range []struct {
+		name string
+		v    time.Duration
+	}{
+		{"Readiness.Interval", p.Readiness.Interval},
+		{"Readiness.ProbeTimeout", p.Readiness.ProbeTimeout},
+		{"Readiness.BootTimeout", p.Readiness.BootTimeout},
+		{"Readiness.RecoveryTimeout", p.Readiness.RecoveryTimeout},
+		{"Supervision.CallbackFreshness", p.Supervision.CallbackFreshness},
+		{"Recovery.InitialBackoff", p.Recovery.InitialBackoff},
+		{"Recovery.MaxBackoff", p.Recovery.MaxBackoff},
+		{"Recovery.HeartbeatInterval", p.Recovery.HeartbeatInterval},
+		{"DeinitTimeout", p.DeinitTimeout},
+		{"CallTimeout", p.CallTimeout},
+	} {
+		if f.v < 0 {
+			return fmt.Errorf("%w: Policy.%s is negative (%s)", ErrInvalidConfig, f.name, f.v)
+		}
+	}
+	return nil
 }
 
 // withDefaults fills every zero field of p from [DefaultPolicy].
