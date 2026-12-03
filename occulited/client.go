@@ -26,6 +26,7 @@ import (
 	"time"
 
 	hmrpc "sukramj.dev/go-hmrpc"
+	"sukramj.dev/go-hmrpc/internal/httpx"
 )
 
 // Timings of the HTTP clients.
@@ -120,9 +121,9 @@ func New(cfg Config) (*Client, error) {
 	if timeout <= 0 {
 		timeout = DefaultTimeout
 	}
-	callT := newTransport()
+	callT := httpx.OwnTransport()
 	callT.TLSClientConfig = tlsCfg
-	streamT := newTransport()
+	streamT := httpx.OwnTransport()
 	streamT.TLSClientConfig = tlsCfg.Clone()
 	streamT.ResponseHeaderTimeout = streamHeaderTimeout
 	source := cfg.TokenSource
@@ -136,19 +137,6 @@ func New(cfg Config) (*Client, error) {
 		calls:  &http.Client{Timeout: timeout, Transport: NewTransport(callT, source)},
 		stream: &http.Client{Transport: NewTransport(streamT, source)},
 	}, nil
-}
-
-// newTransport returns a transport of the client's own, cloned from
-// [http.DefaultTransport] so it keeps the standard proxy, dial and idle
-// settings while the TLS configuration set on it stays private to this
-// client.
-func newTransport() *http.Transport {
-	if t, ok := http.DefaultTransport.(*http.Transport); ok {
-		return t.Clone()
-	}
-	// A program that replaced http.DefaultTransport with another type
-	// still gets a transport of the client's own, never a shared one.
-	return &http.Transport{}
 }
 
 // callContext is the error context of a call to path on the box.

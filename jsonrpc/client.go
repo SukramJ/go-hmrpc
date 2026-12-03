@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	hmrpc "sukramj.dev/go-hmrpc"
+	"sukramj.dev/go-hmrpc/internal/httpx"
 	"sukramj.dev/go-hmrpc/internal/latin1"
 	"sukramj.dev/go-hmrpc/internal/sendtrack"
 )
@@ -194,7 +195,7 @@ func NewClient(endpoint string, opts ...Option) (*Client, error) {
 		o(&cfg)
 	}
 	if cfg.httpClient == nil {
-		cfg.httpClient = &http.Client{Timeout: DefaultTimeout}
+		cfg.httpClient = &http.Client{Timeout: DefaultTimeout, Transport: httpx.OwnTransport()}
 	}
 	if cfg.maxConcurrent <= 0 {
 		cfg.maxConcurrent = DefaultMaxConcurrent
