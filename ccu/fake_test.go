@@ -48,6 +48,8 @@ type fakeProc struct {
 	silent atomic.Bool
 	// foreignPong makes every PONG carry another client's id.
 	foreignPong atomic.Bool
+	// initDelay holds every init(url, id) this long before it registers.
+	initDelay atomic.Int64
 
 	mu    sync.Mutex
 	regs  map[string]string // callback URL -> interface id
@@ -178,6 +180,9 @@ func (p *fakeProc) init(_ context.Context, params []value.Value) (value.Value, e
 	}
 	id, _ := params[1].(value.String)
 	p.record("init " + string(u) + " " + string(id))
+	if d := p.initDelay.Load(); d > 0 {
+		time.Sleep(time.Duration(d))
+	}
 	p.mu.Lock()
 	p.regs[string(u)] = string(id)
 	p.mu.Unlock()

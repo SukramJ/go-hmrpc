@@ -292,7 +292,11 @@ func (c *Connection) probes(ctx context.Context) {
 }
 
 // checkInterfaceList asks the CCU which interfaces it runs and reports a
-// connected interface it no longer lists as lost.
+// connected interface it listed before and no longer lists as lost. The
+// list is the WebUI's INTERFACE_LIST (OpenCCU-Base
+// www/api/methods/interface/listinterfaces.tcl:18-30), which need not name
+// every process a consumer registers with; one it never named is not
+// judged by it.
 func (c *Connection) checkInterfaceList(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, c.pol.CallTimeout)
 	defer cancel()
@@ -308,8 +312,15 @@ func (c *Connection) checkInterfaceList(ctx context.Context) {
 		listed[strings.ToLower(e.Address)] = struct{}{}
 	}
 	for _, ic := range c.ifaces {
-		if _, ok := listed[strings.ToLower(ic.name)]; !ok && ic.State() == StateConnected {
-			ic.signal("interface missing from the CCU's interface list")
+		_, ok := listed[strings.ToLower(ic.name)]
+		ic.mu.Lock()
+		gone := !ok && ic.listed
+		if ok {
+			ic.listed = true
+		}
+		ic.mu.Unlock()
+		if gone && ic.State() == StateConnected {
+			ic.signal("interface no longer in the CCU's interface list")
 		}
 	}
 }

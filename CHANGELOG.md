@@ -8,6 +8,22 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Package `ccu`: `ccu.Connection`, a supervised connection to one CCU. It
+  waits for `/ise/checkrega.cgi` to answer `OK`, runs the consumer's
+  `Hooks.BeforeRegister`, and registers every XML-RPC interface process
+  (`deinit`, then `init` with the receiver's `/RPC2/<name>` URL). It then
+  pings each interface with its own id and counts only the PONG carrying
+  it, notices a dropped registration (missed PONGs with no other callback),
+  a silent process, a failing ping and an interface the CCU no longer lists,
+  and recovers it in stages (readiness, probe, cooldown, register,
+  `Hooks.AfterReconnect`) with exponential backoff, a maximum number of
+  attempts and a heartbeat retry after that. Calls through
+  `Connection.Interface` run through `reliability` and fail at once with
+  `ErrNotConnected` while the interface is not registered. Every step is
+  reported to a `Watcher` as a typed event. `DefaultPolicy` carries
+  openccu-loom's operating values. `make ccu-live` breaks a test CCU over
+  SSH and asserts the recovery. See `docs/ccu.md`.
+
 - Package `reliability`: a circuit breaker, a retrier, a priority-aware
   throttle and a coalescer for identical concurrent reads, composed around
   any `hmrpc.Caller` by `reliability.Wrap`. Only wire failures open the

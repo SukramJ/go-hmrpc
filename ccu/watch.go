@@ -130,7 +130,10 @@ type Event interface {
 // Watcher receives a connection's events. Notify is called with every
 // event in the order the connection produced them, never concurrently for
 // one connection, and must not block: a slow watcher holds up the
-// connection's supervision. It must not call [Connection.Close].
+// connection's supervision. It must not call [Connection.Close], nor make
+// a call through the connection: the call can report an event of its own
+// (a breaker state, a coalesced read), which would wait for the Notify in
+// progress.
 type Watcher interface {
 	Notify(Event)
 }

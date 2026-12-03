@@ -40,11 +40,17 @@ type iface struct {
 	callable      bool
 	everConnected bool
 	registeredURL string
-	lastCallback  time.Time
-	awaitingPong  bool
-	lastPingAt    time.Time
-	missed        int
-	firstMissAt   time.Time
+	// pendingURL is the URL of an init in flight: the CCU may have
+	// accepted it although the call was cut short, so Close deinits it too.
+	pendingURL string
+	// listed is set once the CCU's interface list has named the
+	// interface; only an interface that was listed can go missing.
+	listed       bool
+	lastCallback time.Time
+	awaitingPong bool
+	lastPingAt   time.Time
+	missed       int
+	firstMissAt  time.Time
 }
 
 // State returns the interface's state.
@@ -88,6 +94,13 @@ func (ic *iface) isCallable() bool {
 // run registers the interface once the connection has booted, then
 // supervises it until ctx ends.
 func (ic *iface) run(ctx context.Context) {
+	// Without supervision nothing would notice a registration dying, so
+	// calls stop passing when the goroutine ends.
+	defer func() {
+		ic.mu.Lock()
+		ic.callable = false
+		ic.mu.Unlock()
+	}()
 	select {
 	case <-ctx.Done():
 		return
@@ -103,6 +116,12 @@ func (ic *iface) run(ctx context.Context) {
 		}
 	} else {
 		ic.connected()
+	}
+	// A signal raised before the first registration is about no
+	// registration at all.
+	select {
+	case <-ic.kick:
+	default:
 	}
 	t := time.NewTicker(ic.c.pol.Supervision.CheckInterval)
 	defer t.Stop()
@@ -243,6 +262,9 @@ func (ic *iface) register(ctx context.Context) error {
 		}
 		cancel()
 	}
+	ic.mu.Lock()
+	ic.pendingURL = cb
+	ic.mu.Unlock()
 	ictx, cancel := context.WithTimeout(ctx, ic.c.pol.CallTimeout)
 	defer cancel()
 	if err := p.Init(ictx, cb, ic.id); err != nil {
@@ -251,6 +273,7 @@ func (ic *iface) register(ctx context.Context) error {
 	now := time.Now()
 	ic.mu.Lock()
 	ic.registeredURL = cb
+	ic.pendingURL = ""
 	ic.callable = true
 	ic.lastCallback = now
 	ic.awaitingPong = false
@@ -263,19 +286,30 @@ func (ic *iface) register(ctx context.Context) error {
 // unregister sends deinit for the current registration; used by Close.
 func (ic *iface) unregister() error {
 	ic.mu.Lock()
-	u := ic.registeredURL
-	ic.registeredURL = ""
+	reg, pending := ic.registeredURL, ic.pendingURL
+	ic.registeredURL, ic.pendingURL = "", ""
 	ic.callable = false
 	ic.mu.Unlock()
-	if u == "" {
+	if reg == "" && pending == "" {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), ic.c.pol.DeinitTimeout)
 	defer cancel()
-	if err := proc.New(ic.raw).Deinit(ctx, u); err != nil {
-		return fmt.Errorf("ccu: deinit %s: %w", ic.name, err)
+	var errs []error
+	for _, u := range uniq(reg, pending) {
+		if u == "" {
+			continue
+		}
+		if err := proc.New(ic.raw).Deinit(ctx, u); err != nil {
+			errs = append(errs, fmt.Errorf("ccu: deinit %s: %w", ic.name, err))
+		}
 	}
-	return nil
+	// A registration whose init was cut short may never have reached the
+	// CCU; its deinit failing then says nothing.
+	if reg == "" {
+		return nil
+	}
+	return errors.Join(errs...)
 }
 
 // recover runs recovery attempts until one succeeds (true) or ctx ends

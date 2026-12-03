@@ -60,7 +60,9 @@ type SupervisionPolicy struct {
 	CheckInterval time.Duration
 	// CallbackFreshness is how long an interface may stay silent (no
 	// callback, PONG included) before it counts as lost. It is the fallback
-	// bound; missing PONGs notice a dropped registration sooner.
+	// bound; missing PONGs notice a dropped registration sooner. It is
+	// judged only while the PONG check is on: without the keep-alive PONG,
+	// silence is what an idle interface sounds like.
 	CallbackFreshness time.Duration
 	// MissedPongs is how many consecutive keep-alive pings may go without
 	// their PONG, with no other callback since the first of them, before
@@ -68,7 +70,8 @@ type SupervisionPolicy struct {
 	// queue a PONG behind the client's event backlog and drop the oldest
 	// entry of a full queue (OpenCCU-Base
 	// src/libhsscomm/HSSXmlRpcEventDispatcher.cpp:39-70,
-	// src/libelvutils/Actor.cpp:98-102). Negative turns the PONG check off.
+	// src/libelvutils/Actor.cpp:98-102). Negative turns the PONG check off,
+	// and with it the CallbackFreshness check.
 	MissedPongs int
 	// DisableInterfaceListProbe turns off the check, every CheckInterval,
 	// that the CCU still lists each registered interface (JSON-RPC

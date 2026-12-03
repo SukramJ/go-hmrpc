@@ -249,6 +249,12 @@ func TestInterfaceMissingFromTheCCUListIsLost(t *testing.T) {
 	cfg.Credentials = &Credentials{Username: "u", Password: "p"}
 	c := startConn(t, cfg)
 	eventually(t, "connected", stateIs(c, "BidCos-RF", StateConnected))
+	ic := c.byName["bidcos-rf"]
+	eventually(t, "listed once", func() bool {
+		ic.mu.Lock()
+		defer ic.mu.Unlock()
+		return ic.listed
+	})
 	f.setListed("hmip-rf")
 	eventually(t, "lost", func() bool { return len(eventsOf[ConnectionLost](w)) > 0 })
 	l := eventsOf[ConnectionLost](w)[0]
@@ -436,5 +442,59 @@ func TestStartContextEndStopsTheConnection(t *testing.T) {
 	}
 	if err := c.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestInterfaceNeverListedIsNotJudgedByTheList(t *testing.T) {
+	f := newFakeCCU(t, "HmIP-RF", "BidCos-RF")
+	f.setListed("HmIP-RF")
+	w := &watch{}
+	cfg := testConfig(t, f, newReceiver(t), callback.Unimplemented{}, w)
+	cfg.Credentials = &Credentials{Username: "u", Password: "p"}
+	c := startConn(t, cfg)
+	eventually(t, "connected", stateIs(c, "BidCos-RF", StateConnected))
+	start := f.proc("BidCos-RF").count("ping ")
+	eventually(t, "five checks", func() bool { return f.proc("BidCos-RF").count("ping ")-start >= 5 })
+	if lost := eventsOf[ConnectionLost](w); len(lost) != 0 {
+		t.Fatalf("an interface the list never named was lost: %+v", lost)
+	}
+}
+
+func TestCloseDuringInitDeinitsThePendingURL(t *testing.T) {
+	f := newFakeCCU(t, "HmIP-RF")
+	p := f.proc("HmIP-RF")
+	p.initDelay.Store(int64(500 * time.Millisecond))
+	r := newReceiver(t)
+	cfg := testConfig(t, f, r, callback.Unimplemented{}, nil)
+	c, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "init in flight", func() bool { return p.count("init ") == 1 })
+	_ = c.Close()
+	u, _ := r.XMLRPCURL("127.0.0.1", "test")
+	log := p.callLog()
+	i := slices.Index(log, "init "+u+" test-HmIP-RF")
+	if i < 0 || !slices.Contains(log[i+1:], "deinit "+u) {
+		t.Fatalf("no deinit after the cut-short init: %q", log)
+	}
+}
+
+func TestReconnectBeforeBootIsNotALoss(t *testing.T) {
+	f := newFakeCCU(t, "HmIP-RF")
+	f.ready.Store(false)
+	w := &watch{}
+	c := startConn(t, testConfig(t, f, newReceiver(t), callback.Unimplemented{}, w))
+	if err := c.Reconnect("HmIP-RF"); err != nil {
+		t.Fatal(err)
+	}
+	f.ready.Store(true)
+	eventually(t, "connected", stateIs(c, "HmIP-RF", StateConnected))
+	time.Sleep(120 * time.Millisecond)
+	if lost := eventsOf[ConnectionLost](w); len(lost) != 0 {
+		t.Fatalf("a reconnect requested before boot dropped the first registration: %+v", lost)
 	}
 }

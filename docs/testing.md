@@ -60,6 +60,17 @@ contract it finds through an `hmrpc.Caller`, sending reads only;
 - simulators such as godevccu, in their own CI; this module never imports
   them.
 
+## Induced failures
+
+`make ccu-live` (`HMRPC_LIVE_CCU`, `HMRPC_LIVE_SSH`, optional
+`HMRPC_LIVE_CRED`) runs `ccu.Connection` against a **test** CCU and breaks
+it over SSH: a firewall rule that rejects the CCU's callbacks, rfd stopped
+and started, HMIPServer restarted, ReGaHss stopped and started. Each phase asserts the
+expected loss, the recovery, and three quiet check intervals with every
+PONG answered afterwards. Its negative control runs the same firewall rule
+with the PONG check off and must not notice it. The run changes the CCU's
+state and is never pointed at a CCU in use; see [ccu.md](./ccu.md).
+
 ## Gates
 
 | Command | Runs |

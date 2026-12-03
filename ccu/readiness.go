@@ -69,6 +69,9 @@ func (c *Connection) waitReady(ctx context.Context, timeout time.Duration, onFir
 			return true, ""
 		}
 		reason = why
+		if ctx.Err() != nil {
+			return false, ctx.Err().Error()
+		}
 		if attempt == 0 && onFirstMiss != nil {
 			onFirstMiss(reason)
 		}
