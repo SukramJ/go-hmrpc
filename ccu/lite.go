@@ -388,7 +388,7 @@ func (ic *iface) clearTypes() { clear(ic.types) }
 // HSSLogicalTypeOption.cpp:74, HSSLogicalTypeFloat.cpp:88,
 // HSSLogicalTypeString.cpp:52). A value whose JSON does not fit its TYPE,
 // or whose TYPE is unknown, takes the kind its JSON has: a number without
-// fraction an int when it fits one, other numbers a double.
+// fraction or exponent an int when it fits one, other numbers a double.
 func jsonValue(raw json.RawMessage, typ string) (value.Value, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
@@ -432,17 +432,33 @@ func jsonValue(raw json.RawMessage, typ string) (value.Value, error) {
 }
 
 // liteSet records what the stream says about the interface and wakes its
-// lite goroutine.
+// lite goroutine. A verdict of down is remembered until the goroutine has
+// acted on it, so a down followed by an up while the goroutine is busy is
+// still a loss.
 func (ic *iface) liteSet(s liteState) {
 	ic.mu.Lock()
 	s.sync = s.sync || (s.up && ic.lite.sync)
 	ic.lite = s
+	if !s.up {
+		ic.liteBounced = true
+	}
 	ic.mu.Unlock()
 	ic.signal(s.reason)
 }
 
+// liteBounce treats a connected interface as lost and brought back:
+// [Connection.Reconnect] on an openccu-lite connection.
+func (ic *iface) liteBounce(reason string) {
+	ic.mu.Lock()
+	ic.liteBounced = true
+	ic.lite.reason = reason
+	ic.mu.Unlock()
+	ic.signal(reason)
+}
+
 // runLite turns the stream's verdicts on the interface into states,
-// events and the AfterReconnect hook, until ctx ends.
+// events, the device inventory and the AfterReconnect hook, until ctx
+// ends.
 func (ic *iface) runLite(ctx context.Context) {
 	defer func() {
 		ic.mu.Lock()
@@ -461,32 +477,47 @@ func (ic *iface) runLite(ctx context.Context) {
 	}
 }
 
+// liteLost reports the loss of a connected interface.
+func (ic *iface) liteLost(reason string) {
+	ic.c.log.Warn("interface lost", slog.String("interface", ic.name), slog.String("reason", reason))
+	ic.c.emit(ConnectionLost{Base: ic.c.base(), Interface: ic.name, Reason: reason})
+	ic.mu.Lock()
+	ic.lostAt = time.Now()
+	ic.mu.Unlock()
+	ic.setState(StateReconnecting, reason)
+	ic.c.emit(RecoveryStarted{Base: ic.c.base(), Interface: ic.name, Reason: reason})
+}
+
 // liteSettle brings the interface in line with the stream's latest
 // verdict. It returns false when ctx ended.
+//
+// Becoming connected, and every read-back the stream asks for, runs the
+// device inventory exchange an interface process runs after init, then
+// AfterReconnect for an interface that had been connected before.
 func (ic *iface) liteSettle(ctx context.Context) bool {
 	pol := ic.c.pol.Recovery
 	attempt := 0
 	for {
 		ic.mu.Lock()
 		s := ic.lite
+		bounced := ic.liteBounced
+		ic.liteBounced = false
 		ic.lite.sync = false
 		ever := ic.everConnected
 		st := ic.state
 		ic.mu.Unlock()
 
+		if st == StateConnected && (!s.up || bounced) {
+			ic.mu.Lock()
+			ic.callable = false
+			ic.mu.Unlock()
+			ic.liteLost(s.reason)
+			st = StateReconnecting
+		}
 		if !s.up {
 			ic.mu.Lock()
 			ic.callable = false
 			ic.mu.Unlock()
-			if st == StateConnected {
-				ic.c.log.Warn("interface lost", slog.String("interface", ic.name), slog.String("reason", s.reason))
-				ic.c.emit(ConnectionLost{Base: ic.c.base(), Interface: ic.name, Reason: s.reason})
-				ic.setState(StateReconnecting, s.reason)
-				ic.c.emit(RecoveryStarted{Base: ic.c.base(), Interface: ic.name, Reason: s.reason})
-				ic.mu.Lock()
-				ic.lostAt = time.Now()
-				ic.mu.Unlock()
-			}
 			return true
 		}
 		if st == StateConnected && !s.sync {
@@ -495,17 +526,9 @@ func (ic *iface) liteSettle(ctx context.Context) bool {
 		ic.mu.Lock()
 		ic.callable = true
 		ic.mu.Unlock()
-		hook := ic.c.cfg.Hooks.AfterReconnect
-		if !ever || hook == nil {
-			ic.liteConnected(st, attempt+1)
-			return true
-		}
 
 		attempt++
-		if st != StateConnected {
-			ic.c.emit(RecoveryStageChanged{Base: ic.c.base(), Interface: ic.name, Attempt: attempt, Stage: StageAfterReconnect})
-		}
-		err := hook(ctx, ic.name)
+		stage, err := ic.liteReadBack(ctx, st, ever, attempt)
 		if ctx.Err() != nil {
 			return false
 		}
@@ -513,21 +536,21 @@ func (ic *iface) liteSettle(ctx context.Context) bool {
 			ic.liteConnected(st, attempt)
 			return true
 		}
-		ic.c.emit(HookFailed{Base: ic.c.base(), Hook: "AfterReconnect", Interface: ic.name, Err: err})
-		err = fmt.Errorf("after-reconnect hook: %w", err)
 		var wait time.Duration
-		if pol.MaxAttempts > 0 && attempt >= pol.MaxAttempts {
-			ic.c.emit(RecoveryAttempted{Base: ic.c.base(), Interface: ic.name, Attempt: attempt, Stage: StageAfterReconnect, Err: err})
+		if st != StateConnected && pol.MaxAttempts > 0 && attempt >= pol.MaxAttempts {
+			ic.c.emit(RecoveryAttempted{Base: ic.c.base(), Interface: ic.name, Attempt: attempt, Stage: stage, Err: err})
 			if attempt == pol.MaxAttempts {
 				ic.setState(StateFailed, err.Error())
 				ic.c.emit(RecoveryFailed{Base: ic.c.base(), Interface: ic.name, Attempts: attempt, Err: err})
 			}
 			wait = pol.HeartbeatInterval
 		} else {
+			// A read-back while connected never fails the interface: its
+			// events flow, only what was missed is still missing.
 			wait = backoff(pol, attempt)
-			ic.c.emit(RecoveryAttempted{Base: ic.c.base(), Interface: ic.name, Attempt: attempt, Stage: StageAfterReconnect, Err: err, NextDelay: wait})
+			ic.c.emit(RecoveryAttempted{Base: ic.c.base(), Interface: ic.name, Attempt: attempt, Stage: stage, Err: err, NextDelay: wait})
 		}
-		// The hook is due again: what it reads back is still missing.
+		// The read-back is due again.
 		ic.mu.Lock()
 		ic.lite.sync = true
 		ic.mu.Unlock()
@@ -535,6 +558,88 @@ func (ic *iface) liteSettle(ctx context.Context) bool {
 			return false
 		}
 	}
+}
+
+// liteReadBack runs the inventory exchange and, for an interface that had
+// been connected, AfterReconnect.
+func (ic *iface) liteReadBack(ctx context.Context, st State, ever bool, attempt int) (Stage, error) {
+	enter := func(stage Stage) {
+		if st != StateConnected {
+			ic.c.emit(RecoveryStageChanged{Base: ic.c.base(), Interface: ic.name, Attempt: attempt, Stage: stage})
+		}
+	}
+	enter(StageRegister)
+	if err := ic.liteInventory(ctx); err != nil {
+		return StageRegister, err
+	}
+	hook := ic.c.cfg.Hooks.AfterReconnect
+	if !ever || hook == nil {
+		return 0, nil
+	}
+	enter(StageAfterReconnect)
+	if err := hook(ctx, ic.name); err != nil {
+		if ctx.Err() == nil {
+			ic.c.emit(HookFailed{Base: ic.c.base(), Hook: "AfterReconnect", Interface: ic.name, Err: err})
+		}
+		return StageAfterReconnect, fmt.Errorf("after-reconnect hook: %w", err)
+	}
+	return 0, nil
+}
+
+// liteInventory runs the exchange an interface process runs after init:
+// it asks the handler which devices it knows (ListDevices, entries with
+// ADDRESS and VERSION) and announces with NewDevices every description
+// whose address the handler does not know or whose VERSION differs
+// (OpenCCU-Base src/libhsscomm/HSSManager.cpp:200-216). On a box nothing
+// else announces the devices an interface already has.
+func (ic *iface) liteInventory(ctx context.Context) error {
+	known, err := ic.c.cfg.Handler.ListDevices(ctx, ic.id)
+	if err != nil {
+		return fmt.Errorf("handler listDevices: %w", err)
+	}
+	versions := make(map[string]int32, len(known))
+	for _, k := range known {
+		s, ok := k.(value.Struct)
+		if !ok {
+			continue
+		}
+		a, _ := s.Get("ADDRESS")
+		v, _ := s.Get("VERSION")
+		addr, _ := a.(value.String)
+		ver, _ := v.(value.Int)
+		versions[string(addr)] = int32(ver)
+	}
+	cctx, cancel := context.WithTimeout(ctx, ic.c.pol.CallTimeout)
+	all, err := ic.rel.Call(cctx, "listDevices")
+	cancel()
+	if err != nil {
+		return fmt.Errorf("listDevices: %w", err)
+	}
+	arr, ok := all.(value.Array)
+	if !ok {
+		return fmt.Errorf("listDevices: answer is %s, not an array", all.Kind())
+	}
+	var announce []value.Value
+	for _, d := range arr {
+		s, ok := d.(value.Struct)
+		if !ok {
+			continue
+		}
+		a, _ := s.Get("ADDRESS")
+		v, _ := s.Get("VERSION")
+		addr, _ := a.(value.String)
+		ver, _ := v.(value.Int)
+		if have, ok := versions[string(addr)]; !ok || have != int32(ver) {
+			announce = append(announce, d)
+		}
+	}
+	if len(announce) == 0 {
+		return nil
+	}
+	if err := ic.c.cfg.Handler.NewDevices(ctx, ic.id, announce); err != nil {
+		return fmt.Errorf("handler newDevices: %w", err)
+	}
+	return nil
 }
 
 // liteConnected marks the interface connected and reports a completed
@@ -545,7 +650,7 @@ func (ic *iface) liteConnected(from State, attempts int) {
 	lostAt := ic.lostAt
 	ic.mu.Unlock()
 	ic.setState(StateConnected, "")
-	if from == StateReconnecting || from == StateFailed {
+	if (from == StateReconnecting || from == StateFailed) && !lostAt.IsZero() {
 		ic.c.emit(RecoveryCompleted{Base: ic.c.base(), Interface: ic.name, Attempts: attempts, Duration: time.Since(lostAt)})
 	}
 }

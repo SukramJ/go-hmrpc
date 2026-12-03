@@ -500,6 +500,10 @@ func (c *Connection) Reconnect(name string) error {
 	if err != nil {
 		return err
 	}
+	if c.cfg.SystemType == SystemLite {
+		ic.liteBounce("reconnect requested")
+		return nil
+	}
 	ic.signal("reconnect requested")
 	return nil
 }

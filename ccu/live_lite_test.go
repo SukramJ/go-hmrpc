@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,8 +26,16 @@ import (
 // liteEvents records the events a lite connection hands on.
 type liteEvents struct {
 	callback.Unimplemented
-	mu     sync.Mutex
-	events []liteSeen
+	mu         sync.Mutex
+	events     []liteSeen
+	newDevices atomic.Int64
+}
+
+// NewDevices counts the inventory exchange's announcements; the recorder
+// knows no device, so every connect announces the box's whole inventory.
+func (l *liteEvents) NewDevices(context.Context, string, []value.Value) error {
+	l.newDevices.Add(1)
+	return nil
 }
 
 type liteSeen struct {
@@ -81,6 +90,9 @@ func TestConnectionLiveLite(t *testing.T) {
 		cfg.Interfaces = append(cfg.Interfaces, Interface{Name: n})
 	}
 	c, w := liveStart(t, cfg, ifaces...)
+	if n := rec.newDevices.Load(); n == 0 {
+		t.Fatal("no NewDevices from the inventory exchange on connect")
+	}
 	hookCount := func(iface string) int {
 		hookMu.Lock()
 		defer hookMu.Unlock()
@@ -110,10 +122,12 @@ func TestConnectionLiveLite(t *testing.T) {
 		if err := bidcos.SetValue(t.Context(), "BidCoS-RF:1", "PRESS_SHORT", value.Bool(true)); err != nil {
 			t.Fatalf("virtual key: %v", err)
 		}
-		deadline := time.Now().Add(2 * time.Minute)
+		// Readable events come from the box's devices on their own; up to
+		// six minutes are waited for the first.
+		deadline := time.Now().Add(6 * time.Minute)
 		var pressed bool
 		compared := 0
-		for time.Now().Before(deadline) && (!pressed || compared < 3) {
+		for time.Now().Before(deadline) && (!pressed || compared < 1) {
 			time.Sleep(2 * time.Second)
 			for _, e := range rec.since(start) {
 				if e.address == "BidCoS-RF:1" && e.parameter == "PRESS_SHORT" {
@@ -145,7 +159,7 @@ func TestConnectionLiveLite(t *testing.T) {
 		}
 		t.Logf("event kinds compared with getValue: %d", compared)
 		if compared == 0 {
-			t.Log("no readable event arrived in the window: the getValue comparison is NOT measured in this run")
+			t.Fatal("no readable event arrived in the window: the kind comparison measured nothing")
 		}
 	})
 

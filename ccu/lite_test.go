@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -39,6 +40,11 @@ type fakeBox struct {
 	children   map[string][]string
 	paramReads map[string]int
 	calls      []string
+	// inventory is the listDevices answer: address -> VERSION; failList
+	// makes listDevices fail with a transport error, down every proxy call.
+	inventory map[string]int32
+	failList  atomic.Int64
+	proxyDown atomic.Bool
 }
 
 func newFakeBox(t *testing.T) *fakeBox {
@@ -46,10 +52,27 @@ func newFakeBox(t *testing.T) *fakeBox {
 	b := &fakeBox{
 		frames: make(chan string, 64), drop: make(chan struct{}, 1),
 		types: map[string]map[string]string{}, children: map[string][]string{}, paramReads: map[string]int{},
+		inventory: map[string]int32{},
 	}
 	mux := hmrpc.NewMux()
 	mux.Handle("getParamsetDescription", b.paramsetDescription)
 	mux.Handle("getDeviceDescription", b.deviceDescription)
+	mux.Handle("listDevices", func(context.Context, []value.Value) (value.Value, error) {
+		if b.failList.Load() > 0 {
+			b.failList.Add(-1)
+			return nil, &hmrpc.Fault{Code: -1, Message: "busy"}
+		}
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		b.calls = append(b.calls, "listDevices")
+		var out value.Array
+		for _, a := range slices.Sorted(maps.Keys(b.inventory)) {
+			out = append(out, value.Struct{Members: []value.Member{
+				{Name: "ADDRESS", Value: value.String(a)}, {Name: "VERSION", Value: value.Int(b.inventory[a])},
+			}})
+		}
+		return out, nil
+	})
 	mux.Handle("getValue", func(_ context.Context, p []value.Value) (value.Value, error) {
 		b.record(fmt.Sprintf("getValue %v", p))
 		return value.Bool(true), nil
@@ -60,6 +83,10 @@ func newFakeBox(t *testing.T) *fakeBox {
 		case r.URL.Path == "/api/rpc/v1/events":
 			b.serveEvents(w, r)
 		case strings.HasPrefix(r.URL.Path, "/api/rpc/v1/xmlrpc/"):
+			if b.proxyDown.Load() {
+				http.Error(w, `{"error":"down"}`, http.StatusServiceUnavailable)
+				return
+			}
 			x.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
@@ -472,6 +499,8 @@ func TestLiteConfigValidation(t *testing.T) {
 		{"rega port", func(c *Config) { c.ReGaPort = 8181 }},
 		{"no handler", func(c *Config) { c.Handler = nil }},
 		{"duplicate", func(c *Config) { c.Interfaces = append(c.Interfaces, Interface{Name: "hmip-rf"}) }},
+		{"credentials", func(c *Config) { c.Credentials = &Credentials{Username: "u"} }},
+		{"http client", func(c *Config) { c.HTTPClient = http.DefaultClient }},
 	}
 	for _, tc := range cases {
 		cfg := liteConfig(t, b, callback.Unimplemented{}, nil, "HmIP-RF")
@@ -542,4 +571,207 @@ func TestLiteFailingAfterReconnectOnAResyncIsRetriedWhileConnected(t *testing.T)
 	if s, _ := c.State("HmIP-RF"); s != StateConnected {
 		t.Fatalf("state = %s, want connected throughout a resync", s)
 	}
+}
+
+// inventoryRecorder knows some devices and records what NewDevices brings.
+type inventoryRecorder struct {
+	typedRecorder
+	known map[string]int32
+	mu2   sync.Mutex
+	asked atomic.Int64
+	added [][]string
+}
+
+func (r *inventoryRecorder) ListDevices(context.Context, string) ([]value.Value, error) {
+	r.asked.Add(1)
+	out := make([]value.Value, 0, len(r.known))
+	for a, v := range r.known {
+		out = append(out, value.Struct{Members: []value.Member{{Name: "ADDRESS", Value: value.String(a)}, {Name: "VERSION", Value: value.Int(v)}}})
+	}
+	return out, nil
+}
+
+func (r *inventoryRecorder) NewDevices(_ context.Context, _ string, d []value.Value) error {
+	addrs := make([]string, 0, len(d))
+	for _, v := range d {
+		a, _ := v.(value.Struct).Get("ADDRESS")
+		addrs = append(addrs, string(a.(value.String)))
+	}
+	r.mu2.Lock()
+	r.added = append(r.added, addrs)
+	r.mu2.Unlock()
+	return nil
+}
+
+func (r *inventoryRecorder) additions() [][]string {
+	r.mu2.Lock()
+	defer r.mu2.Unlock()
+	return slices.Clone(r.added)
+}
+
+func TestLiteAnnouncesTheDevicesTheHandlerDoesNotKnowOnEveryConnect(t *testing.T) {
+	b := newFakeBox(t)
+	b.inventory = map[string]int32{"A": 1, "B": 2, "C": 1}
+	rec := &inventoryRecorder{known: map[string]int32{"A": 1, "B": 1}}
+	cfg := liteConfig(t, b, rec, nil, "HmIP-RF", "BidCos-RF")
+	c := startConn(t, cfg)
+	// BidCos-RF is down at the first hello and comes up later: it gets the
+	// exchange too.
+	b.frames <- b.hello(map[string]string{"HmIP-RF": "up", "BidCos-RF": "down"})
+	eventually(t, "HmIP-RF connected", stateIs(c, "HmIP-RF", StateConnected))
+	if got := rec.additions(); len(got) != 1 || !slices.Equal(got[0], []string{"B", "C"}) {
+		t.Fatalf("announced = %v, want [B C] (B's VERSION differs, C is unknown)", got)
+	}
+	b.send("interface", `{"interface":"BidCos-RF","state":"up"}`)
+	eventually(t, "BidCos-RF connected", stateIs(c, "BidCos-RF", StateConnected))
+	if got := rec.additions(); len(got) != 2 {
+		t.Fatalf("BidCos-RF coming up late got no inventory: %v", got)
+	}
+}
+
+func TestLiteDownThenUpWhileBusyIsStillALoss(t *testing.T) {
+	b := newFakeBox(t)
+	w := &watch{}
+	cfg := liteConfig(t, b, callback.Unimplemented{}, w, "HmIP-RF")
+	release := make(chan struct{})
+	var hooks atomic.Int64
+	cfg.Hooks.AfterReconnect = func(context.Context, string) error {
+		if hooks.Add(1) == 1 {
+			<-release
+		}
+		return nil
+	}
+	c := startConn(t, cfg)
+	b.frames <- b.hello(map[string]string{"HmIP-RF": "up"})
+	eventually(t, "connected", stateIs(c, "HmIP-RF", StateConnected))
+	// A resync keeps the goroutine in the hook; a down and an up arrive
+	// meanwhile.
+	b.frames <- "event: resync\ndata: {\"reason\":\"gap\"}\n\n"
+	eventually(t, "hook running", func() bool { return hooks.Load() == 1 })
+	b.send("interface", `{"interface":"HmIP-RF","state":"down"}`)
+	b.send("interface", `{"interface":"HmIP-RF","state":"up"}`)
+	time.Sleep(50 * time.Millisecond)
+	close(release)
+	eventually(t, "loss reported", func() bool { return len(eventsOf[ConnectionLost](w)) == 1 })
+	eventually(t, "read back after the bounce", func() bool { return hooks.Load() == 2 })
+	eventually(t, "connected", stateIs(c, "HmIP-RF", StateConnected))
+}
+
+func TestLiteReconnectOnRequestIsALossAndAReadBack(t *testing.T) {
+	b := newFakeBox(t)
+	w := &watch{}
+	cfg := liteConfig(t, b, callback.Unimplemented{}, w, "HmIP-RF")
+	var hooks atomic.Int64
+	cfg.Hooks.AfterReconnect = func(context.Context, string) error { hooks.Add(1); return nil }
+	c := startConn(t, cfg)
+	b.frames <- b.hello(map[string]string{"HmIP-RF": "up"})
+	eventually(t, "connected", stateIs(c, "HmIP-RF", StateConnected))
+	if err := c.Reconnect("HmIP-RF"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "recovered", func() bool { return len(eventsOf[RecoveryCompleted](w)) == 1 })
+	if hooks.Load() != 1 || len(eventsOf[ConnectionLost](w)) != 1 {
+		t.Fatalf("hooks = %d, losses = %d", hooks.Load(), len(eventsOf[ConnectionLost](w)))
+	}
+}
+
+func TestLiteResyncWhileConnectedNeverFailsTheInterface(t *testing.T) {
+	b := newFakeBox(t)
+	w := &watch{}
+	cfg := liteConfig(t, b, callback.Unimplemented{}, w, "HmIP-RF")
+	var hooks atomic.Int64
+	cfg.Hooks.AfterReconnect = func(context.Context, string) error {
+		if hooks.Add(1) <= 5 {
+			return errHook
+		}
+		return nil
+	}
+	c := startConn(t, cfg) // fastPolicy: MaxAttempts 3
+	b.frames <- b.hello(map[string]string{"HmIP-RF": "up"})
+	eventually(t, "connected", stateIs(c, "HmIP-RF", StateConnected))
+	b.frames <- "event: resync\ndata: {\"reason\":\"gap\"}\n\n"
+	eventually(t, "hook succeeded", func() bool { return hooks.Load() == 6 })
+	if got := eventsOf[RecoveryFailed](w); len(got) != 0 {
+		t.Fatalf("RecoveryFailed on a resync: %+v", got)
+	}
+	if s, _ := c.State("HmIP-RF"); s != StateConnected {
+		t.Fatalf("state = %s", s)
+	}
+}
+
+func TestLiteRecoveryFailsAfterMaxAttemptsAndComesBack(t *testing.T) {
+	b := newFakeBox(t)
+	w := &watch{}
+	cfg := liteConfig(t, b, callback.Unimplemented{}, w, "HmIP-RF")
+	var hooks atomic.Int64
+	cfg.Hooks.AfterReconnect = func(context.Context, string) error {
+		if hooks.Add(1) <= 3 {
+			return errHook
+		}
+		return nil
+	}
+	c := startConn(t, cfg)
+	b.frames <- b.hello(map[string]string{"HmIP-RF": "up"})
+	eventually(t, "connected", stateIs(c, "HmIP-RF", StateConnected))
+	b.send("interface", `{"interface":"HmIP-RF","state":"down"}`)
+	b.send("interface", `{"interface":"HmIP-RF","state":"up"}`)
+	eventually(t, "failed", func() bool { return len(eventsOf[RecoveryFailed](w)) == 1 })
+	eventually(t, "back after the heartbeat", stateIs(c, "HmIP-RF", StateConnected))
+	if got := eventsOf[RecoveryCompleted](w); len(got) != 1 || got[0].Duration > time.Minute {
+		t.Fatalf("RecoveryCompleted = %+v", got)
+	}
+}
+
+func TestLiteTypeReadIsRetriedAfterATransportFailureButNotAfterAFault(t *testing.T) {
+	b := newFakeBox(t)
+	b.types["0001:1"] = map[string]string{"LEVEL": "FLOAT"}
+	rec := &typedRecorder{}
+	cfg := liteConfig(t, b, rec, nil, "HmIP-RF")
+	cfg.Policy.Calls.Retry.MaxAttempts = 1
+	c := startConn(t, cfg)
+	b.frames <- b.hello(map[string]string{"HmIP-RF": "up"})
+	eventually(t, "connected", stateIs(c, "HmIP-RF", StateConnected))
+	b.proxyDown.Store(true)
+	b.send("event", `{"interface":"HmIP-RF","address":"0001:1","key":"LEVEL","value":1}`)
+	eventually(t, "untyped event", func() bool { e, _, _ := rec.snapshot(); return len(e) == 1 })
+	b.proxyDown.Store(false)
+	b.send("event", `{"interface":"HmIP-RF","address":"0001:1","key":"LEVEL","value":1}`)
+	b.send("event", `{"interface":"HmIP-RF","address":"0099:1","key":"LEVEL","value":1}`)
+	b.send("event", `{"interface":"HmIP-RF","address":"0099:1","key":"LEVEL","value":1}`)
+	eventually(t, "events", func() bool { e, _, _ := rec.snapshot(); return len(e) == 4 })
+	e, _, _ := rec.snapshot()
+	if e[0] != "lite-HmIP-RF 0001:1 LEVEL value.Int(1)" || e[1] != "lite-HmIP-RF 0001:1 LEVEL value.Double(1)" {
+		t.Fatalf("events = %q: the description was not read again after the transport failure", e)
+	}
+	if n := b.reads("0099:1"); n != 1 {
+		t.Fatalf("an address refused with a fault was read %d times", n)
+	}
+}
+
+func TestLiteRestartDropsTheTypeCacheAndReaddedReachesTheHandler(t *testing.T) {
+	b := newFakeBox(t)
+	b.types["0001:1"] = map[string]string{"LEVEL": "FLOAT"}
+	rec := &readdedRecorder{}
+	c := startConn(t, liteConfig(t, b, rec, nil, "HmIP-RF"))
+	b.frames <- b.hello(map[string]string{"HmIP-RF": "up"})
+	eventually(t, "connected", stateIs(c, "HmIP-RF", StateConnected))
+	ev := `{"interface":"HmIP-RF","address":"0001:1","key":"LEVEL","value":1}`
+	b.send("event", ev)
+	b.send("interface", `{"interface":"HmIP-RF","state":"restarted"}`)
+	b.send("event", ev)
+	b.send("readdedDevice", `{"interface":"HmIP-RF","addresses":["0007"]}`)
+	eventually(t, "readded", func() bool { return rec.readded.Load() == 1 })
+	if n := b.reads("0001:1"); n != 2 {
+		t.Fatalf("description read %d times, want again after the restart", n)
+	}
+}
+
+type readdedRecorder struct {
+	typedRecorder
+	readded atomic.Int64
+}
+
+func (r *readdedRecorder) ReaddedDevice(context.Context, string, []string) error {
+	r.readded.Add(1)
+	return nil
 }

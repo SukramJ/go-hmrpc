@@ -11,8 +11,9 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `ccu.Connection` connects an openccu-lite box (`SystemLite`,
   `Config.Lite`). It reads the box's event stream instead of registering:
   the first hello runs `BeforeRegister`, interface messages and a closed
-  stream move the interface states, and every reconnect, resync and
-  interface restart runs `AfterReconnect`. Stream values are typed from
+  stream move the interface states, each connect runs the device inventory
+  exchange an interface process runs after `init`, and every reconnect,
+  resync and interface restart runs `AfterReconnect`. Stream values are typed from
   the parameter's VALUES description, read once per channel through the
   proxy (`Lite.TypeValue` replaces it); new devices are described through
   the proxy before `NewDevices`; firmware messages reach a

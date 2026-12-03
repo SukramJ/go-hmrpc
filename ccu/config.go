@@ -111,9 +111,9 @@ type Config struct {
 
 	// Lite configures the connection to an openccu-lite box; required for
 	// [SystemLite] and refused otherwise. A lite connection ignores Host,
-	// Credentials, TLS, HTTPClient, Receiver and CallbackHost: the box's
-	// client carries its address, token and TLS pin, and nothing calls
-	// back.
+	// Receiver and CallbackHost and refuses Credentials, TLS and
+	// HTTPClient: the box's client carries its address, token and TLS pin,
+	// and nothing calls back.
 	Lite *Lite
 
 	// Credentials authenticate every HTTP call; nil sends none. BIN-RPC
@@ -388,6 +388,10 @@ func (cfg *Config) validateLite() ([]string, error) {
 		return fail("no interfaces")
 	case cfg.JSONRPCPort != 0 || cfg.ReGaPort != 0:
 		return fail("an openccu-lite box has no ReGa; leave JSONRPCPort and ReGaPort unset")
+	case cfg.Credentials != nil || cfg.TLS != nil || cfg.HTTPClient != nil:
+		// Basic auth would displace the box client's bearer token, and the
+		// box client carries its own TLS pin and transport.
+		return fail("an openccu-lite connection takes its token and TLS from Lite.Client; leave Credentials, TLS and HTTPClient unset")
 	}
 	idOf := cfg.InterfaceID
 	if idOf == nil {
