@@ -95,11 +95,13 @@ device and channel. Never pick a device yourself.
 
 ### The module does not decide for its consumers
 
-Routing (which central a callback belongs to), retry and breaker policy,
-TLS and proxy construction, and anything that interprets paramset
-metadata belong to the consumer. The module publishes protocol facts as
-data (which methods are idempotent after a lost reply) and takes an
-`*http.Client` or a dialer.
+The module owns the CCU connection (docs/connection-design.md, openccu-loom
+ADR 0094): supervision, recovery, callback routing by a consumer-chosen
+name, and retry / breaker / throttle with the consumer's numbers. What it
+never does is read the consumer's model, choose its boot order, or present
+state to a person: those come in through hooks and go out as typed state.
+TLS and proxy construction stay the consumer's (`*http.Client`, dialer), and
+so does anything that interprets paramset metadata.
 
 ## Development Commands
 
@@ -142,8 +144,8 @@ and a test-time dependency back would close a cycle.
 
 ## Non-Goals
 
-- Routing callbacks to several centrals, retry policy, circuit breakers,
-  reconnect orchestration — consumer concerns.
+- Reading or holding a consumer's domain model; presenting connection
+  state to a person (health pages, incidents, MQTT availability).
 - Interpreting paramset descriptions or device semantics — that is the
   consumer's model (openccu-loom) and `go-openccu-data`.
 - A generic XML-RPC library for non-Homematic peers.

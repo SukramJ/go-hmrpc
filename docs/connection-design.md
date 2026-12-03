@@ -1,6 +1,6 @@
 # Design: the CCU connection belongs to go-hmrpc
 
-- **Status**: proposed (2026-12-03)
+- **Status**: accepted (2026-12-03); the package names and the defaults stand as proposed
 - **Decision record in the consumer**: openccu-loom ADR 0094, which
   supersedes the "What stays in Loom" part of
   [ADR 0093](https://github.com/SukramJ/openccu-loom/blob/main/docs/adr/0093-homematic-rpc-shared-module.md).
@@ -26,9 +26,8 @@ the model" is go-hmrpc's. That includes:
 - retry, circuit breaking and throttling of calls;
 - reporting all of it as typed state.
 
-This reverses the boundary in [architecture.md](./architecture.md) ("What
-the module leaves to its consumers") and in the Non-Goals of `CLAUDE.md`.
-Both are rewritten when this design is accepted, not before.
+This reverses the boundary [architecture.md](./architecture.md) and the
+Non-Goals of `CLAUDE.md` drew before; both now state the new line.
 
 ## Why the line moves
 

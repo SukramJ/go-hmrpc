@@ -48,13 +48,21 @@ callback ── xmlrpc ── binrpc ── jsonrpc ── occulited
   interpretation to the consumer.
 - Nothing imports a consumer, and nothing outside the standard library.
 
-## What the module leaves to its consumers
+## The line between the module and its consumers
 
-| Concern | Why it stays outside |
+The module owns the CCU connection: readiness, registration, supervision,
+recovery, the shared callback listeners, and call reliability (retry,
+breaker, throttle, coalescing). [connection-design.md](./connection-design.md)
+is the design, accepted with openccu-loom ADR 0094; the packages `ccu`,
+`receiver` and `reliability` are built slice by slice.
+
+| Concern | Where it lives |
 | --- | --- |
-| Routing a callback to one of several centrals | a multi-CCU daemon decides this by its own naming; a single-CCU program has nothing to route |
-| Retry, circuit breaker, reconnect | policy; the module publishes the protocol fact (which methods are idempotent after a lost reply) in the catalogue |
-| TLS, proxies, timeouts | the module takes an `*http.Client` or a dialer |
+| Which central a callback belongs to | the module routes by a name the consumer chooses; it never reads the consumer's model |
+| Retry, breaker, throttle, reconnect | the module, with the consumer's numbers; defaults are openccu-loom's operating values |
+| TLS, proxies, timeouts | the consumer passes an `*http.Client`, a `*tls.Config` or a dialer |
+| Boot order, value reseed after a reconnect | the consumer, through the `BeforeRegister` and `AfterReconnect` hooks |
+| Presenting connection state to a person | the consumer, from the typed state the module reports |
 | Paramset interpretation, device semantics | the consumer's model and `go-openccu-data` |
 
 ## Errors
