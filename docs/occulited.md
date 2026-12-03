@@ -64,7 +64,7 @@ non-success answer is an `*APIError` (`Status`, `Code`, `Message`, `Scope`,
 | --- | --- |
 | 503 `down` or `starting` | `*APIError`, matches `hmrpc.ErrNoConnection` |
 | 401 | `*APIError`, matches `hmrpc.ErrAuthFailure` |
-| 403 naming a scope | unwraps to `*ScopeMissingError`, matches `ErrScopeMissing` and `hmrpc.ErrPermissionDenied` |
+| 403 naming a scope | unwraps to `*ScopeMissingError` (an alias of `hmrpc.ScopeMissingError`), matches `ErrScopeMissing` and `hmrpc.ErrPermissionDenied` |
 | proxy init refusal (fault -1 over HTTP 200) | after `ClassifyFault`: wraps `ErrInitRefused` |
 | proxy tier refusal (fault -1 over HTTP 200) | after `ClassifyFault`: wraps `*ScopeMissingError` |
 | 409 `revision-conflict` | `ErrRevisionConflict` |

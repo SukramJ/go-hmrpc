@@ -418,7 +418,7 @@ func TestAPIErrorMatchesThePackageSentinels(t *testing.T) {
 		}
 	}
 	sm := &occulited.ScopeMissingError{Scope: "power"}
-	if sm.Error() != "occulited: credential lacks scope power" {
+	if sm.Error() != "credential lacks scope power" {
 		t.Errorf("scope error %q", sm.Error())
 	}
 }

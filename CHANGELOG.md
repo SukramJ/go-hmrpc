@@ -6,6 +6,22 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-03
+
+### Changed
+
+- `ScopeMissingError` and `ErrScopeMissing` live in the root package
+  (`hmrpc.ScopeMissingError`, `hmrpc.ErrScopeMissing`); `occulited` keeps
+  both names as aliases. A consumer can now match a missing token scope
+  without importing a transport. The message no longer starts with
+  `occulited: `.
+
+### Added
+
+- `callback`: a test pins that the leniently read methods deliver a call
+  whose interface id has the wrong kind, with the id empty, instead of
+  answering a fault.
+
 ## [0.2.0] - 2026-12-03
 
 ### Added

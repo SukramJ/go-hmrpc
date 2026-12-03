@@ -22,6 +22,7 @@ Two changes run through every table:
 | `hmerr.ErrAuthFailure`, `ErrPermissionDenied`, `ErrNoConnection`, `ErrReplyLost`, `ErrClientException`, `ErrInternalBackendException`, `ErrUnsupported`, `ErrUnencodableString` | the same names in `hmrpc` ([docs/errors.md](./docs/errors.md)) |
 | — | `hmrpc.ErrMalformed` (new; wraps `ErrClientException`) |
 | `hmerr.ErrCircuitBreakerOpen` | `reliability.ErrCircuitOpen` ([docs/reliability.md](./docs/reliability.md)) |
+| `hmerr.ErrScopeMissing`, `hmerr.ScopeMissingError` | `hmrpc.ErrScopeMissing`, `hmrpc.ScopeMissingError`; `occulited` aliases both |
 | `hmerr.Context`, `hmerr.ContextualError` | `hmrpc.Context`, `hmrpc.ContextError`; read with `hmrpc.ErrorContext` |
 | `hmerr.XMLRPCFault`, `hmerr.XMLRPCFaultCode` | `hmrpc.Fault`, `hmrpc.FaultCode` |
 | `hmerr.FaultFromError` | `hmrpc.FaultFrom` |

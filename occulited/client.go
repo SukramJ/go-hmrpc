@@ -551,34 +551,13 @@ func (e *APIError) Unwrap() error {
 }
 
 // ErrScopeMissing matches every [*ScopeMissingError] under [errors.Is].
-var ErrScopeMissing = errors.New("occulited: credential scope missing")
+// It is [hmrpc.ErrScopeMissing].
+var ErrScopeMissing = hmrpc.ErrScopeMissing
 
 // ScopeMissingError reports that the box refused an operation because the
-// credential lacks the scope it needs. The box is up and the request was
-// well formed; only a credential with the scope can change the answer, so
-// a caller does not retry.
-type ScopeMissingError struct {
-	// Scope is the scope the box named ("rpc:operate", "power", …).
-	Scope string
-	// Operation is what was refused (an RPC method or an endpoint), for logs.
-	Operation string
-}
-
-// Error implements error.
-func (e *ScopeMissingError) Error() string {
-	if e.Operation == "" {
-		return "occulited: credential lacks scope " + e.Scope
-	}
-	return "occulited: " + e.Operation + ": credential lacks scope " + e.Scope
-}
-
-// Is makes every ScopeMissingError match [ErrScopeMissing] and
-// [hmrpc.ErrPermissionDenied]: a missing scope is a privilege mismatch, so
-// a caller that already treats a permission denial as final treats this
-// one the same way.
-func (e *ScopeMissingError) Is(target error) bool {
-	return target == ErrScopeMissing || target == hmrpc.ErrPermissionDenied
-}
+// credential lacks the scope it needs. It is [hmrpc.ScopeMissingError], so
+// a consumer can match it without importing this package.
+type ScopeMissingError = hmrpc.ScopeMissingError
 
 type errorBody struct {
 	Error   string          `json:"error"`
