@@ -103,7 +103,7 @@ func TestTierRefusalBecomesAMissingScope(t *testing.T) {
 	if again := occulited.ClassifyFault(err); again != err { //nolint:errorlint // identity is the assertion
 		t.Errorf("a classified refusal was wrapped again: %v", again)
 	}
-	if sm.Error() != "occulited: setValue: credential lacks scope rpc:operate" {
+	if sm.Error() != "setValue: credential lacks scope rpc:operate" {
 		t.Errorf("message %q", sm.Error())
 	}
 }

@@ -11,6 +11,7 @@ call's protocol, method, host and interface. Match with `errors.Is` /
 | --- | --- | --- |
 | `ErrAuthFailure` | credentials rejected or session expired | HTTP 401; JSON-RPC session invalid |
 | `ErrPermissionDenied` | authenticated, privilege level too low | JSON-RPC error code 400 |
+| `ErrScopeMissing` | the token lacks the scope the operation needs; matched by every `*ScopeMissingError` (`Scope`, `Operation`), which also matches `ErrPermissionDenied` | openccu-lite: HTTP 403 naming a scope, a proxy tier refusal ([occulited.md](./occulited.md)) |
 | `ErrNoConnection` | the remote could not be reached, or the connection broke | DNS, TCP, TLS errors; resets |
 | `ErrReplyLost` | the request was written, the reply never arrived; wraps `ErrNoConnection` | timeout or reset after the write |
 | `ErrClientException` | the remote answered with an error | every `*hmrpc.Fault`; unexpected HTTP status |

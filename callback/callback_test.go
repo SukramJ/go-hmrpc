@@ -188,6 +188,36 @@ func TestMalformedCallbacksAreFaults(t *testing.T) {
 	}
 }
 
+// TestLenientArgumentsAreDeliveredEmpty pins the other side: the methods
+// that read their string arguments leniently deliver a call whose interface
+// id has the wrong kind, with the id empty, instead of answering a fault
+// the interface process would count against the client.
+func TestLenientArgumentsAreDeliveredEmpty(t *testing.T) {
+	cases := map[string][]value.Value{
+		"deleteDevices":               {value.Int(1), value.Array{s("A")}},
+		"readdedDevice":               {value.Int(1), value.Array{s("A")}},
+		"updateDevice":                {value.Int(1), s("A"), value.Int(0)},
+		"replaceDevice":               {value.Int(1), s("A"), s("B")},
+		"firmwareUpdateStatusChanged": {value.Int(1), s("A"), value.Int(0)},
+		"error":                       {value.Int(1), value.Int(1), s("boom")},
+		"listDevices":                 {value.Int(1)},
+	}
+	for method, params := range cases {
+		t.Run(method, func(t *testing.T) {
+			r := &recorder{}
+			if _, err := callback.NewMux(r).ServeRPC(context.Background(), method, params); err != nil {
+				t.Fatalf("fault: %v", err)
+			}
+			if len(r.calls) != 1 || r.calls[0].name != method {
+				t.Fatalf("handler calls = %v, want one %s", r.calls, method)
+			}
+			if id := r.calls[0].args[0]; id != "" {
+				t.Fatalf("interface id = %v, want empty", id)
+			}
+		})
+	}
+}
+
 func TestArityFaultIsAGeneralFault(t *testing.T) {
 	_, err := callback.NewMux(&recorder{}).ServeRPC(context.Background(), "event", nil)
 	if f, ok := errors.AsType[*hmrpc.Fault](err); !ok || f.Code != hmrpc.FaultGeneral {
