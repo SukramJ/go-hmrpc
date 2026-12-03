@@ -8,6 +8,16 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `ccu.Connection` connects an openccu-lite box (`SystemLite`,
+  `Config.Lite`). It reads the box's event stream instead of registering:
+  the first hello runs `BeforeRegister`, interface messages and a closed
+  stream move the interface states, and every reconnect, resync and
+  interface restart runs `AfterReconnect`. Stream values are typed from
+  the parameter's VALUES description, read once per channel through the
+  proxy (`Lite.TypeValue` replaces it); new devices are described through
+  the proxy before `NewDevices`; firmware messages reach a
+  `FirmwareStateHandler`. `make lite-live` runs it against a test box.
+
 - `ccu.Connection` connects CUxD and Homegear. An interface whose URL has
   the scheme `xmlrpc_bin://` (the CCU's own notation in its interface
   list) is called over BIN-RPC, announced the receiver's BIN-RPC callback
