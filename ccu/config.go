@@ -177,9 +177,9 @@ const binrpcScheme = "xmlrpc_bin"
 // and the path VirtualDevices serves under (OpenCCU
 // buildroot-external/overlay/base/etc/config_templates/InterfacesList.xml:10).
 // The TLS ports serve the same processes (docs/xmlrpc.md, "Wire facts").
-// CUxD is the add-on's own BIN-RPC server: the CCU's interface list names
-// it xmlrpc_bin://127.0.0.1:8701 once the add-on is installed, and port
-// 8701 answers from the LAN (docs/ccu.md, "Wire facts"). HmIP-Wired has no
+// CUxD is the add-on's own BIN-RPC server on port 8701, where the golden
+// corpus hmrpctest/golden/binrpc/CUxD was captured (docs/ccu.md, "Wire
+// facts"). HmIP-Wired has no
 // entry: its endpoint is not part of that configuration, so a consumer
 // names it.
 var defaultEndpoints = map[string]defaultEndpoint{
@@ -238,6 +238,17 @@ func isBINRPC(rawURL string) bool {
 	return ok && strings.EqualFold(scheme, binrpcScheme)
 }
 
+// validHostPort reports whether addr is host:port with a host and a port
+// in 1..65535, and nothing else.
+func validHostPort(addr string) bool {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil || host == "" || strings.ContainsAny(host, "/?#@") {
+		return false
+	}
+	n, err := strconv.Atoi(port)
+	return err == nil && n > 0 && n <= 65535
+}
+
 // binrpcAddr returns the host:port of a BIN-RPC endpoint URL.
 func binrpcAddr(rawURL string) string {
 	_, addr, _ := strings.Cut(rawURL, "://")
@@ -283,6 +294,7 @@ func (cfg *Config) validate() ([]string, error) {
 	urls := make([]string, 0, len(cfg.Interfaces))
 	names := make(map[string]struct{}, len(cfg.Interfaces))
 	ids := make(map[string]struct{}, len(cfg.Interfaces))
+	endpoints := make(map[string]string, len(cfg.Interfaces))
 	for _, itf := range cfg.Interfaces {
 		if itf.Name == "" {
 			return fail("interface without a name")
@@ -312,7 +324,7 @@ func (cfg *Config) validate() ([]string, error) {
 			}
 		}
 		if isBINRPC(u) {
-			if _, _, err := net.SplitHostPort(binrpcAddr(u)); err != nil {
+			if !validHostPort(binrpcAddr(u)) {
 				return fail("interface %q: URL %q is not xmlrpc_bin://host:port", itf.Name, u)
 			}
 			if !cfg.Receiver.BINRPCAddr().IsValid() {
@@ -327,6 +339,12 @@ func (cfg *Config) validate() ([]string, error) {
 				return fail("interface %q speaks XML-RPC, but the receiver has no XML-RPC listener", itf.Name)
 			}
 		}
+		// One process registered twice under the same callback URL: the
+		// second registration's deinit before init removes the first.
+		if prev, dup := endpoints[strings.ToLower(u)]; dup {
+			return fail("interfaces %q and %q share the endpoint %s; list the process once", prev, itf.Name, u)
+		}
+		endpoints[strings.ToLower(u)] = itf.Name
 		urls = append(urls, u)
 	}
 	return urls, nil

@@ -7,11 +7,13 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"sukramj.dev/go-hmrpc/callback"
 	"sukramj.dev/go-hmrpc/receiver"
+	"sukramj.dev/go-hmrpc/value"
 )
 
 // liveStart starts cfg against a live system and waits until every
@@ -151,6 +153,18 @@ func TestConnectionLiveCUxDFirewallUnnoticedWithoutSupervision(t *testing.T) {
 	w.none(t, m, "connection loss with supervision off", anyLost)
 }
 
+// listDevicesRecorder counts the listDevices requests of an interface
+// process.
+type listDevicesRecorder struct {
+	callback.Unimplemented
+	n atomic.Int64
+}
+
+func (r *listDevicesRecorder) ListDevices(context.Context, string) ([]value.Value, error) {
+	r.n.Add(1)
+	return nil, nil
+}
+
 // A Homegear instance (HMRPC_LIVE_HOMEGEAR=<host>, `make homegear-live`):
 // registered without readiness, JSON-RPC or ReGa, kept by its PONG, and
 // registered again on request. It registers a callback and nothing else.
@@ -161,10 +175,11 @@ func TestConnectionLiveHomegear(t *testing.T) {
 	}
 	r := liveReceiver(t, receiver.Config{XMLRPC: &receiver.Listen{}})
 	pol := livePolicy()
+	asked := &listDevicesRecorder{}
 	c, w := liveStart(t, Config{
 		Name: "hmrpclivehg", SystemType: SystemHomegear, Host: host,
 		Interfaces: []Interface{{Name: "Homegear"}},
-		Receiver:   r, Handler: callback.Unimplemented{}, Policy: pol,
+		Receiver:   r, Handler: asked, Policy: pol,
 	}, "Homegear")
 	check := pol.Supervision.CheckInterval
 
@@ -174,6 +189,9 @@ func TestConnectionLiveHomegear(t *testing.T) {
 		w.none(t, m, "connection loss", anyLost)
 		w.none(t, m, "missed PONG", func(e Event) bool { _, ok := e.(PongMissed); return ok })
 		w.none(t, m, "readiness on Homegear", func(e Event) bool { _, ok := e.(ReadinessChanged); return ok })
+		if n := asked.n.Load(); n == 0 {
+			t.Fatal("Homegear did not ask for listDevices after init")
+		}
 	})
 
 	t.Run("reconnect on request", func(t *testing.T) {

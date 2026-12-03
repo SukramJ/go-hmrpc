@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"sukramj.dev/go-hmrpc/callback"
+	"sukramj.dev/go-hmrpc/receiver"
 	"sukramj.dev/go-hmrpc/value"
 )
 
@@ -235,5 +236,61 @@ func TestStartRefusesAnXMLRPCRouteTakenAndReleasesTheBINRPCRoutes(t *testing.T) 
 	}
 	if err := cfg.Receiver.RegisterBINRPC("test-CUxD", callback.Unimplemented{}); err != nil {
 		t.Fatalf("BIN-RPC route left registered: %v", err)
+	}
+}
+
+func TestConfigRefusesMalformedBINRPCAddressesAndSharedEndpoints(t *testing.T) {
+	f := newFakeCCU(t, "HmIP-RF")
+	for _, u := range []string{"xmlrpc_bin://ccu:", "xmlrpc_bin://:8701", "xmlrpc_bin://ccu:8701/x", "xmlrpc_bin://ccu:0", "xmlrpc_bin://ccu:99999"} {
+		cfg := testConfig(t, f, newBothReceiver(t), callback.Unimplemented{}, nil)
+		cfg.Interfaces = []Interface{{Name: "CUxD", URL: u}}
+		if _, err := New(cfg); !errors.Is(err, ErrInvalidConfig) {
+			t.Errorf("%s accepted: %v", u, err)
+		}
+	}
+	hg := homegearConfig(t, f, nil)
+	hg.Interfaces = []Interface{{Name: "Homegear"}, {Name: "Homegear-2"}}
+	if _, err := New(hg); !errors.Is(err, ErrInvalidConfig) || !strings.Contains(err.Error(), "share the endpoint") {
+		t.Fatalf("two Homegear interfaces on one endpoint: %v", err)
+	}
+	hg = homegearConfig(t, f, nil)
+	hg.JSONRPCPort = 80
+	if _, err := New(hg); !errors.Is(err, ErrInvalidConfig) {
+		t.Fatalf("JSONRPCPort on Homegear: %v", err)
+	}
+}
+
+func TestBINRPCCallbackHostIsRoutedTowardTheBINRPCEndpoint(t *testing.T) {
+	f := newFakeCCU(t, "HmIP-RF")
+	p := f.addBINProc(t, "CUxD")
+	// No advertised host: the callback host is the local address routed
+	// toward the BIN-RPC endpoint, not toward Config.Host.
+	r := startReceiver(t, receiver.Config{XMLRPC: &receiver.Listen{Host: "127.0.0.1"}, BINRPC: &receiver.Listen{Host: "127.0.0.1"}})
+	cfg := testConfig(t, f, r, callback.Unimplemented{}, nil)
+	cfg.Host = "ccu.invalid"
+	cfg.JSONRPCPort = 0
+	cfg.SystemType = SystemHomegear // no WebUI on ccu.invalid
+	cfg.Interfaces = []Interface{{Name: "CUxD", URL: p.url()}}
+	c := startConn(t, cfg)
+	eventually(t, "CUxD connected", stateIs(c, "CUxD", StateConnected))
+}
+
+func TestStartReleasesEarlierBINRPCRoutesWhenALaterOneIsTaken(t *testing.T) {
+	f := newFakeCCU(t)
+	f.addBINProc(t, "CUxD")
+	f.addBINProc(t, "Zeta")
+	cfg := testConfig(t, f, newBothReceiver(t), callback.Unimplemented{}, nil)
+	if err := cfg.Receiver.RegisterBINRPC("test-Zeta", callback.Unimplemented{}); err != nil {
+		t.Fatal(err)
+	}
+	c, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Start(t.Context()); err == nil {
+		t.Fatal("Start succeeded with a BIN-RPC route taken")
+	}
+	if err := cfg.Receiver.RegisterBINRPC("test-CUxD", callback.Unimplemented{}); err != nil {
+		t.Fatalf("earlier BIN-RPC route left registered: %v", err)
 	}
 }

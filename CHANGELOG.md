@@ -14,7 +14,8 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   URL and routed by its interface id; `DefaultURL` gives CUxD
   `xmlrpc_bin://<host>:8701`. `SystemHomegear` registers, supervises and
   recovers as on a CCU without the readiness gate, JSON-RPC and ReGa;
-  `DefaultHomegearURL` gives port 2001, or 2002 with TLS. CUxD and Homegear
+  `DefaultHomegearURL` gives port 2001, or 2002 with TLS. Two interfaces
+  with the same endpoint are refused. CUxD and Homegear
   both answer `ping` with the PONG the supervision counts (measured).
   `make ccu-live` adds a CUxD run, `make homegear-live` a Homegear run.
 
