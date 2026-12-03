@@ -6,6 +6,8 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-03
+
 ### Added
 
 - Root package `hmrpc`: the error model (sentinels including `ErrReplyLost`
@@ -23,6 +25,31 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   citations in comments and Markdown, resolvable Markdown links and
   references.
 - Developer documentation: architecture, provenance rule, test strategy.
+- Package `xmlrpc`: XML-RPC as the Homematic interface processes speak it.
+  It has a codec (ISO-8859-1 on the wire; ISO-8859-1 and UTF-8 accepted),
+  a `Client` for calls into HmIP-RF, BidCos-RF, BidCos-Wired and
+  VirtualDevices, and a `Server` for the callbacks a CCU sends back.
+- Package `binrpc`: the BIN-RPC codec, client and server. CUxD speaks
+  BIN-RPC, and interface processes use it for callbacks registered with an
+  `xmlrpc_bin://` URL.
+- Package `jsonrpc`: a client for the CCU WebUI's JSON-RPC API.
+  - It manages the session: login, renewal, re-login when the session goes
+    stale, logout of an abandoned session, and back-off after a rejected
+    login.
+  - `Methods` lists the CCU's full method table; `Client.Call` reaches any
+    of those methods, and the common namespaces also have typed methods.
+  - `RunScript` and `RunScriptJSON` run any ReGa script.
+- Package `callback`: the `Handler` for the methods a CCU calls on a client
+  registered with `init`. `NewMux` lets the XML-RPC or BIN-RPC server
+  serve it.
+- Package `occulited`: the client for an openccu-lite box's HTTP API.
+  - It covers the XML-RPC proxy for each interface, the event and metadata
+    streams, the metadata and system APIs, and client pairing with its
+    six-digit code.
+- Protocol references in `docs/`: `xmlrpc.md`, `binrpc.md`, `jsonrpc.md`,
+  `callback.md`, `occulited.md` and the generated `methods.md`.
+  `MIGRATION.md` maps openccu-loom's transports and callback server onto
+  this module.
 - Package `hmrpctest`: the embedded golden corpus, 87 exchanges captured
   from a live CCU (BidCoS-RF, HmIP-RF and VirtualDevices over
   XML-RPC, the JSON-RPC API, and an openccu-lite box's HTTP API and XML-RPC
