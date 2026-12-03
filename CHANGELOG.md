@@ -52,6 +52,12 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The JSON-RPC and XML-RPC clients use a transport of their own instead of
+  `http.DefaultTransport`, as the openccu-lite client already did. Any
+  `CloseIdleConnections` on the shared transport elsewhere in the process
+  (`httptest.Server.Close` calls it) could cut an in-flight call, which
+  then failed as a lost reply.
+
 - Captured channel addresses keep their channel number and their device's
   pseudonym; before, each channel address was pseudonymised as a whole,
   which scrambled the number and cut the tie to its device.

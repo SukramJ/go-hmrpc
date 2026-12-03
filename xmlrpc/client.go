@@ -16,6 +16,7 @@ import (
 	"time"
 
 	hmrpc "sukramj.dev/go-hmrpc"
+	"sukramj.dev/go-hmrpc/internal/httpx"
 	"sukramj.dev/go-hmrpc/internal/sendtrack"
 	"sukramj.dev/go-hmrpc/value"
 )
@@ -73,7 +74,7 @@ func NewClient(rawURL string, opts ...Option) (*Client, error) {
 	c := &Client{
 		url:      rawURL,
 		host:     u.Host,
-		hc:       &http.Client{Timeout: DefaultTimeout},
+		hc:       &http.Client{Timeout: DefaultTimeout, Transport: httpx.OwnTransport()},
 		observer: hmrpc.NopObserver{},
 		limit:    DefaultResponseLimit,
 	}
