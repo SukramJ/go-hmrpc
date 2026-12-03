@@ -384,3 +384,22 @@ func TestLimitPerMethodKeepsTheFirstOfEach(t *testing.T) {
 		t.Fatalf("names %v", names)
 	}
 }
+
+func TestCUxDWritesAreGuardedAndEndOff(t *testing.T) {
+	last := map[string]value.Value{}
+	for _, w := range cuxdWrites {
+		guardCUxDWrite(w)
+		last[w.address+" "+w.parameter] = w.v
+	}
+	for k, v := range last {
+		if v != value.Bool(false) && v != value.Double(0) {
+			t.Errorf("%s is left at %v", k, v)
+		}
+	}
+	defer func() {
+		if recover() == nil {
+			t.Fatal("a write to an unsanctioned channel was not refused")
+		}
+	}()
+	guardCUxDWrite(cuxdWrite{address: "CUX2800001:1", parameter: "STATE", v: value.Bool(true)})
+}

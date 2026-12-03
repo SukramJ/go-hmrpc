@@ -195,7 +195,7 @@ func main() {
 	cred := flag.String("cred", "", "file with CCU_USER= and CCU_PASS= lines")
 	out := flag.String("out", "hmrpctest/golden", "fixture directory")
 	ca := flag.String("ca", "", "PEM file with the CCU's HTTPS certificate (needed for json)")
-	only := flag.String("only", "xml,json", "comma-separated parts to capture: xml, bin (CUxD), json, callback (registers with init, sends ping, deregisters), write (switches the sanctioned channel on and off), or lite alone (an openccu-lite box; -cred names its token file)")
+	only := flag.String("only", "xml,json", "comma-separated parts to capture: xml, bin (CUxD), json, callback (registers with init, sends ping, deregisters), cuxdwrite (with callback: switches the virtual CUxD test devices and back), write (switches the sanctioned channel on and off), or lite alone (an openccu-lite box; -cred names its token file)")
 	flag.Parse()
 	if *ca != "" {
 		t, err := caTransport(*ca)
@@ -273,11 +273,11 @@ func capture(host, credFile, outDir, only string) error {
 	}
 	if on("callback") {
 		err := r.callbacks(host, []cbTarget{
-			{"BidCoS-RF", "http://" + host + ":2001/", false},
-			{"BidCos-Wired", "http://" + host + ":2000/", false},
-			{"HmIP-RF", "http://" + host + ":2010/", false},
-			{"VirtualDevices", "http://" + host + ":9292/groups", false},
-			{"CUxD", net.JoinHostPort(host, "8701"), true},
+			{"BidCoS-RF", "http://" + host + ":2001/", false, false},
+			{"BidCos-Wired", "http://" + host + ":2000/", false, false},
+			{"HmIP-RF", "http://" + host + ":2010/", false, false},
+			{"VirtualDevices", "http://" + host + ":9292/groups", false, false},
+			{"CUxD", net.JoinHostPort(host, "8701"), true, on("cuxdwrite")},
 		})
 		if err != nil {
 			return err

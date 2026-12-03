@@ -51,6 +51,7 @@ every captured CUxD request and answer byte for byte.
 
 | Fact | Witness |
 | --- | --- |
+| A double is carried as mantissa·2^exponent/2^30, so a level set to 0.3 comes back from CUxD as 0.2999999998137355. | `callback-binrpc/CUxD/system.multicall_6` |
 | CUxD does not serve `system.multicall`: it answers fault -1, "unknown method name". It sends its own events as `system.multicall`, though. | `binrpc/CUxD/system.multicall`, `callback-binrpc/CUxD/system.multicall` |
 | A CCU exposes no BIN-RPC listener of its own to the network: on OpenCCU port 2001 is lighttpd proxying XML-RPC over HTTP to rfd on 127.0.0.1:32001. CUxD (8701) is the one BIN-RPC server a client reaches. | OpenCCU `buildroot-external/overlay/base/etc/lighttpd/conf.d/webui_remoteapi.conf:118-126` |
 
