@@ -20,6 +20,7 @@ module and its consumers. The decision behind it is openccu-loom
 | `jsonrpc` | CCU JSON-RPC client: login, renewal, logout, method table | present ([jsonrpc.md](./jsonrpc.md)) |
 | `proc` | typed client for the interface-process methods (`listDevices`, `getParamsetDescription`, `setValue`, `getLinks`, …) on top of `hmrpc.Caller`, over XML-RPC and BIN-RPC | present ([proc.md](./proc.md)) |
 | `callback` | the callback interface a CCU calls (`event`, `newDevices`, `deleteDevices`, `updateDevice`, `replaceDevice`, `readdedDevice`, `listDevices`, `error`, `system.listMethods`, `system.multicall`), served over XML-RPC and BIN-RPC | present ([callback.md](./callback.md)) |
+| `reliability` | circuit breaker, retrier, priority throttle and read coalescer, composed around any `hmrpc.Caller`; decisions rest on the catalogue (`ResendSafe`, `Effect`) and on `FaultCode.Transient` | present ([reliability.md](./reliability.md)) |
 | `rega` | ReGa scripts over `/tclrega.exe` (port 8181, TLS 48181) with completion detection | present ([rega.md](./rega.md)) |
 | `occulited` | openccu-lite HTTP API client, event and metadata streams, pairing code | present ([occulited.md](./occulited.md)) |
 | `hmrpctest` | test doubles, the golden-fixture loader, the conformance suite | present: the golden corpus (`Exchanges`, `Golden`), `NewFixtureServer`, `Check` / `Conformance` |
@@ -46,6 +47,8 @@ callback ── xmlrpc ── binrpc ── jsonrpc ── occulited
 - `proc` imports only `hmrpc` and `value` and works through any
   `hmrpc.Caller`; it decodes the wire shape of descriptions and leaves their
   interpretation to the consumer.
+- `reliability` imports only `hmrpc` and `value` and wraps any
+  `hmrpc.Caller`.
 - Nothing imports a consumer, and nothing outside the standard library.
 
 ## The line between the module and its consumers
@@ -59,7 +62,7 @@ is the design, accepted with openccu-loom ADR 0094; the packages `ccu`,
 | Concern | Where it lives |
 | --- | --- |
 | Which central a callback belongs to | the module routes by a name the consumer chooses; it never reads the consumer's model |
-| Retry, breaker, throttle, reconnect | the module, with the consumer's numbers; defaults are openccu-loom's operating values |
+| Retry, breaker, throttle, reconnect | the module, with the consumer's numbers; defaults are openccu-loom's operating values. Retry, breaker, throttle and coalescing are in `reliability`; reconnect follows with `ccu` |
 | TLS, proxies, timeouts | the consumer passes an `*http.Client`, a `*tls.Config` or a dialer |
 | Boot order, value reseed after a reconnect | the consumer, through the `BeforeRegister` and `AfterReconnect` hooks |
 | Presenting connection state to a person | the consumer, from the typed state the module reports |

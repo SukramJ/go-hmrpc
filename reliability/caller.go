@@ -1,0 +1,192 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 SukramJ.
+
+package reliability
+
+import (
+	"context"
+
+	hmrpc "sukramj.dev/go-hmrpc"
+	"sukramj.dev/go-hmrpc/value"
+)
+
+// Option configures [Wrap].
+type Option func(*options)
+
+type options struct {
+	policy       Policy
+	stateChange  []StateListener
+	coalesceHook CoalesceHook
+}
+
+// WithPolicy replaces [DefaultPolicy].
+func WithPolicy(p Policy) Option {
+	return func(o *options) { o.policy = p }
+}
+
+// WithStateListener adds a listener for the breaker's state changes.
+func WithStateListener(l StateListener) Option {
+	return func(o *options) { o.stateChange = append(o.stateChange, l) }
+}
+
+// WithCoalesceHook sets the hook told about every call that joins an
+// identical read in flight.
+func WithCoalesceHook(h CoalesceHook) Option {
+	return func(o *options) { o.coalesceHook = h }
+}
+
+// Caller is an [hmrpc.Caller] that sends every call through the
+// reliability primitives:
+//
+//	coalescer → breaker → retrier → throttle → next
+//
+// The coalescer comes first, so callers that join an identical read in
+// flight hold no throttle permit and count once against the breaker. The
+// breaker sees one outcome per call, not per attempt. The throttle permit
+// is held per attempt and returned before each backoff, so a call that
+// backs off does not block the calls behind it.
+//
+// A method in [Policy.ControlMethods] passes the breaker in every state
+// and uses the control throttle; a method the catalogue marks
+// [hmrpc.EffectRead] uses the read throttle and is coalesced; every other
+// method uses the write throttle. [CallOptions] in the call's context set
+// the priority and the address.
+type Caller struct {
+	next      hmrpc.Caller
+	control   map[string]struct{}
+	breaker   *Breaker
+	retrier   *Retrier
+	read      *Throttle
+	write     *Throttle
+	ctrl      *Throttle
+	coalescer *Coalescer
+}
+
+var _ hmrpc.Caller = (*Caller)(nil)
+
+// Wrap returns a [Caller] around next with [DefaultPolicy] unless an
+// option replaces it.
+func Wrap(next hmrpc.Caller, opts ...Option) *Caller {
+	o := options{policy: DefaultPolicy()}
+	for _, opt := range opts {
+		opt(&o)
+	}
+	p := o.policy
+	c := &Caller{
+		next:    next,
+		control: make(map[string]struct{}, len(p.ControlMethods)),
+		breaker: NewBreaker(p.Breaker),
+		read:    NewThrottle(p.Throttle.Read),
+		write:   NewThrottle(p.Throttle.Write),
+		ctrl:    NewThrottle(p.Throttle.Control),
+	}
+	for _, m := range p.ControlMethods {
+		c.control[m] = struct{}{}
+	}
+	for _, l := range o.stateChange {
+		c.breaker.OnStateChange(l)
+	}
+	c.retrier = NewRetrier(p.Retry, c.breaker)
+	if p.Coalesce {
+		c.coalescer = NewCoalescer(o.coalesceHook)
+	}
+	return c
+}
+
+// Call implements [hmrpc.Caller].
+func (c *Caller) Call(ctx context.Context, method string, params ...value.Value) (value.Value, error) {
+	opts := CallOptionsFrom(ctx)
+	_, isControl := c.control[method]
+	info, known := hmrpc.LookupMethod(method)
+	isRead := known && info.Effect == hmrpc.EffectRead
+
+	throttle := c.write
+	switch {
+	case isControl:
+		throttle = c.ctrl
+	case isRead:
+		throttle = c.read
+	}
+
+	exec := func(ctx context.Context) (value.Value, error) {
+		var out value.Value
+		attempt := func(ctx context.Context, _ int) error {
+			acquire := throttle.Acquire
+			if opts.Supersede {
+				acquire = throttle.AcquireSuperseding
+			}
+			if err := acquire(ctx, opts.Priority, opts.Address); err != nil {
+				return err
+			}
+			defer throttle.Release()
+			v, err := c.next.Call(ctx, method, params...)
+			if err != nil {
+				return err
+			}
+			out = v
+			return nil
+		}
+		var err error
+		if isControl {
+			// A control call passes the breaker, and so does not wait for
+			// it either: it is what re-establishes the link.
+			err = c.retrier.do(ctx, method, nil, attempt)
+		} else {
+			err = c.breaker.Do(ctx, opts.Priority, func(ctx context.Context) error {
+				return c.retrier.Do(ctx, method, attempt)
+			})
+		}
+		return out, err
+	}
+
+	if c.coalescer != nil && isRead && !isControl {
+		return c.coalescer.Do(ctx, CoalesceKey(method, params), exec)
+	}
+	return exec(ctx)
+}
+
+// Purge cancels the calls queued for any of addrs in every throttle; each
+// fails with [ErrSuperseded]. It returns the number of cancelled calls.
+func (c *Caller) Purge(addrs ...string) int {
+	return c.read.Purge(addrs...) + c.write.Purge(addrs...) + c.ctrl.Purge(addrs...)
+}
+
+// Close releases every waiting call with [ErrThrottleClosed] or
+// [ErrCoalescerCleared] and refuses further calls. It does not close next.
+func (c *Caller) Close() {
+	if c.coalescer != nil {
+		c.coalescer.Clear()
+	}
+	c.read.Close()
+	c.write.Close()
+	c.ctrl.Close()
+}
+
+// Breaker returns the circuit breaker.
+func (c *Caller) Breaker() *Breaker { return c.breaker }
+
+// Stats is a snapshot of every primitive of a [Caller].
+type Stats struct {
+	Breaker   BreakerStats
+	Retry     RetryStats
+	Read      ThrottleStats
+	Write     ThrottleStats
+	Control   ThrottleStats
+	Coalescer CoalescerStats
+}
+
+// Stats returns a snapshot of every primitive's counters. Coalescer is
+// zero when coalescing is off.
+func (c *Caller) Stats() Stats {
+	s := Stats{
+		Breaker: c.breaker.Stats(),
+		Retry:   c.retrier.Stats(),
+		Read:    c.read.Stats(),
+		Write:   c.write.Stats(),
+		Control: c.ctrl.Stats(),
+	}
+	if c.coalescer != nil {
+		s.Coalescer = c.coalescer.Stats()
+	}
+	return s
+}
