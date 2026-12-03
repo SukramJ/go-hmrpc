@@ -1,0 +1,469 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 SukramJ.
+
+package receiver
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
+	"net"
+	"net/http"
+	"net/netip"
+	"slices"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"sukramj.dev/go-hmrpc/binrpc"
+	"sukramj.dev/go-hmrpc/callback"
+	"sukramj.dev/go-hmrpc/xmlrpc"
+)
+
+// DefaultShutdownTimeout bounds the graceful part of [Receiver.Close].
+const DefaultShutdownTimeout = 5 * time.Second
+
+// The XML-RPC listener's HTTP timeouts. ReadHeaderTimeout alone bounds
+// only the header phase; a slow body or an idle keep-alive would hold the
+// socket otherwise. They are generous next to a LAN callback.
+const (
+	httpReadHeaderTimeout = 5 * time.Second
+	httpReadTimeout       = 30 * time.Second
+	httpWriteTimeout      = 30 * time.Second
+	httpIdleTimeout       = 60 * time.Second
+)
+
+// Lifecycle errors.
+var (
+	// ErrStarted is returned by a second [Receiver.Start].
+	ErrStarted = errors.New("receiver: already started")
+	// ErrClosed is returned by [Receiver.Start] after [Receiver.Close].
+	ErrClosed = errors.New("receiver: closed")
+	// ErrNoHost is returned by the URL methods when neither the call nor
+	// [Config.AdvertisedHost] names a host.
+	ErrNoHost = errors.New("receiver: no advertised host")
+)
+
+// Config configures a [Receiver]. At least one listener is required.
+type Config struct {
+	// XMLRPC binds the XML-RPC over HTTP listener; nil leaves it out.
+	XMLRPC *Listen
+	// BINRPC binds the BIN-RPC over TCP listener; nil leaves it out.
+	BINRPC *Listen
+	// AdvertisedHost is the host put into callback URLs when the caller
+	// names none: the address a CCU reaches this process at, which differs
+	// from the bind host behind NAT or in a container.
+	AdvertisedHost string
+	// PeerAllowlist, when set, admits only connections whose source IP lies
+	// in one of the prefixes it reports. It is called once per connection,
+	// not sampled at construction: the set of CCUs allowed to call back
+	// changes while the process runs (a CCU added, a DHCP lease moved), and
+	// a boot-time snapshot would drop those peers until a restart. It runs
+	// on the accept path and must not block. Nil, or a func reporting no
+	// prefixes, admits every peer.
+	PeerAllowlist func() []netip.Prefix
+	// MaxConnections caps the connections each listener serves at once;
+	// zero or less means no cap.
+	MaxConnections int
+	// RequestLimit bounds a request in bytes on both listeners; zero or
+	// less keeps each protocol's default.
+	RequestLimit int64
+	// BINRPCIOTimeout bounds each read and write on a BIN-RPC connection
+	// and its idle time between requests; zero or less keeps
+	// binrpc.DefaultServerIOTimeout.
+	BINRPCIOTimeout time.Duration
+	// ShutdownTimeout bounds the graceful part of Close; zero or less keeps
+	// [DefaultShutdownTimeout].
+	ShutdownTimeout time.Duration
+	// Fallback serves XML-RPC listener requests whose path is neither
+	// /RPC2/... nor /, such as a health probe the caller exposes on the
+	// callback port. Nil answers them 404.
+	Fallback http.Handler
+	// Logger receives listener diagnostics. Nil logs nothing.
+	Logger *slog.Logger
+}
+
+// Receiver owns the callback listeners of one process. Its methods are
+// safe for concurrent use.
+//
+// Goroutines: [Receiver.Start] starts one serving goroutine per configured
+// listener, which serves each connection on a goroutine of its own, and a
+// context watcher that calls Close when the Start context ends.
+// [Receiver.Close] stops all of them and returns once they have returned.
+type Receiver struct {
+	logger          *slog.Logger
+	advertisedHost  string
+	fallback        http.Handler
+	shutdownTimeout time.Duration
+
+	xmlrpcLn   net.Listener // nil when not configured
+	xmlrpcAddr netip.AddrPort
+	httpSrv    *http.Server
+	binrpcLn   net.Listener // nil when not configured
+	binrpcAddr netip.AddrPort
+	binSrv     *binrpc.Server
+
+	mu           sync.RWMutex
+	xmlrpcRoutes map[string]*xmlrpcRoute
+	binrpcRoutes map[string]*route
+	started      bool
+	closed       bool
+	stopWatch    func() bool
+	serveErrs    []error
+
+	wg        sync.WaitGroup
+	closeOnce sync.Once
+	closeErr  error
+
+	xmlrpcRequests   atomic.Int64
+	xmlrpcUnroutable atomic.Int64
+	binrpcCalls      atomic.Int64
+	binrpcUnroutable atomic.Int64
+	requestLimit     int64
+}
+
+// New validates cfg and binds the configured listeners, so their effective
+// addresses are known before [Receiver.Start].
+func New(cfg Config) (*Receiver, error) {
+	if cfg.XMLRPC == nil && cfg.BINRPC == nil {
+		return nil, errors.New("receiver: Config names no listener")
+	}
+	for _, l := range []*Listen{cfg.XMLRPC, cfg.BINRPC} {
+		if l == nil {
+			continue
+		}
+		if err := l.validate(); err != nil {
+			return nil, err
+		}
+	}
+	r := &Receiver{
+		logger:          cfg.Logger,
+		advertisedHost:  cfg.AdvertisedHost,
+		fallback:        cfg.Fallback,
+		shutdownTimeout: cfg.ShutdownTimeout,
+		xmlrpcRoutes:    make(map[string]*xmlrpcRoute),
+		binrpcRoutes:    make(map[string]*route),
+		requestLimit:    cfg.RequestLimit,
+	}
+	if r.logger == nil {
+		r.logger = slog.New(slog.DiscardHandler)
+	}
+	if r.shutdownTimeout <= 0 {
+		r.shutdownTimeout = DefaultShutdownTimeout
+	}
+	ctx := context.Background()
+	if cfg.XMLRPC != nil {
+		ln, err := bind(ctx, cfg.XMLRPC)
+		if err != nil {
+			return nil, fmt.Errorf("receiver: xmlrpc listen: %w", err)
+		}
+		r.xmlrpcLn = ln
+		r.xmlrpcAddr = addrPort(ln)
+		// Refuse peers first, then cap: the cap wraps the filter, so a
+		// refused peer never holds a slot.
+		wrapped := ln
+		if cfg.PeerAllowlist != nil {
+			wrapped = &peerFilterListener{Listener: wrapped, allow: cfg.PeerAllowlist, logger: r.logger}
+		}
+		if cfg.MaxConnections > 0 {
+			wrapped = newLimitListener(wrapped, cfg.MaxConnections)
+		}
+		r.xmlrpcLn = wrapped
+		r.httpSrv = &http.Server{
+			Handler:           xmlrpcRouter{r: r},
+			ReadHeaderTimeout: httpReadHeaderTimeout,
+			ReadTimeout:       httpReadTimeout,
+			WriteTimeout:      httpWriteTimeout,
+			IdleTimeout:       httpIdleTimeout,
+			ErrorLog:          slog.NewLogLogger(r.logger.Handler(), slog.LevelDebug),
+		}
+	}
+	if cfg.BINRPC != nil {
+		ln, err := bind(ctx, cfg.BINRPC)
+		if err != nil {
+			if r.xmlrpcLn != nil {
+				_ = r.xmlrpcLn.Close()
+			}
+			return nil, fmt.Errorf("receiver: binrpc listen: %w", err)
+		}
+		r.binrpcLn = ln
+		r.binrpcAddr = addrPort(ln)
+		opts := []binrpc.ServerOption{
+			binrpc.WithLogger(r.logger),
+			binrpc.WithMaxConnections(cfg.MaxConnections),
+			binrpc.WithRequestLimit(cfg.RequestLimit),
+			binrpc.WithServerIOTimeout(cfg.BINRPCIOTimeout),
+		}
+		if allow := cfg.PeerAllowlist; allow != nil {
+			opts = append(opts, binrpc.WithPeerFilter(func(a net.Addr) bool { return peerAllowed(allow, a) }))
+		}
+		r.binSrv = binrpc.NewServer(newBINRPCRouter(r), opts...)
+	}
+	return r, nil
+}
+
+// XMLRPCAddr returns the address the XML-RPC listener is bound to, with the
+// effective port; the zero value when it is not configured.
+func (r *Receiver) XMLRPCAddr() netip.AddrPort { return r.xmlrpcAddr }
+
+// BINRPCAddr returns the address the BIN-RPC listener is bound to, with the
+// effective port; the zero value when it is not configured.
+func (r *Receiver) BINRPCAddr() netip.AddrPort { return r.binrpcAddr }
+
+// Start begins serving. The receiver stops when ctx ends or on
+// [Receiver.Close], whichever comes first.
+func (r *Receiver) Start(ctx context.Context) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return ErrClosed
+	}
+	if r.started {
+		return ErrStarted
+	}
+	r.started = true
+	if r.httpSrv != nil {
+		r.wg.Go(func() {
+			if err := r.httpSrv.Serve(r.xmlrpcLn); !errors.Is(err, http.ErrServerClosed) {
+				r.serveFailed("xmlrpc", err)
+			}
+		})
+	}
+	if r.binSrv != nil {
+		r.wg.Go(func() {
+			if err := r.binSrv.Serve(r.binrpcLn); !errors.Is(err, binrpc.ErrServerClosed) {
+				r.serveFailed("binrpc", err)
+			}
+		})
+	}
+	// The shutdown runs because ctx ended, so it cannot inherit ctx: it
+	// takes a fresh timeout of its own.
+	r.stopWatch = context.AfterFunc(ctx, func() { _ = r.Close() }) //nolint:contextcheck // see above
+	return nil
+}
+
+// serveFailed records a listener that stopped on its own: its socket is
+// gone, and every callback sent to it is lost until a new Receiver binds.
+func (r *Receiver) serveFailed(listener string, err error) {
+	r.logger.Error("receiver: listener stopped", slog.String("listener", listener), slog.Any("err", err))
+	r.mu.Lock()
+	r.serveErrs = append(r.serveErrs, fmt.Errorf("receiver: %s: %w", listener, err))
+	r.mu.Unlock()
+}
+
+// Close stops the listeners: it stops accepting, lets requests in flight
+// finish within [Config.ShutdownTimeout], then closes what is left, and
+// returns once every goroutine of the receiver has returned. It reports
+// a listener that had stopped on its own or a shutdown that ran out of
+// time. Close is idempotent.
+func (r *Receiver) Close() error {
+	r.closeOnce.Do(func() { r.closeErr = r.shutdown() })
+	return r.closeErr
+}
+
+func (r *Receiver) shutdown() error {
+	r.mu.Lock()
+	r.closed = true
+	started, stop := r.started, r.stopWatch
+	r.mu.Unlock()
+	if stop != nil {
+		stop()
+	}
+	if !started {
+		for _, ln := range []net.Listener{r.xmlrpcLn, r.binrpcLn} {
+			if ln != nil {
+				_ = ln.Close()
+			}
+		}
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), r.shutdownTimeout)
+	defer cancel()
+	var errs []error
+	if r.httpSrv != nil {
+		if err := r.httpSrv.Shutdown(ctx); err != nil {
+			_ = r.httpSrv.Close()
+			errs = append(errs, fmt.Errorf("receiver: xmlrpc shutdown: %w", err))
+		}
+	}
+	if r.binSrv != nil {
+		if err := r.binSrv.Shutdown(ctx); err != nil {
+			errs = append(errs, fmt.Errorf("receiver: binrpc shutdown: %w", err))
+		}
+	}
+	r.wg.Wait()
+	r.mu.RLock()
+	errs = append(errs, r.serveErrs...)
+	r.mu.RUnlock()
+	return errors.Join(errs...)
+}
+
+// Register routes XML-RPC callbacks on /RPC2/<name> to h. name must be a
+// [ValidName] and not registered yet. Safe while serving; a request already
+// dispatched to an earlier registration of name finishes there.
+func (r *Receiver) Register(name string, h callback.Handler, opts ...RouteOption) error {
+	if r.httpSrv == nil {
+		return ErrListenerDisabled
+	}
+	if !ValidName(name) {
+		return fmt.Errorf("%w: %q (letters, digits, - and _ only)", ErrInvalidName, name)
+	}
+	rt := &xmlrpcRoute{route: newRoute(name, h, opts)}
+	rt.srv = xmlrpc.NewServer(rt.route, xmlrpc.WithLogger(r.logger), xmlrpc.WithRequestLimit(r.requestLimit))
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.xmlrpcRoutes[name]; ok {
+		return fmt.Errorf("%w: %q", ErrRouteExists, name)
+	}
+	r.xmlrpcRoutes[name] = rt
+	return nil
+}
+
+// Deregister removes the XML-RPC route name, if registered.
+func (r *Receiver) Deregister(name string) {
+	r.mu.Lock()
+	delete(r.xmlrpcRoutes, name)
+	r.mu.Unlock()
+}
+
+// RegisterBINRPC routes BIN-RPC callbacks whose interface id is
+// interfaceID to h, the id passed to init along with [Receiver.BINRPCURL].
+// One handler may be registered under several ids. Safe while serving.
+func (r *Receiver) RegisterBINRPC(interfaceID string, h callback.Handler, opts ...RouteOption) error {
+	if r.binSrv == nil {
+		return ErrListenerDisabled
+	}
+	if interfaceID == "" {
+		return fmt.Errorf("%w: empty interface id", ErrInvalidName)
+	}
+	rt := newRoute(interfaceID, h, opts)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.binrpcRoutes[interfaceID]; ok {
+		return fmt.Errorf("%w: %q", ErrRouteExists, interfaceID)
+	}
+	r.binrpcRoutes[interfaceID] = rt
+	return nil
+}
+
+// DeregisterBINRPC removes the BIN-RPC route interfaceID, if registered.
+func (r *Receiver) DeregisterBINRPC(interfaceID string) {
+	r.mu.Lock()
+	delete(r.binrpcRoutes, interfaceID)
+	r.mu.Unlock()
+}
+
+// XMLRPCURL returns the callback URL to announce in init for the XML-RPC
+// route name: http://<host>:<effective port>/RPC2/<name>. An empty host
+// takes [Config.AdvertisedHost]. The route need not be registered yet.
+func (r *Receiver) XMLRPCURL(host, name string) (string, error) {
+	if r.httpSrv == nil {
+		return "", ErrListenerDisabled
+	}
+	if !ValidName(name) {
+		return "", fmt.Errorf("%w: %q", ErrInvalidName, name)
+	}
+	hp, err := r.hostPort(host, r.xmlrpcAddr)
+	if err != nil {
+		return "", err
+	}
+	return "http://" + hp + rpcPathPrefix + name, nil
+}
+
+// BINRPCURL returns the callback URL to announce in init for BIN-RPC:
+// xmlrpc_bin://<host>:<effective port>, the scheme the CCU's components use
+// for a BIN-RPC callback endpoint. An empty host takes
+// [Config.AdvertisedHost].
+func (r *Receiver) BINRPCURL(host string) (string, error) {
+	if r.binSrv == nil {
+		return "", ErrListenerDisabled
+	}
+	hp, err := r.hostPort(host, r.binrpcAddr)
+	if err != nil {
+		return "", err
+	}
+	return "xmlrpc_bin://" + hp, nil
+}
+
+// hostPort joins host (or the advertised host) with the effective port of
+// a, bracketing an IPv6 literal.
+func (r *Receiver) hostPort(host string, a netip.AddrPort) (string, error) {
+	if host == "" {
+		host = r.advertisedHost
+	}
+	if host == "" {
+		return "", ErrNoHost
+	}
+	return net.JoinHostPort(host, strconv.Itoa(int(a.Port()))), nil
+}
+
+// AdvertisedHost returns the host a CCU at peer (a host, or host:port) should call back:
+// [Config.AdvertisedHost] when set, otherwise the local address the
+// operating system routes toward peer, so a CCU on loopback is told
+// loopback and one on the LAN the LAN address. It returns "" when neither
+// is known; the caller then has no callback URL to announce. Finding the
+// route sends no packet: a UDP socket is connected, not written to.
+func (r *Receiver) AdvertisedHost(ctx context.Context, peer string) string {
+	if r.advertisedHost != "" {
+		return r.advertisedHost
+	}
+	if host, _, err := net.SplitHostPort(peer); err == nil {
+		// A peer given as host:port (the interface address a consumer
+		// already holds) names the same host; only the host is routed.
+		peer = host
+	}
+	if peer == "" {
+		return ""
+	}
+	var d net.Dialer
+	conn, err := d.DialContext(ctx, "udp", net.JoinHostPort(peer, "80"))
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = conn.Close() }()
+	a, ok := conn.LocalAddr().(*net.UDPAddr)
+	if !ok {
+		return ""
+	}
+	return a.AddrPort().Addr().Unmap().String()
+}
+
+// Stats is a snapshot of the receiver's routes and counters.
+type Stats struct {
+	// Started is true between Start and Close.
+	Started bool
+	// XMLRPCRoutes and BINRPCRoutes are the registered names and interface
+	// ids, sorted. Both empty means no connection would lose its callbacks
+	// if the receiver stopped.
+	XMLRPCRoutes, BINRPCRoutes []string
+	// XMLRPCRequests counts XML-RPC requests on a callback path,
+	// XMLRPCUnroutable those no route took.
+	XMLRPCRequests, XMLRPCUnroutable int64
+	// BINRPCCalls counts BIN-RPC calls that need a route, each sub-call of
+	// a system.multicall on its own; BINRPCUnroutable those no route took.
+	BINRPCCalls, BINRPCUnroutable int64
+	// BINRPCConnections is the number of BIN-RPC connections served now.
+	BINRPCConnections int64
+}
+
+// Stats returns a snapshot of routes and counters.
+func (r *Receiver) Stats() Stats {
+	r.mu.RLock()
+	s := Stats{
+		Started:      r.started && !r.closed,
+		XMLRPCRoutes: slices.Sorted(maps.Keys(r.xmlrpcRoutes)),
+		BINRPCRoutes: slices.Sorted(maps.Keys(r.binrpcRoutes)),
+	}
+	r.mu.RUnlock()
+	s.XMLRPCRequests = r.xmlrpcRequests.Load()
+	s.XMLRPCUnroutable = r.xmlrpcUnroutable.Load()
+	s.BINRPCCalls = r.binrpcCalls.Load()
+	s.BINRPCUnroutable = r.binrpcUnroutable.Load()
+	if r.binSrv != nil {
+		s.BINRPCConnections = r.binSrv.ActiveConnections()
+	}
+	return s
+}

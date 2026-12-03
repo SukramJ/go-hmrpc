@@ -14,6 +14,7 @@
 | [proc.md](./proc.md) | typed client for the interface-process methods: method table with sources, decoding tolerances |
 | [reliability.md](./reliability.md) | circuit breaker, retrier, throttle and coalescer around any `hmrpc.Caller`; policy defaults |
 | [callback.md](./callback.md) | the callback method set a CCU calls, served over XML-RPC and BIN-RPC |
+| [receiver.md](./receiver.md) | the callback listeners a process shares: routing by `/RPC2/<name>` and by interface id, port and range binding, peer allow-list, callback URLs |
 | [occulited.md](./occulited.md) | the openccu-lite HTTP API: proxy, event streams, metadata and system APIs; error mapping |
 | [MIGRATION.md](../MIGRATION.md) | openccu-loom's transports and callback server, mapped onto this module |
 

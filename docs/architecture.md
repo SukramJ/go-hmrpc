@@ -21,6 +21,7 @@ module and its consumers. The decision behind it is openccu-loom
 | `proc` | typed client for the interface-process methods (`listDevices`, `getParamsetDescription`, `setValue`, `getLinks`, …) on top of `hmrpc.Caller`, over XML-RPC and BIN-RPC | present ([proc.md](./proc.md)) |
 | `callback` | the callback interface a CCU calls (`event`, `newDevices`, `deleteDevices`, `updateDevice`, `replaceDevice`, `readdedDevice`, `listDevices`, `error`, `system.listMethods`, `system.multicall`), served over XML-RPC and BIN-RPC | present ([callback.md](./callback.md)) |
 | `reliability` | circuit breaker, retrier, priority throttle and read coalescer, composed around any `hmrpc.Caller`; decisions rest on the catalogue (`ResendSafe`, `Effect`) and on `FaultCode.Transient` | present ([reliability.md](./reliability.md)) |
+| `receiver` | the callback listeners shared by every connection of a process: XML-RPC routed by `/RPC2/<name>`, BIN-RPC routed by interface id (inside `system.multicall` too), port or port-range binding with the effective port reported, peer allow-list, connection cap, callback URLs | present ([receiver.md](./receiver.md)) |
 | `rega` | ReGa scripts over `/tclrega.exe` (port 8181, TLS 48181) with completion detection | present ([rega.md](./rega.md)) |
 | `occulited` | openccu-lite HTTP API client, event and metadata streams, pairing code | present ([occulited.md](./occulited.md)) |
 | `hmrpctest` | test doubles, the golden-fixture loader, the conformance suite | present: the golden corpus (`Exchanges`, `Golden`), `NewFixtureServer`, `Check` / `Conformance` |
@@ -49,6 +50,8 @@ callback ── xmlrpc ── binrpc ── jsonrpc ── occulited
   interpretation to the consumer.
 - `reliability` imports only `hmrpc` and `value` and wraps any
   `hmrpc.Caller`.
+- `receiver` composes `callback`, `xmlrpc` and `binrpc` into the shared
+  listeners and routes between registrations; it calls nothing.
 - Nothing imports a consumer, and nothing outside the standard library.
 
 ## The line between the module and its consumers
