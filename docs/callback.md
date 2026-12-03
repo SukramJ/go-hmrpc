@@ -37,6 +37,17 @@ application's.
 
 A call with the wrong number of parameters is answered with fault -1.
 
+## ReGaHss as a callback receiver
+
+ReGaHss, the CCU's own logic layer, serves the callback interface on its
+XML-RPC port 1999 (TLS 41999). Its `system.listMethods` lists
+`reportValueUsage`, which this package does not serve; this package also
+serves `readdedDevice`, `error` and `firmwareUpdateStatusChanged`, which
+ReGaHss does not list. Witness: `hmrpctest/golden/xmlrpc/ReGaHss/system.listMethods.response`,
+pinned by `TestGoldenReGaHssCallbackMethods`. No capture shows an
+interface process calling `reportValueUsage` on a client registered with
+`init`.
+
 ## Wire facts
 
 | Fact | Witness |

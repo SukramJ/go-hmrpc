@@ -1,0 +1,3 @@
+string t = "<a&b>"; WriteLine("<xml><exec>x</exec></xml>");
+;
+boolean hmrpc_done_11f26f1d72967af4 = true;

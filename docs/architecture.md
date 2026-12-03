@@ -19,6 +19,7 @@ module and its consumers. The decision behind it is openccu-loom
 | `binrpc` | BIN-RPC codec, client, server | present ([binrpc.md](./binrpc.md)) |
 | `jsonrpc` | CCU JSON-RPC client: login, renewal, logout, method table | present ([jsonrpc.md](./jsonrpc.md)) |
 | `callback` | the callback interface a CCU calls (`event`, `newDevices`, `deleteDevices`, `updateDevice`, `replaceDevice`, `readdedDevice`, `listDevices`, `error`, `system.listMethods`, `system.multicall`), served over XML-RPC and BIN-RPC | present ([callback.md](./callback.md)) |
+| `rega` | ReGa scripts over `/tclrega.exe` (port 8181, TLS 48181) with completion detection | present ([rega.md](./rega.md)) |
 | `occulited` | openccu-lite HTTP API client, event and metadata streams, pairing code | present ([occulited.md](./occulited.md)) |
 | `hmrpctest` | test doubles, the golden-fixture loader, the conformance suite | present: the golden corpus (`Exchanges`, `Golden`), `NewFixtureServer`, `Check` / `Conformance` |
 | `cmd/hmrpc-capture` | capture proxy that records golden fixtures | present |

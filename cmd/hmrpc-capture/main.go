@@ -43,6 +43,7 @@ import (
 	"sukramj.dev/go-hmrpc/binrpc"
 	"sukramj.dev/go-hmrpc/internal/anon"
 	"sukramj.dev/go-hmrpc/jsonrpc"
+	"sukramj.dev/go-hmrpc/rega"
 	"sukramj.dev/go-hmrpc/value"
 	"sukramj.dev/go-hmrpc/xmlrpc"
 )
@@ -195,7 +196,7 @@ func main() {
 	cred := flag.String("cred", "", "file with CCU_USER= and CCU_PASS= lines")
 	out := flag.String("out", "hmrpctest/golden", "fixture directory")
 	ca := flag.String("ca", "", "PEM file with the CCU's HTTPS certificate (needed for json)")
-	only := flag.String("only", "xml,json", "comma-separated parts to capture: xml, bin (CUxD), json, callback (registers with init, sends ping, deregisters), cuxdwrite (with callback: switches the virtual CUxD test devices and back), write (switches the sanctioned channel on and off), or lite alone (an openccu-lite box; -cred names its token file)")
+	only := flag.String("only", "xml,json", "comma-separated parts to capture: xml, bin (CUxD), json, callback (registers with init, sends ping, deregisters), cuxdwrite (with callback: switches the virtual CUxD test devices and back), write (switches the sanctioned channel on and off), tls (system.listMethods on the TLS ports and on ReGaHss's XML-RPC port; needs -ca), rega (read-only scripts through /tclrega.exe), or lite alone (an openccu-lite box; -cred names its token file)")
 	flag.Parse()
 	if *ca != "" {
 		t, err := caTransport(*ca)
@@ -286,6 +287,18 @@ func capture(host, credFile, outDir, only string) error {
 	}
 	if on("write") {
 		r.writeSwitch("http://" + host + ":2010/")
+	}
+	if on("tls") {
+		r.tlsListMethods([][2]string{
+			{"BidCoS-RF", "https://" + host + ":42001/"},
+			{"HmIP-RF", "https://" + host + ":42010/"},
+			{"VirtualDevices", "https://" + host + ":49292/groups"},
+			{"ReGaHss", "http://" + host + ":1999/"},
+			{"ReGaHss", "https://" + host + ":41999/"},
+		})
+	}
+	if on("rega") {
+		r.regaRuns("ReGaHss", "http://"+host+":8181")
 	}
 	r.flush()
 	return r.write(outDir)
@@ -421,7 +434,7 @@ func errorClass(err error) string {
 	if je, ok := errors.AsType[*jsonrpc.Error](err); ok {
 		return fmt.Sprintf("json-rpc error %d", je.Code)
 	}
-	for _, s := range []error{hmrpc.ErrAuthFailure, hmrpc.ErrReplyLost, hmrpc.ErrNoConnection, hmrpc.ErrMalformed, hmrpc.ErrInternalBackendException, hmrpc.ErrClientException} {
+	for _, s := range []error{rega.ErrSyntax, rega.ErrAborted, hmrpc.ErrAuthFailure, hmrpc.ErrReplyLost, hmrpc.ErrNoConnection, hmrpc.ErrMalformed, hmrpc.ErrInternalBackendException, hmrpc.ErrClientException} {
 		if errors.Is(err, s) {
 			return s.Error()
 		}

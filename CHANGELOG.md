@@ -8,6 +8,20 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Package `rega`: runs ReGa scripts through the CCU's `/tclrega.exe`
+  endpoint (port 8181, TLS 48181) with HTTP Basic credentials and no
+  JSON-RPC session. `Run` returns the output and every top-level variable,
+  and tells a script ReGa could not parse (`ErrSyntax`) and a script that
+  stopped at a runtime error (`ErrAborted`) from one that ran through. The
+  endpoint answers all three with HTTP 200; `Run` appends a completion
+  marker to tell them apart. Nine captured runs pin the answer format.
+- Golden captures of `system.listMethods` over the TLS ports (42001, 42010,
+  49292, 41999) and of ReGaHss's own XML-RPC port 1999, with
+  `hmrpc-capture -only tls,rega`. The TLS ports serve the same methods as
+  the plain ones. ReGaHss serves the callback interface; how its method
+  list differs from package `callback` is pinned and documented.
+- `hmrpc.ReGa`, the protocol of a `rega` run in a call's `Context`.
+
 - BIN-RPC carries `value.DateTime` (tag 0x005, seconds since the Unix epoch,
   decoded in UTC) and `value.Base64` (tag 0x006, raw bytes) in both
   directions, as the firmware's libXmlRpc writes them. Until now both were
@@ -20,7 +34,7 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Golden captures of both callback directions from a CCU set aside for
   testing: what BidCoS-RF, HmIP-RF, VirtualDevices and CUxD sent to a client
   registered with `init`, over XML-RPC and BIN-RPC, and calls to CUxD over
-  BIN-RPC. The corpus has 154 exchanges. The callbacks replay through
+  BIN-RPC. The corpus has 168 exchanges. The callbacks replay through
   `xmlrpc.Server`, `binrpc.Server` and `callback.NewMux` byte for byte, and
   the BIN-RPC codec reproduces every captured CUxD message.
 - `cmd/hmrpc-capture -only callback`: registers local XML-RPC and BIN-RPC

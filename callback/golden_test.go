@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/binary"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -221,5 +222,51 @@ func TestGoldenHmIPProcessesIgnoreTheBinScheme(t *testing.T) {
 	}
 	if !targets["HmIP-RF"] || !targets["VirtualDevices"] {
 		t.Fatalf("HTTP callbacks on the bin URL from %v", targets)
+	}
+}
+
+// ReGaHss serves the callback interface on its XML-RPC port (1999, TLS
+// 41999), the endpoint the interface processes call for the CCU itself.
+// The lists differ, pinned here so a change on either side shows:
+// ReGaHss lists reportValueUsage, which this package does not serve; this
+// package also serves readdedDevice, error and firmwareUpdateStatusChanged,
+// and its mux adds system.methodSignature.
+func TestGoldenReGaHssCallbackMethods(t *testing.T) {
+	t.Parallel()
+	raw, err := fs.ReadFile(hmrpctest.Golden(), "xmlrpc/ReGaHss/system.listMethods.response")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mr, err := xmlrpc.DecodeResponse(bytes.NewReader(raw))
+	if err != nil || len(mr.Params) != 1 {
+		t.Fatal(err, mr)
+	}
+	list, ok := mr.Params[0].(value.Array)
+	if !ok {
+		t.Fatalf("%T", mr.Params[0])
+	}
+	rega := make([]string, 0, len(list))
+	for _, v := range list {
+		rega = append(rega, string(v.(value.String)))
+	}
+	ours := callback.NewMux(callback.Unimplemented{}).Methods()
+	var onlyReGa, onlyOurs []string
+	for _, m := range rega {
+		if !slices.Contains(ours, m) {
+			onlyReGa = append(onlyReGa, m)
+		}
+	}
+	for _, m := range ours {
+		if !slices.Contains(rega, m) {
+			onlyOurs = append(onlyOurs, m)
+		}
+	}
+	slices.Sort(onlyReGa)
+	slices.Sort(onlyOurs)
+	if want := []string{"reportValueUsage"}; !slices.Equal(onlyReGa, want) {
+		t.Errorf("only ReGaHss serves %v, want %v", onlyReGa, want)
+	}
+	if want := []string{"error", "firmwareUpdateStatusChanged", "readdedDevice", "system.methodSignature"}; !slices.Equal(onlyOurs, want) {
+		t.Errorf("only this package serves %v, want %v", onlyOurs, want)
 	}
 }
