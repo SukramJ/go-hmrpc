@@ -171,6 +171,9 @@ func (c tapConn) Read(p []byte) (int, error) {
 }
 
 type run struct {
+	// mu guards the anonymiser's pending set against the callback
+	// handlers, which run on the receivers' goroutines.
+	mu    sync.Mutex
 	host  string
 	user  string
 	pass  string
@@ -192,7 +195,7 @@ func main() {
 	cred := flag.String("cred", "", "file with CCU_USER= and CCU_PASS= lines")
 	out := flag.String("out", "hmrpctest/golden", "fixture directory")
 	ca := flag.String("ca", "", "PEM file with the CCU's HTTPS certificate (needed for json)")
-	only := flag.String("only", "xml,json", "comma-separated parts to capture: xml, bin (CUxD), json, write (switches the sanctioned channel on and off), or lite alone (an openccu-lite box; -cred names its token file)")
+	only := flag.String("only", "xml,json", "comma-separated parts to capture: xml, bin (CUxD), json, callback (registers with init, sends ping, deregisters), write (switches the sanctioned channel on and off), or lite alone (an openccu-lite box; -cred names its token file)")
 	flag.Parse()
 	if *ca != "" {
 		t, err := caTransport(*ca)
@@ -265,6 +268,18 @@ func capture(host, credFile, outDir, only string) error {
 	}
 	if on("lite") {
 		if err := r.lite("http://"+host, token); err != nil {
+			return err
+		}
+	}
+	if on("callback") {
+		err := r.callbacks(host, []cbTarget{
+			{"BidCoS-RF", "http://" + host + ":2001/", false},
+			{"BidCos-Wired", "http://" + host + ":2000/", false},
+			{"HmIP-RF", "http://" + host + ":2010/", false},
+			{"VirtualDevices", "http://" + host + ":9292/groups", false},
+			{"CUxD", net.JoinHostPort(host, "8701"), true},
+		})
+		if err != nil {
 			return err
 		}
 	}
@@ -482,7 +497,9 @@ func getValueCall(params ...value.Value) value.Value {
 	}}
 }
 
-func (r *run) bin(iface, addr string) {
+// tappedBinClient returns a BIN-RPC client whose connection bytes tap
+// records; tap.take returns the bytes of the last call.
+func tappedBinClient(iface, addr string) (*binrpc.Client, *binTap) {
 	tap := &binTap{}
 	dial := func(ctx context.Context, network, a string) (net.Conn, error) {
 		var d net.Dialer
@@ -500,15 +517,27 @@ func (r *run) bin(iface, addr string) {
 	if err != nil {
 		panic(err)
 	}
+	return c, tap
+}
+
+// take returns the bytes recorded since the last take.
+func (t *binTap) take() *Exchange {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	e := &Exchange{req: bytes.Clone(t.wr.Bytes()), resp: bytes.Clone(t.rd.Bytes())}
+	t.wr.Reset()
+	t.rd.Reset()
+	return e
+}
+
+func (r *run) bin(iface, addr string) {
+	c, tap := tappedBinClient(iface, addr)
 	call := func(name, method string, params ...value.Value) value.Value {
 		r.guard(method)
 		ctx, cancel := context.WithTimeout(r.ctx, callTimeout)
 		v, err := c.Call(ctx, method, params...)
 		cancel()
-		tap.mu.Lock()
-		e := &Exchange{req: bytes.Clone(tap.wr.Bytes()), resp: bytes.Clone(tap.rd.Bytes())}
-		tap.mu.Unlock()
-		r.keep(e, "binrpc", iface, name, method, err)
+		r.keep(tap.take(), "binrpc", iface, name, method, err)
 		r.collect(v)
 		return v
 	}

@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="ISO-8859-1"?>
+<methodCall><methodName>init</methodName><params><param><value><string>xmlrpc_bin://206.09.6.905:53849</string></value></param><param><value><string>hmrpc-capture-VirtualDevices</string></value></param></params></methodCall>

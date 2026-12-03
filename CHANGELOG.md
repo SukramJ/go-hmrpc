@@ -6,6 +6,18 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Golden captures of both callback directions from a CCU set aside for
+  testing: what BidCoS-RF, HmIP-RF, VirtualDevices and CUxD sent to a client
+  registered with `init`, over XML-RPC and BIN-RPC, and calls to CUxD over
+  BIN-RPC. The corpus has 146 exchanges. The callbacks replay through
+  `xmlrpc.Server`, `binrpc.Server` and `callback.NewMux` byte for byte, and
+  the BIN-RPC codec reproduces every captured CUxD message.
+- `cmd/hmrpc-capture -only callback`: registers local XML-RPC and BIN-RPC
+  receivers with `init`, records the callbacks, asks for a PONG with
+  `ping`, and deregisters again.
+
 ## [0.1.0] - 2026-12-03
 
 ### Added
