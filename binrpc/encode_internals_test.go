@@ -186,17 +186,10 @@ func TestWriteParamArrayElementFails(t *testing.T) {
 
 // --- writeValue: DateTimeValue and Base64Value return error ---
 
-func TestWriteValueDateTimeUnsupported(t *testing.T) {
-	// DateTimeValue is not supported over BIN-RPC; writeValue must return an error.
+func TestWriteValueDateTimeBeforeTheEpochUnsupported(t *testing.T) {
+	// A time before the epoch has no u32 seconds form.
 	if err := writeValue(&zeroWriter{}, value.DateTime{}); err == nil {
-		t.Error("expected error for DateTimeValue in BIN-RPC encoder")
-	}
-}
-
-func TestWriteValueBase64Unsupported(t *testing.T) {
-	// Base64Value is not supported over BIN-RPC; writeValue must return an error.
-	if err := writeValue(&zeroWriter{}, value.Base64{}); err == nil {
-		t.Error("expected error for Base64Value in BIN-RPC encoder")
+		t.Error("expected error for a DateTime before 1970 in BIN-RPC encoder")
 	}
 }
 

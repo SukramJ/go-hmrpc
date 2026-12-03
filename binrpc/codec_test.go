@@ -6,6 +6,7 @@ package binrpc
 import (
 	"bytes"
 	"encoding/hex"
+	"errors"
 	"math"
 	"strconv"
 	"strings"
@@ -180,19 +181,11 @@ func TestNilValueEncodesAsEmptyString(t *testing.T) {
 	}
 }
 
-func TestDateTimeRejectedAtEncoding(t *testing.T) {
+func TestDateTimeBeforeTheEpochRejectedAtEncoding(t *testing.T) {
 	var buf bytes.Buffer
 	err := WriteResponse(&buf, value.DateTime{})
-	if err == nil {
-		t.Fatal("expected error for DateTimeValue on BIN-RPC")
-	}
-}
-
-func TestBase64RejectedAtEncoding(t *testing.T) {
-	var buf bytes.Buffer
-	err := WriteResponse(&buf, value.Base64{1, 2, 3})
-	if err == nil {
-		t.Fatal("expected error for Base64Value on BIN-RPC")
+	if !errors.Is(err, hmrpc.ErrUnsupported) {
+		t.Fatalf("err = %v, want ErrUnsupported for a time before 1970", err)
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"math"
 	"testing"
+	"time"
 
 	hmrpc "sukramj.dev/go-hmrpc"
 	"sukramj.dev/go-hmrpc/value"
@@ -468,8 +469,8 @@ func TestDecodeErrorsWrapErrMalformed(t *testing.T) {
 func TestEncodeRefusesUnsupportedAndNonFiniteValuesWithSentinels(t *testing.T) {
 	t.Parallel()
 	var buf bytes.Buffer
-	if err := WriteResponse(&buf, value.Base64{1}); !errors.Is(err, hmrpc.ErrUnsupported) {
-		t.Errorf("Base64: err = %v, want ErrUnsupported", err)
+	if err := WriteResponse(&buf, value.DateTime(time.Unix(1<<32, 0))); !errors.Is(err, hmrpc.ErrUnsupported) {
+		t.Errorf("DateTime after 2106: err = %v, want ErrUnsupported", err)
 	}
 	if err := WriteResponse(&buf, value.Double(math.Inf(1))); !errors.Is(err, value.ErrUnrepresentable) {
 		t.Errorf("Inf: err = %v, want value.ErrUnrepresentable", err)

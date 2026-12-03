@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"time"
 
 	hmrpc "sukramj.dev/go-hmrpc"
 	"sukramj.dev/go-hmrpc/internal/latin1"
@@ -167,6 +168,22 @@ func readValue(r *bytesReader, depth int) (value.Value, error) {
 		return value.String(s), nil
 	case typeDouble:
 		return readDouble(r)
+	case typeDateTime:
+		sec, err := r.uint32()
+		if err != nil {
+			return nil, err
+		}
+		return value.DateTime(time.Unix(int64(sec), 0).UTC()), nil
+	case typeBinary:
+		n, err := r.uint32()
+		if err != nil {
+			return nil, err
+		}
+		b, err := r.readN(int(n))
+		if err != nil {
+			return nil, err
+		}
+		return value.Base64(bytes.Clone(b)), nil
 	case typeArray:
 		count, err := r.uint32()
 		if err != nil {

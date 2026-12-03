@@ -15,8 +15,13 @@ const (
 	typeBool   uint32 = 0x02
 	typeString uint32 = 0x03
 	typeDouble uint32 = 0x04
-	typeArray  uint32 = 0x100
-	typeStruct uint32 = 0x101
+	// typeDateTime carries a u32 count of seconds since the Unix epoch;
+	// typeBinary a u32 length and the raw bytes (OpenCCU-Base
+	// src/libXmlRpc/src/XmlRpcValue.cpp:88-89 for the tags).
+	typeDateTime uint32 = 0x05
+	typeBinary   uint32 = 0x06
+	typeArray    uint32 = 0x100
+	typeStruct   uint32 = 0x101
 
 	// mantissaScale is the denominator in BIN-RPC's double representation:
 	// value = mantissa * 2^exp / 2^30.
