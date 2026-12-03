@@ -286,8 +286,8 @@ func TestConnectionLiveInducedFailures(t *testing.T) {
 
 	t.Run("ReGaHss stopped and started", func(t *testing.T) {
 		m := w.mark()
-		// Stopped and started apart: a restart can finish inside one probe
-		// interval and show no dead verdict at all.
+		// Stopped and started apart, so the dead verdict lasts long enough
+		// to be observed whatever the restart's own timing.
 		env.sh(t, "/etc/init.d/S70ReGaHss stop")
 		started := false
 		defer func() {
