@@ -18,6 +18,7 @@ module and its consumers. The decision behind it is openccu-loom
 | `xmlrpc` | XML-RPC codec, client, server handler and mux | present ([xmlrpc.md](./xmlrpc.md)) |
 | `binrpc` | BIN-RPC codec, client, server | present ([binrpc.md](./binrpc.md)) |
 | `jsonrpc` | CCU JSON-RPC client: login, renewal, logout, method table | present ([jsonrpc.md](./jsonrpc.md)) |
+| `proc` | typed client for the interface-process methods (`listDevices`, `getParamsetDescription`, `setValue`, `getLinks`, …) on top of `hmrpc.Caller`, over XML-RPC and BIN-RPC | present ([proc.md](./proc.md)) |
 | `callback` | the callback interface a CCU calls (`event`, `newDevices`, `deleteDevices`, `updateDevice`, `replaceDevice`, `readdedDevice`, `listDevices`, `error`, `system.listMethods`, `system.multicall`), served over XML-RPC and BIN-RPC | present ([callback.md](./callback.md)) |
 | `rega` | ReGa scripts over `/tclrega.exe` (port 8181, TLS 48181) with completion detection | present ([rega.md](./rega.md)) |
 | `occulited` | openccu-lite HTTP API client, event and metadata streams, pairing code | present ([occulited.md](./occulited.md)) |
@@ -42,6 +43,9 @@ callback ── xmlrpc ── binrpc ── jsonrpc ── occulited
 - `binrpc` and `xmlrpc` share `value`; neither imports the other.
 - `callback` depends on the two server sides; `occulited` uses the
   `xmlrpc` client for the box's RPC proxy.
+- `proc` imports only `hmrpc` and `value` and works through any
+  `hmrpc.Caller`; it decodes the wire shape of descriptions and leaves their
+  interpretation to the consumer.
 - Nothing imports a consumer, and nothing outside the standard library.
 
 ## What the module leaves to its consumers

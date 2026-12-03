@@ -21,7 +21,15 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the plain ones. ReGaHss serves the callback interface; how its method
   list differs from package `callback` is pinned and documented.
 - `hmrpc.ReGa`, the protocol of a `rega` run in a call's `Context`.
-
+- Package `proc`: a typed client for the methods of the interface
+  processes on top of `hmrpc.Caller`, over XML-RPC and BIN-RPC. One method
+  per catalogue method with an open-source argument list (`Init`, `Ping`,
+  `ListDevices`, `GetParamsetDescription`, `PutParamset`, `SetValue` with
+  optional `rx_mode`, `GetLinks`, `ReportValueUsage`, …), typed
+  `DeviceDescription`, `ParamsetDescription`, `Link`, `LinkInfo`,
+  `BidcosInterface` and `ServiceMessage` that keep the original in `Raw`, and
+  decoding of the kind variants the golden corpus shows between processes;
+  `docs/proc.md` lists methods, sources and tolerances.
 - BIN-RPC carries `value.DateTime` (tag 0x005, seconds since the Unix epoch,
   decoded in UTC) and `value.Base64` (tag 0x006, raw bytes) in both
   directions, as the firmware's libXmlRpc writes them. Until now both were
