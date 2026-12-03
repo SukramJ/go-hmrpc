@@ -96,8 +96,9 @@ ccu ── receiver ── reliability
 ### Lifecycle (CCU system type)
 
 1. **Readiness.** Poll `checkrega.cgi` until it answers `OK`, using the
-   defaults Loom runs today (wait up to 120 s, poll every 3 s, 5 s per
-   probe). State `WaitingForCCU`.
+   values Loom runs today: poll every 3 s, 5 s per probe, and at boot no
+   bound on the wait (Loom's production gate never gives up on a co-booting
+   CCU; a reconnect waits at most 30 s). State `WaitingForCCU`.
 2. **`Hooks.BeforeRegister(ctx)`.** The consumer loads what must exist before
    devices arrive; Loom loads names here. Registration waits for the hook.
 3. **Register** each interface: `deinit` first (an earlier run may still be
@@ -152,7 +153,7 @@ ccu ── receiver ── reliability
   - readiness phase;
   - recovery started, stage changed, attempted, completed or failed;
   - circuit state changed;
-  - PING/PONG mismatch;
+  - a keep-alive PONG missed (`PongMissed`);
   - call coalesced;
   - connection lost.
 - **`hmrpc.Observer`** keeps seeing every call; that hook covers metrics and
@@ -249,7 +250,7 @@ built in is the corresponding follow-up there.
 | 1 | go-hmrpc | `proc` (typed methods), `rega` | golden corpus |
 | 2 | go-hmrpc | `reliability` | unit tests, fault-code table from the catalogue |
 | 3 | go-hmrpc | `receiver` | routing, port range, effective port; live callbacks from the test CCU |
-| 4 | go-hmrpc | `ccu.Connection` for CCUs | induced failures on the test CCU |
+| 4 | go-hmrpc | `ccu.Connection` for CCUs ([ccu.md](./ccu.md)) | induced failures on the test CCU |
 | 5 | go-hmrpc | CUxD, Homegear and openccu-lite variants; release v0.2.0 | live runs; lite against the box |
 | 6 | openccu-loom | transports switch to go-hmrpc (ADR 0093's own plan) | Loom's gates unchanged |
 | 7 | openccu-loom | connection switches to `ccu.Connection`; Loom's supervision, reliability, `rpcserver` and recovery stages are deleted | Loom's connection pins (inventory §4), rewritten where they read moved internals |

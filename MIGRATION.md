@@ -127,11 +127,13 @@ Two changes run through every table:
 
 ## What stays in Loom
 
-Choosing the route names and announcing the callback URLs on every
-(re)connect, the retry and circuit-breaker policy
-(`internal/client/reliability`), TLS construction, the ReGa script library
-(`internal/client/rega`), callback metrics and the `/health` page, and
-everything above the wire: interface clients, backends and the domain model.
+Choosing the connection name and the interface id format, translating the
+`callback.*`, `reliability.*` and `centrals[].*` configuration into
+`ccu.Config`, TLS construction, the ReGa script library
+(`internal/client/rega`), callback metrics and the `/health` page, the
+command and in-flight trackers that wait for a written value's echo, and
+everything above the wire: typed backend operations and the domain model
+(openccu-loom ADR 0094).
 
 ## `internal/client/reliability` and `pkg/hmreliability`
 
@@ -144,3 +146,23 @@ everything above the wire: interface clients, backends and the domain model.
 | `classifier.go`: `ClassifyMethod`, `RepeatableAfterLostReply` | removed: the catalogue's `Effect` and `ResendSafe` answer both |
 | the call chain in `interface_client.go` `Call` | `reliability.Wrap` |
 | `hmreliability` defaults | `reliability.DefaultPolicy()` with the same values |
+
+## Connection supervision (`internal/client`, `internal/central/adapter`, `internal/central/coordinators`)
+
+| Loom | go-hmrpc |
+| --- | --- |
+| `adapter/ccu_readiness.go`: `waitReady`, `probeCCUReady`, `newReconnectReadinessGate` | `ccu.Connection` boot gate (`Policy.Readiness.BootTimeout`) and the recovery stage `readiness` (`Readiness.RecoveryTimeout`) |
+| `adapter/ccu_wiring.go`: `gatedCentralBringUp` (readiness, then hub names, then devices) | readiness, then `Hooks.BeforeRegister`, then registration |
+| `adapter/ccu_wiring.go`: activation `Deinit` → `Init`, `ensure*ClientState`; `adapter/xmlrpc_announcer.go` | `ccu` registration: `deinit`, then `init(url, id)`; state `Registering` → `Connected` |
+| `adapter/interface_id.go`: `InitInterfaceID` | `ccu.Config.InterfaceID` (Loom passes its `loom-…` format; the default is `ccu.DefaultInterfaceID`) |
+| `adapter/shutdown_deinit.go` | `Connection.Close` (`Policy.DeinitTimeout`) |
+| `interface_client.go`: `RecordPing` / `RecordPong`, `missedPongThreshold`, `NotifyCallback`, `IsCallbackAlive`, `callbackFreshness`; `FormatPingCallerID` / `ParsePingCallerID` | `ccu` supervision: ping with the interface id, only the own PONG counts (`Supervision.MissedPongs`, `CallbackFreshness`); no token in the caller id |
+| `adapter/callback_handlers.go`: `noteCallbackAndRoutePong`, `noteAlive` | the connection's callback dispatch; PONGs never reach `Config.Handler` |
+| `adapter/connectivity_probe.go` (membership in `Interface.listInterfaces`) | `ccu` interface-list probe (`Supervision.DisableInterfaceListProbe`) |
+| `adapter/rega_liveness.go` probe | `ccu.ReGaLivenessChanged` (`Supervision.ReGaLivenessInterval`); publishing hub availability stays in Loom |
+| `jobs.go` `central.check_connection` | the connection's own check loop (`Supervision.CheckInterval`) |
+| `coordinators/connection_recovery.go`, `recovery_stages.go`: attempts, backoff, heartbeat, stages | `ccu` recovery: stages `readiness`, `probe`, `cooldown`, `register`, `after_reconnect`; `Policy.Recovery` |
+| `adapter/recovery_load_data.go` (hub refresh, value reseed) | stays in Loom, run from `Hooks.AfterReconnect` |
+| `state_machine.go`: `ClientState` | `ccu.State` per interface, reported as `ccu.StateChanged` |
+| `adapter/reconnector.go` (REST reconnect) | `Connection.Reconnect` |
+| `ClientStateChangedEvent`, `ConnectionLostEvent`, `PingPongMismatchEvent`, `Recovery*Event`, `CircuitBreakerStateChangedEvent`, `RequestCoalescedEvent`, `CentralReadinessChangedEvent` | `ccu.StateChanged`, `ConnectionLost`, `PongMissed`, `Recovery*`, `CircuitChanged`, `CallCoalesced`, `ReadinessChanged`; Loom maps each onto its `hmevent` type in a thin `ccu.Watcher` |

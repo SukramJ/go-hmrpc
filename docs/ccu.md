@@ -1,0 +1,140 @@
+# CCU connection
+
+Package `ccu` turns a configuration into a working, supervised connection to
+one CCU. It is the `ccu` package of [connection-design.md](./connection-design.md):
+a consumer passes configuration, a callback handler, two hooks and a watcher,
+and does not deal with connection problems at all. It composes
+[`receiver`](./receiver.md) (callbacks), [`reliability`](./reliability.md)
+(calls), [`proc`](./proc.md), [`jsonrpc`](./jsonrpc.md) and [`rega`](./rega.md).
+
+This slice covers the CCU system type with XML-RPC interface processes
+(HmIP-RF, BidCos-RF, BidCos-Wired, VirtualDevices, HmIP-Wired with a
+configured URL). CUxD over BIN-RPC, Homegear and openccu-lite follow.
+
+## API
+
+| Item | Purpose |
+| --- | --- |
+| `New(Config) (*Connection, error)` | validates and builds the clients; sends nothing |
+| `Connection.Start(ctx)` | registers the callback route `/RPC2/<Name>` and starts the connection in the background; runs until `ctx` ends or `Close` |
+| `Connection.Close()` | stops every goroutine, sends `deinit` for every registration within `Policy.DeinitTimeout`, logs out of JSON-RPC, removes the route; idempotent |
+| `Connection.Interface(name)` | `*proc.Client` whose calls run through `reliability` and fail at once with `ErrNotConnected` while the interface is not registered |
+| `Connection.Caller(name)` | the same caller as an `hmrpc.Caller`, for a method `proc` does not carry |
+| `Connection.JSONRPC()`, `ReGa()` | the session-managed JSON-RPC client and the `/tclrega.exe` client, over the connection's HTTP client and credentials |
+| `Connection.State(name)`, `States()` | the current `State` per interface |
+| `Connection.InterfaceID(name)` | the interface id announced in `init` |
+| `Connection.Reconnect(name)` | treat a connected interface as lost, or cut a recovery wait short |
+| `Config` | identity (`Name`, `InstanceID`, `InterfaceID`), target (`SystemType`, `Host`, `Interfaces`, `JSONRPCPort`, `ReGaPort`), `Credentials`, `TLS`, `HTTPClient`, `Receiver`, `CallbackHost`, `Handler`, `Hooks`, `Watcher`, `Observer`, `Policy`, `Logger` |
+| `Hooks` | `BeforeRegister(ctx)`, `AfterReconnect(ctx, iface)` |
+| `Watcher`, `WatcherFunc` | receives every `Event`, in order, one at a time |
+| `DefaultURL(host, iface, tls)` | the endpoint of an interface process on a CCU |
+| `DefaultInterfaceID(instance, name, iface)` | `<instance>-<name>-<iface>`, the instance left out when empty or equal to the name |
+| `DefaultPolicy()` | every threshold; see "Policy" |
+| `ErrNotConnected` (wraps `hmrpc.ErrNoConnection`), `ErrUnknownInterface`, `ErrNoCallbackHost`, `ErrInvalidConfig`, `ErrStarted`, `ErrClosed` | sentinels |
+
+## Lifecycle
+
+1. **Readiness.** `/ise/checkrega.cgi` is polled every `Readiness.Interval`
+   until its body is `OK`. The CGI runs the ReGa script `Write("OK")` and
+   answers its output, or the Tcl error text when ReGaHss does not answer
+   (OpenCCU-Base `www/ise/checkrega.cgi:3-16`). The first miss is reported
+   as `ReadinessChanged{Waiting}`. Without a `BootTimeout` the gate waits
+   until the connection is closed; with one, it reports `TimedOut` and
+   registers anyway.
+2. **`Hooks.BeforeRegister`** runs once. An error is reported as
+   `HookFailed`; registration goes ahead.
+3. **Register** each interface on its own goroutine: `deinit` of the URL
+   (and of the previously announced one, when the advertised host moved),
+   then `init(url, id)`. The URL is the receiver's
+   `http://<host>:<port>/RPC2/<Name>`; the host is `Config.CallbackHost` or
+   the address the system routes toward the interface's host, looked up at
+   every registration. State `Registering` → `Connected`.
+4. **Supervise**, every `Supervision.CheckInterval`, per interface:
+   - if the previous ping's PONG has not arrived, the miss is counted and
+     reported as `PongMissed`;
+   - `MissedPongs` misses in a row **and** no callback of any kind since the
+     first of them: lost ("no PONG");
+   - no callback for `CallbackFreshness`: lost ("no callback"); judged only
+     while the PONG check is on, since without the keep-alive PONG silence is
+     what an idle interface sounds like;
+   - otherwise `ping(<interface id>)` is sent; a failing ping: lost.
+
+   Connection-wide: with credentials, JSON-RPC `Interface.listInterfaces`;
+   a connected interface the CCU listed before and no longer lists is lost,
+   a failing probe is only logged. The answer is the WebUI's
+   `INTERFACE_LIST` (OpenCCU-Base
+   `www/api/methods/interface/listinterfaces.tcl:18-30`), which need not
+   name every process a consumer registers with; one it never named is not
+   judged by it. `checkrega.cgi` every `ReGaLivenessInterval`, reported as
+   `ReGaLivenessChanged` on every change.
+5. **Recover** a lost interface (`ConnectionLost`, `RecoveryStarted`; state
+   `Reconnecting`). Each attempt runs these stages, each reported as
+   `RecoveryStageChanged`:
+
+   | Stage | What |
+   | --- | --- |
+   | `readiness` | `checkrega.cgi` OK within `Readiness.RecoveryTimeout` |
+   | `probe` | `system.listMethods` on the interface process |
+   | `cooldown` | `Recovery.Cooldown` (skipped when negative) |
+   | `register` | `deinit`, `init` as in step 3; calls pass from here on |
+   | `after_reconnect` | `Hooks.AfterReconnect`, only for an interface that had been connected before |
+
+   A failed attempt is reported as `RecoveryAttempted` with the wait before
+   the next: `InitialBackoff` doubled per attempt up to `MaxBackoff`, moved by
+   ±`Jitter`. After `MaxAttempts` the interface is `Failed`
+   (`RecoveryFailed`) and gets one more attempt every `HeartbeatInterval`. A
+   success is `RecoveryCompleted` and state `Connected`.
+6. **Close**: see the API table.
+
+## Wire facts the connection rests on
+
+| Fact | Witness |
+| --- | --- |
+| `ping` is answered with a `PONG` event whose address is `CENTRAL` (`CENTRAL:0` on HmIP-RF) and whose value is the pinging client's interface id; every client receives every client's PONG. The connection pings with its interface id and counts only the PONG carrying it; no PONG reaches `Config.Handler`. | [callback.md](./callback.md), "Wire facts"; `ccu.TestDispatchForwardsEveryCallbackAndStampsLiveness` |
+| `init(url)` without an interface id unregisters the URL: rfd reads the missing id as empty. | [proc.md](./proc.md) (`Deinit`, with the rfd lines); `hmrpctest/golden/xmlrpc/*/deinit_xmlrpc.request` |
+| rfd and hs485d queue a PONG behind the client's event backlog and drop the oldest entry of a full queue, so a PONG can be late or lost while events still arrive; missing PONGs therefore decide only together with silence. | OpenCCU-Base `src/libhsscomm/HSSXmlRpcEventDispatcher.cpp:39-70`, `src/libelvutils/Actor.cpp:98-102` |
+| With ReGaHss stopped, `checkrega.cgi` still answers HTTP 200, with the body `Error connecting to peer` instead of `OK`; the connection reads it as not ready. | measured on a test CCU with `/etc/init.d/S70ReGaHss stop` (`make ccu-live`, phase "ReGaHss stopped and started") |
+| Interface ports on a CCU: BidCos-RF 2001 / 42001, BidCos-Wired 2000 / 42000, HmIP-RF 2010 / 42010, VirtualDevices 9292 / 49292 under `/groups`. | OpenCCU `buildroot-external/overlay/base/etc/lighttpd/conf.d/webui_remoteapi.conf:72-162`, `etc/config_templates/InterfacesList.xml:10` |
+
+## Policy
+
+Every threshold is configurable; a zero field takes the default, and where
+a feature can be switched off a negative value (or the `Disable…` flag)
+does so. The defaults are openccu-loom's operating values, carried over
+unchanged. They are operating choices, not CCU facts.
+
+| Field | Default |
+| --- | --- |
+| `Calls` | `reliability.DefaultPolicy()` |
+| `Readiness.Interval` / `ProbeTimeout` / `BootTimeout` / `RecoveryTimeout` | 3 s / 5 s / unbounded / 30 s |
+| `Supervision.CheckInterval` | 30 s |
+| `Supervision.CallbackFreshness` | 180 s |
+| `Supervision.MissedPongs` | 3 |
+| `Supervision.DisableInterfaceListProbe` | false (the probe runs with credentials) |
+| `Supervision.ReGaLivenessInterval` | 30 s |
+| `Recovery.MaxAttempts` / `InitialBackoff` / `MaxBackoff` / `Jitter` | 8 / 2 s / 120 s / 0.2 |
+| `Recovery.Cooldown` / `HeartbeatInterval` | 3 s / 60 s |
+| `DeinitTimeout` / `CallTimeout` | 3 s / 10 s |
+
+## Events
+
+`StateChanged`, `ReadinessChanged`, `ConnectionLost`, `PongMissed`,
+`RecoveryStarted`, `RecoveryStageChanged`, `RecoveryAttempted`,
+`RecoveryCompleted`, `RecoveryFailed`, `CircuitChanged`, `CallCoalesced`,
+`ReGaLivenessChanged`, `HookFailed`. Each embeds `Base` (connection name and
+time). A watcher must not block, must not call `Close` and must not make a
+call through the connection (that call can report an event of its own,
+which would wait for the Notify in progress); events of one connection are
+delivered one at a time, in order.
+
+## How it is proven
+
+- **Unit tests** against a fake CCU (`ccu/fake_test.go`): checkrega.cgi,
+  JSON-RPC and XML-RPC processes that keep registrations, answer `ping` with
+  a PONG to every registered client, and can go down, forget registrations,
+  answer only with foreign PONGs or fall silent. Every guard has its bite
+  proof: removing the line it guards turns its test red.
+- **The live run** (`make ccu-live`, `ccu/live_test.go`) against a test CCU
+  on which any action is allowed. It induces failures over SSH and asserts
+  the state sequence; its negative control runs the same firewall with the
+  PONG check off and must not notice it.

@@ -145,6 +145,11 @@ conformance-live: ## read-only conformance run against a live CCU: HMRPC_LIVE_CC
 	@test -n "$(HMRPC_LIVE_CCU)" || { echo "set HMRPC_LIVE_CCU (and HMRPC_LIVE_CRED)"; exit 2; }
 	HMRPC_LIVE_CCU="$(HMRPC_LIVE_CCU)" HMRPC_LIVE_CRED="$(HMRPC_LIVE_CRED)" $(GO) test -count=1 -v -run TestConformanceLive ./hmrpctest
 
+.PHONY: ccu-live
+ccu-live: ## induced-failure run of ccu.Connection against a TEST CCU (changes its state!): HMRPC_LIVE_CCU=<host> HMRPC_LIVE_SSH=root@<host> [HMRPC_LIVE_CRED=<file>]
+	@test -n "$(HMRPC_LIVE_CCU)" -a -n "$(HMRPC_LIVE_SSH)" || { echo "set HMRPC_LIVE_CCU and HMRPC_LIVE_SSH"; exit 2; }
+	HMRPC_LIVE_CCU="$(HMRPC_LIVE_CCU)" HMRPC_LIVE_SSH="$(HMRPC_LIVE_SSH)" HMRPC_LIVE_CRED="$(HMRPC_LIVE_CRED)" $(GO) test -count=1 -v -timeout 60m -run 'TestConnectionLive' ./ccu
+
 .PHONY: clean
 clean: ## remove coverage profiles
 	rm -f coverage.out coverage.* *.coverprofile profile.cov

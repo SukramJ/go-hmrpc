@@ -47,6 +47,11 @@ go-hmrpc/
 ├── jsonrpc/      — CCU JSON-RPC client, session lifecycle, method table
 ├── callback/     — typed callback interface, served over XML-RPC and BIN-RPC
 ├── occulited/    — openccu-lite HTTP API client and streams
+├── proc/ rega/  — typed interface-process methods; ReGa scripts
+├── reliability/ — breaker, retry, throttle, coalescing around a Caller
+├── receiver/    — callback listeners shared by every connection
+├── ccu/         — ccu.Connection: readiness, registration, supervision,
+│                  recovery of one CCU
 ├── hmrpctest/    — test doubles, fixture loader, conformance suite;
 │                   golden/ is the anonymised golden corpus (embedded,
 │                   hmrpctest.Exchanges())

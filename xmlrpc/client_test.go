@@ -504,6 +504,11 @@ func TestClientObserverSeesEachCallOnceWithItsOwnSpan(t *testing.T) {
 			_ = EncodeResponse(w, &MethodResponse{Fault: &hmrpc.Fault{Code: -1, Message: "no"}})
 			return
 		}
+		if call.Method == "ok" {
+			// Longer than the coarsest system clock tick (15.6 ms on
+			// Windows), so a measured duration cannot round to zero.
+			time.Sleep(20 * time.Millisecond)
+		}
 		_ = EncodeResponse(w, &MethodResponse{Params: []value.Value{value.Int(1)}})
 	}))
 	defer srv.Close()

@@ -1,0 +1,452 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 SukramJ.
+
+package ccu
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"sukramj.dev/go-hmrpc"
+	"sukramj.dev/go-hmrpc/internal/httpx"
+	"sukramj.dev/go-hmrpc/jsonrpc"
+	"sukramj.dev/go-hmrpc/proc"
+	"sukramj.dev/go-hmrpc/rega"
+	"sukramj.dev/go-hmrpc/reliability"
+	"sukramj.dev/go-hmrpc/xmlrpc"
+)
+
+// Hooks are the two places where the consumer's own order enters. Both
+// run on the connection's goroutines with a context that ends on
+// [Connection.Close]; nil skips a hook.
+type Hooks struct {
+	// BeforeRegister runs once, after the readiness gate and before the
+	// first interface is registered: what must exist before devices are
+	// announced is loaded here (device names, for a consumer that labels
+	// devices). An error is reported as [HookFailed]; the registration
+	// goes ahead, because an interface left unregistered loses every
+	// event.
+	BeforeRegister func(ctx context.Context) error
+	// AfterReconnect runs after an interface that had been connected is
+	// registered again, before it reports [StateConnected]. Calls through
+	// [Connection.Interface] already pass, so the consumer reads back the
+	// values it may have missed here. An error fails the recovery attempt,
+	// which is retried after the backoff.
+	AfterReconnect func(ctx context.Context, iface string) error
+}
+
+// Errors of a [Connection].
+var (
+	// ErrNotConnected is returned by a call on an interface that is not
+	// registered; it wraps [hmrpc.ErrNoConnection].
+	ErrNotConnected = fmt.Errorf("ccu: interface not connected: %w", hmrpc.ErrNoConnection)
+	// ErrUnknownInterface is returned for an interface name the
+	// configuration does not list.
+	ErrUnknownInterface = errors.New("ccu: unknown interface")
+	// ErrNoCallbackHost is returned by a registration when neither
+	// [Config.CallbackHost] nor the receiver names the host the CCU should
+	// call back.
+	ErrNoCallbackHost = errors.New("ccu: no callback host")
+	// ErrStarted is returned by a second [Connection.Start].
+	ErrStarted = errors.New("ccu: already started")
+	// ErrClosed is returned by [Connection.Start] after [Connection.Close].
+	ErrClosed = errors.New("ccu: closed")
+)
+
+// Connection is one supervised connection to a CCU. Its methods are safe
+// for concurrent use.
+type Connection struct {
+	cfg    Config
+	pol    Policy
+	log    *slog.Logger
+	hc     *http.Client
+	webURL string
+	json   *jsonrpc.Client
+	rega   *rega.Client
+
+	ifaces []*iface
+	byName map[string]*iface // lower-case interface name
+	byID   map[string]*iface // interface id announced in init
+
+	notifyMu sync.Mutex
+
+	mu        sync.Mutex
+	started   bool
+	closed    bool
+	cancel    context.CancelFunc
+	booted    chan struct{}
+	wg        sync.WaitGroup
+	closeOnce sync.Once
+	closeErr  error
+}
+
+// New validates cfg and builds the connection's clients. Nothing is sent
+// before [Connection.Start].
+func New(cfg Config) (*Connection, error) {
+	urls, err := cfg.validate()
+	if err != nil {
+		return nil, err
+	}
+	c := &Connection{
+		cfg:    cfg,
+		pol:    cfg.Policy.withDefaults(),
+		log:    cfg.Logger,
+		hc:     cfg.HTTPClient,
+		webURL: cfg.webURL(),
+		byName: make(map[string]*iface, len(cfg.Interfaces)),
+		byID:   make(map[string]*iface, len(cfg.Interfaces)),
+		booted: make(chan struct{}),
+	}
+	if c.log == nil {
+		c.log = slog.New(slog.DiscardHandler)
+	}
+	c.log = c.log.With(slog.String("ccu", cfg.Name))
+	if c.hc == nil {
+		tr := httpx.OwnTransport()
+		tr.TLSClientConfig = cfg.TLS
+		c.hc = &http.Client{Transport: tr}
+	}
+
+	jopts := []jsonrpc.Option{jsonrpc.WithHTTPClient(c.hc), jsonrpc.WithHost(cfg.Host), jsonrpc.WithLogger(c.log)}
+	ropts := []rega.Option{rega.WithHTTPClient(c.hc)}
+	if cfg.Credentials != nil {
+		jopts = append(jopts, jsonrpc.WithCredentials(cfg.Credentials.Username, cfg.Credentials.Password))
+		ropts = append(ropts, rega.WithBasicAuth(cfg.Credentials.Username, cfg.Credentials.Password))
+	}
+	if cfg.Observer != nil {
+		jopts = append(jopts, jsonrpc.WithObserver(cfg.Observer))
+		ropts = append(ropts, rega.WithObserver(cfg.Observer))
+	}
+	if c.json, err = jsonrpc.NewClient(c.webURL+"/api/homematic.cgi", jopts...); err != nil {
+		return nil, fmt.Errorf("ccu: json-rpc client: %w", err)
+	}
+	if c.rega, err = rega.NewClient(cfg.regaURL(), ropts...); err != nil {
+		return nil, fmt.Errorf("ccu: rega client: %w", err)
+	}
+
+	idOf := cfg.InterfaceID
+	if idOf == nil {
+		idOf = DefaultInterfaceID
+	}
+	for i, itf := range cfg.Interfaces {
+		ic, err := c.newIface(itf.Name, idOf(cfg.InstanceID, cfg.Name, itf.Name), urls[i])
+		if err != nil {
+			for _, done := range c.ifaces {
+				done.rel.Close()
+			}
+			return nil, err
+		}
+		c.ifaces = append(c.ifaces, ic)
+		c.byName[strings.ToLower(itf.Name)] = ic
+		c.byID[ic.id] = ic
+	}
+	return c, nil
+}
+
+// newIface builds the transport and the reliability layer of one
+// interface.
+func (c *Connection) newIface(name, id, rawURL string) (*iface, error) {
+	xopts := []xmlrpc.Option{xmlrpc.WithHTTPClient(c.hc), xmlrpc.WithInterface(name)}
+	if cr := c.cfg.Credentials; cr != nil {
+		xopts = append(xopts, xmlrpc.WithBasicAuth(cr.Username, cr.Password))
+	}
+	if c.cfg.Observer != nil {
+		xopts = append(xopts, xmlrpc.WithObserver(c.cfg.Observer))
+	}
+	raw, err := xmlrpc.NewClient(rawURL, xopts...)
+	if err != nil {
+		return nil, fmt.Errorf("ccu: interface %s: %w", name, err)
+	}
+	ic := &iface{c: c, name: name, id: id, url: rawURL, raw: raw, kick: make(chan string, 1)}
+	ic.rel = reliability.Wrap(raw,
+		reliability.WithPolicy(c.pol.Calls),
+		reliability.WithStateListener(func(from, to reliability.State) {
+			c.emit(CircuitChanged{Base: c.base(), Interface: name, From: from, To: to})
+		}),
+		reliability.WithCoalesceHook(func(key string, waiters int) {
+			c.emit(CallCoalesced{Base: c.base(), Interface: name, Key: key, Waiters: waiters})
+		}),
+	)
+	ic.proc = proc.New(gate{ic})
+	return ic, nil
+}
+
+// Name returns [Config.Name].
+func (c *Connection) Name() string { return c.cfg.Name }
+
+// Start registers the connection's callback route and starts the
+// connection in the background: readiness, [Hooks.BeforeRegister],
+// registration, supervision. It returns once the route is registered;
+// progress is reported to the [Watcher]. The connection runs until ctx
+// ends or [Connection.Close]; only Close unregisters the interfaces from
+// the CCU.
+func (c *Connection) Start(ctx context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch {
+	case c.closed:
+		return ErrClosed
+	case c.started:
+		return ErrStarted
+	}
+	if err := c.cfg.Receiver.Register(c.cfg.Name, dispatch{c: c}); err != nil {
+		return fmt.Errorf("ccu: callback route: %w", err)
+	}
+	c.started = true
+	runCtx, cancel := context.WithCancel(ctx)
+	c.cancel = cancel
+
+	for _, ic := range c.ifaces {
+		ic.setState(StateWaitingForCCU, "")
+	}
+	c.wg.Add(2 + len(c.ifaces))
+	go func() {
+		defer c.wg.Done()
+		c.boot(runCtx)
+	}()
+	go func() {
+		defer c.wg.Done()
+		c.probes(runCtx)
+	}()
+	for _, ic := range c.ifaces {
+		go func() {
+			defer c.wg.Done()
+			ic.run(runCtx)
+		}()
+	}
+	return nil
+}
+
+// boot runs the readiness gate and the BeforeRegister hook, then lets the
+// interfaces register.
+func (c *Connection) boot(ctx context.Context) {
+	ready, reason := c.waitReady(ctx, c.pol.Readiness.BootTimeout, func(reason string) {
+		c.log.Info("ccu not ready, waiting", slog.String("reason", reason))
+		c.emit(ReadinessChanged{Base: c.base(), Phase: ReadinessWaiting, Reason: reason})
+	})
+	if ctx.Err() != nil {
+		return
+	}
+	if ready {
+		c.emit(ReadinessChanged{Base: c.base(), Phase: ReadinessReady})
+	} else {
+		c.log.Warn("ccu readiness timed out, registering anyway", slog.String("reason", reason))
+		c.emit(ReadinessChanged{Base: c.base(), Phase: ReadinessTimedOut, Reason: reason})
+	}
+	if h := c.cfg.Hooks.BeforeRegister; h != nil {
+		if err := h(ctx); err != nil && ctx.Err() == nil {
+			c.log.Warn("before-register hook failed", slog.Any("err", err))
+			c.emit(HookFailed{Base: c.base(), Hook: "BeforeRegister", Err: err})
+		}
+	}
+	if ctx.Err() == nil {
+		close(c.booted)
+	}
+}
+
+// probes runs the connection-wide checks: the CCU's interface list and
+// ReGa liveness.
+func (c *Connection) probes(ctx context.Context) {
+	select {
+	case <-ctx.Done():
+		return
+	case <-c.booted:
+	}
+	var listC, regaC <-chan time.Time
+	if !c.pol.Supervision.DisableInterfaceListProbe && c.cfg.Credentials != nil {
+		t := time.NewTicker(c.pol.Supervision.CheckInterval)
+		defer t.Stop()
+		listC = t.C
+	}
+	var regaAlive *bool
+	checkReGa := func() {
+		alive, reason := c.probeReady(ctx)
+		if ctx.Err() != nil || (regaAlive != nil && *regaAlive == alive) {
+			return
+		}
+		regaAlive = &alive
+		c.emit(ReGaLivenessChanged{Base: c.base(), Alive: alive, Reason: reason})
+	}
+	if c.pol.Supervision.ReGaLivenessInterval > 0 {
+		t := time.NewTicker(c.pol.Supervision.ReGaLivenessInterval)
+		defer t.Stop()
+		regaC = t.C
+		checkReGa()
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-listC:
+			c.checkInterfaceList(ctx)
+		case <-regaC:
+			checkReGa()
+		}
+	}
+}
+
+// checkInterfaceList asks the CCU which interfaces it runs and reports a
+// connected interface it listed before and no longer lists as lost. The
+// list is the WebUI's INTERFACE_LIST (OpenCCU-Base
+// www/api/methods/interface/listinterfaces.tcl:18-30), which need not name
+// every process a consumer registers with; one it never named is not
+// judged by it.
+func (c *Connection) checkInterfaceList(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, c.pol.CallTimeout)
+	defer cancel()
+	entries, err := c.json.ListInterfaces(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			c.log.Debug("interface list probe failed", slog.Any("err", err))
+		}
+		return
+	}
+	listed := make(map[string]struct{}, len(entries))
+	for _, e := range entries {
+		listed[strings.ToLower(e.Address)] = struct{}{}
+	}
+	for _, ic := range c.ifaces {
+		_, ok := listed[strings.ToLower(ic.name)]
+		ic.mu.Lock()
+		gone := !ok && ic.listed
+		if ok {
+			ic.listed = true
+		}
+		ic.mu.Unlock()
+		if gone && ic.State() == StateConnected {
+			ic.signal("interface no longer in the CCU's interface list")
+		}
+	}
+}
+
+// Interface returns the typed client of the interface name. Its calls run
+// through the reliability layer and fail with [ErrNotConnected] while the
+// interface is not registered.
+func (c *Connection) Interface(name string) (*proc.Client, error) {
+	ic, err := c.lookup(name)
+	if err != nil {
+		return nil, err
+	}
+	return ic.proc, nil
+}
+
+// Caller returns the [hmrpc.Caller] behind [Connection.Interface], for a
+// method the typed client does not carry.
+func (c *Connection) Caller(name string) (hmrpc.Caller, error) {
+	ic, err := c.lookup(name)
+	if err != nil {
+		return nil, err
+	}
+	return gate{ic}, nil
+}
+
+// InterfaceID returns the interface id announced in init for name.
+func (c *Connection) InterfaceID(name string) (string, error) {
+	ic, err := c.lookup(name)
+	if err != nil {
+		return "", err
+	}
+	return ic.id, nil
+}
+
+// JSONRPC returns the session-managed client of the CCU's JSON-RPC API.
+func (c *Connection) JSONRPC() *jsonrpc.Client { return c.json }
+
+// ReGa returns the client for ReGa scripts over /tclrega.exe.
+func (c *Connection) ReGa() *rega.Client { return c.rega }
+
+// State returns the state of the interface name.
+func (c *Connection) State(name string) (State, error) {
+	ic, err := c.lookup(name)
+	if err != nil {
+		return StateIdle, err
+	}
+	return ic.State(), nil
+}
+
+// States returns the state of every interface, keyed by its name.
+func (c *Connection) States() map[string]State {
+	out := make(map[string]State, len(c.ifaces))
+	for _, ic := range c.ifaces {
+		out[ic.name] = ic.State()
+	}
+	return out
+}
+
+// Reconnect asks for the interface name to be registered again: a
+// connected interface is treated as lost, one in recovery skips its
+// current wait.
+func (c *Connection) Reconnect(name string) error {
+	ic, err := c.lookup(name)
+	if err != nil {
+		return err
+	}
+	ic.signal("reconnect requested")
+	return nil
+}
+
+// Close stops the connection: the goroutines end, every registered
+// interface is unregistered with deinit within [Policy.DeinitTimeout], and
+// the callback route is removed. It returns the deinit errors and is
+// idempotent.
+func (c *Connection) Close() error {
+	c.closeOnce.Do(func() {
+		c.mu.Lock()
+		c.closed = true
+		started := c.started
+		cancel := c.cancel
+		c.mu.Unlock()
+		if cancel != nil {
+			cancel()
+		}
+		c.wg.Wait()
+
+		var wg sync.WaitGroup
+		errs := make([]error, len(c.ifaces))
+		for i, ic := range c.ifaces {
+			wg.Go(func() { errs[i] = ic.unregister() })
+		}
+		wg.Wait()
+		if started {
+			c.cfg.Receiver.Deregister(c.cfg.Name)
+		}
+		if c.cfg.Credentials != nil && started {
+			ctx, cancelLogout := context.WithTimeout(context.Background(), c.pol.DeinitTimeout)
+			_ = c.json.Logout(ctx)
+			cancelLogout()
+		}
+		for _, ic := range c.ifaces {
+			ic.rel.Close()
+			ic.setState(StateStopped, "")
+		}
+		c.closeErr = errors.Join(errs...)
+	})
+	return c.closeErr
+}
+
+func (c *Connection) lookup(name string) (*iface, error) {
+	ic, ok := c.byName[strings.ToLower(name)]
+	if !ok {
+		return nil, fmt.Errorf("%w: %q", ErrUnknownInterface, name)
+	}
+	return ic, nil
+}
+
+// base stamps an event.
+func (c *Connection) base() Base { return Base{Name: c.cfg.Name, Time: time.Now()} }
+
+// emit hands e to the watcher, one event at a time.
+func (c *Connection) emit(e Event) {
+	if c.cfg.Watcher == nil {
+		return
+	}
+	c.notifyMu.Lock()
+	defer c.notifyMu.Unlock()
+	c.cfg.Watcher.Notify(e)
+}

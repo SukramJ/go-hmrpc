@@ -22,6 +22,7 @@ module and its consumers. The decision behind it is openccu-loom
 | `callback` | the callback interface a CCU calls (`event`, `newDevices`, `deleteDevices`, `updateDevice`, `replaceDevice`, `readdedDevice`, `listDevices`, `error`, `system.listMethods`, `system.multicall`), served over XML-RPC and BIN-RPC | present ([callback.md](./callback.md)) |
 | `reliability` | circuit breaker, retrier, priority throttle and read coalescer, composed around any `hmrpc.Caller`; decisions rest on the catalogue (`ResendSafe`, `Effect`) and on `FaultCode.Transient` | present ([reliability.md](./reliability.md)) |
 | `receiver` | the callback listeners shared by every connection of a process: XML-RPC routed by `/RPC2/<name>`, BIN-RPC routed by interface id (inside `system.multicall` too), port or port-range binding with the effective port reported, peer allow-list, connection cap, callback URLs | present ([receiver.md](./receiver.md)) |
+| `ccu` | `ccu.Connection`: one CCU from configuration to supervised operation (readiness gate, `init` registration on the shared receiver, PONG and freshness supervision, staged recovery with backoff, `BeforeRegister` / `AfterReconnect` hooks, typed events to a `Watcher`) | present for CCUs with XML-RPC processes ([ccu.md](./ccu.md)); CUxD, Homegear and openccu-lite follow |
 | `rega` | ReGa scripts over `/tclrega.exe` (port 8181, TLS 48181) with completion detection | present ([rega.md](./rega.md)) |
 | `occulited` | openccu-lite HTTP API client, event and metadata streams, pairing code | present ([occulited.md](./occulited.md)) |
 | `hmrpctest` | test doubles, the golden-fixture loader, the conformance suite | present: the golden corpus (`Exchanges`, `Golden`), `NewFixtureServer`, `Check` / `Conformance` |
@@ -52,6 +53,8 @@ callback ── xmlrpc ── binrpc ── jsonrpc ── occulited
   `hmrpc.Caller`.
 - `receiver` composes `callback`, `xmlrpc` and `binrpc` into the shared
   listeners and routes between registrations; it calls nothing.
+- `ccu` composes `receiver`, `reliability`, `proc`, `xmlrpc`, `jsonrpc`
+  and `rega` into a supervised connection; nothing below it imports it.
 - Nothing imports a consumer, and nothing outside the standard library.
 
 ## The line between the module and its consumers
@@ -65,7 +68,7 @@ is the design, accepted with openccu-loom ADR 0094; the packages `ccu`,
 | Concern | Where it lives |
 | --- | --- |
 | Which central a callback belongs to | the module routes by a name the consumer chooses; it never reads the consumer's model |
-| Retry, breaker, throttle, reconnect | the module, with the consumer's numbers; defaults are openccu-loom's operating values. Retry, breaker, throttle and coalescing are in `reliability`; reconnect follows with `ccu` |
+| Retry, breaker, throttle, reconnect | the module, with the consumer's numbers; defaults are openccu-loom's operating values. Retry, breaker, throttle and coalescing are in `reliability`; readiness, supervision and reconnect are in `ccu` |
 | TLS, proxies, timeouts | the consumer passes an `*http.Client`, a `*tls.Config` or a dialer |
 | Boot order, value reseed after a reconnect | the consumer, through the `BeforeRegister` and `AfterReconnect` hooks |
 | Presenting connection state to a person | the consumer, from the typed state the module reports |
