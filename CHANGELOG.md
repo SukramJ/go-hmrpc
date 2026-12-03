@@ -8,6 +8,16 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `ccu.Connection` connects CUxD and Homegear. An interface whose URL has
+  the scheme `xmlrpc_bin://` (the CCU's own notation in its interface
+  list) is called over BIN-RPC, announced the receiver's BIN-RPC callback
+  URL and routed by its interface id; `DefaultURL` gives CUxD
+  `xmlrpc_bin://<host>:8701`. `SystemHomegear` registers, supervises and
+  recovers as on a CCU without the readiness gate, JSON-RPC and ReGa;
+  `DefaultHomegearURL` gives port 2001, or 2002 with TLS. CUxD and Homegear
+  both answer `ping` with the PONG the supervision counts (measured).
+  `make ccu-live` adds a CUxD run, `make homegear-live` a Homegear run.
+
 - Package `ccu`: `ccu.Connection`, a supervised connection to one CCU. It
   waits for `/ise/checkrega.cgi` to answer `OK`, runs the consumer's
   `Hooks.BeforeRegister`, and registers every XML-RPC interface process

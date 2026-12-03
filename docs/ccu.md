@@ -7,16 +7,24 @@ and does not deal with connection problems at all. It composes
 [`receiver`](./receiver.md) (callbacks), [`reliability`](./reliability.md)
 (calls), [`proc`](./proc.md), [`jsonrpc`](./jsonrpc.md) and [`rega`](./rega.md).
 
-This slice covers the CCU system type with XML-RPC interface processes
-(HmIP-RF, BidCos-RF, BidCos-Wired, VirtualDevices, HmIP-Wired with a
-configured URL). CUxD over BIN-RPC, Homegear and openccu-lite follow.
+It covers a CCU with its XML-RPC interface processes (HmIP-RF, BidCos-RF,
+BidCos-Wired, VirtualDevices, HmIP-Wired with a configured URL) and CUxD
+over BIN-RPC, and a Homegear instance. openccu-lite follows.
+
+## Systems and protocols
+
+| Target | How it differs |
+| --- | --- |
+| CCU (`SystemCCU`) | the full lifecycle below |
+| BIN-RPC process on a CCU (CUxD) | its URL has the scheme `xmlrpc_bin://host:port`, the notation of the CCU's own interface list. It is called over BIN-RPC, announced the receiver's BIN-RPC callback URL (`xmlrpc_bin://<host>:<port>`), and its callbacks are routed by its interface id. Credentials are not sent: BIN-RPC carries none. The receiver needs its BIN-RPC listener. |
+| Homegear (`SystemHomegear`) | no readiness gate, no JSON-RPC, no ReGa: lifecycle step 1, the connection-wide probes and the recovery's `readiness` stage are left out, the state goes from `Idle` straight to `Registering`, and `JSONRPC()` and `ReGa()` return nil. Every interface defaults to `DefaultHomegearURL`. Supervision and recovery are the CCU's. |
 
 ## API
 
 | Item | Purpose |
 | --- | --- |
 | `New(Config) (*Connection, error)` | validates and builds the clients; sends nothing |
-| `Connection.Start(ctx)` | registers the callback route `/RPC2/<Name>` and starts the connection in the background; runs until `ctx` ends or `Close` |
+| `Connection.Start(ctx)` | registers the callback routes (`/RPC2/<Name>`, and the interface id of each BIN-RPC interface) and starts the connection in the background; runs until `ctx` ends or `Close` |
 | `Connection.Close()` | stops every goroutine, sends `deinit` for every registration within `Policy.DeinitTimeout`, logs out of JSON-RPC, removes the route; idempotent |
 | `Connection.Interface(name)` | `*proc.Client` whose calls run through `reliability` and fail at once with `ErrNotConnected` while the interface is not registered |
 | `Connection.Caller(name)` | the same caller as an `hmrpc.Caller`, for a method `proc` does not carry |
@@ -24,10 +32,12 @@ configured URL). CUxD over BIN-RPC, Homegear and openccu-lite follow.
 | `Connection.State(name)`, `States()` | the current `State` per interface |
 | `Connection.InterfaceID(name)` | the interface id announced in `init` |
 | `Connection.Reconnect(name)` | treat a connected interface as lost, or cut a recovery wait short |
+| `SystemCCU`, `SystemHomegear` | the `SystemType` values |
 | `Config` | identity (`Name`, `InstanceID`, `InterfaceID`), target (`SystemType`, `Host`, `Interfaces`, `JSONRPCPort`, `ReGaPort`), `Credentials`, `TLS`, `HTTPClient`, `Receiver`, `CallbackHost`, `Handler`, `Hooks`, `Watcher`, `Observer`, `Policy`, `Logger` |
 | `Hooks` | `BeforeRegister(ctx)`, `AfterReconnect(ctx, iface)` |
 | `Watcher`, `WatcherFunc` | receives every `Event`, in order, one at a time |
-| `DefaultURL(host, iface, tls)` | the endpoint of an interface process on a CCU |
+| `DefaultURL(host, iface, tls)` | the endpoint of an interface process on a CCU; CUxD's is `xmlrpc_bin://<host>:8701`, TLS or not |
+| `DefaultHomegearURL(host, tls)` | a Homegear instance's XML-RPC endpoint: port 2001, or 2002 with TLS |
 | `DefaultInterfaceID(instance, name, iface)` | `<instance>-<name>-<iface>`, the instance left out when empty or equal to the name |
 | `DefaultPolicy()` | every threshold; see "Policy" |
 | `ErrNotConnected` (wraps `hmrpc.ErrNoConnection`), `ErrUnknownInterface`, `ErrNoCallbackHost`, `ErrInvalidConfig`, `ErrStarted`, `ErrClosed` | sentinels |
@@ -95,6 +105,10 @@ configured URL). CUxD over BIN-RPC, Homegear and openccu-lite follow.
 | rfd and hs485d queue a PONG behind the client's event backlog and drop the oldest entry of a full queue, so a PONG can be late or lost while events still arrive; missing PONGs therefore decide only together with silence. | OpenCCU-Base `src/libhsscomm/HSSXmlRpcEventDispatcher.cpp:39-70`, `src/libelvutils/Actor.cpp:98-102` |
 | With ReGaHss stopped, `checkrega.cgi` still answers HTTP 200, with the body `Error connecting to peer` instead of `OK`; the connection reads it as not ready. | measured on a test CCU with `/etc/init.d/S70ReGaHss stop` (`make ccu-live`, phase "ReGaHss stopped and started") |
 | Interface ports on a CCU: BidCos-RF 2001 / 42001, BidCos-Wired 2000 / 42000, HmIP-RF 2010 / 42010, VirtualDevices 9292 / 49292 under `/groups`. | OpenCCU `buildroot-external/overlay/base/etc/lighttpd/conf.d/webui_remoteapi.conf:72-162`, `etc/config_templates/InterfacesList.xml:10` |
+| CUxD serves BIN-RPC on port 8701: with the add-on installed, the CCU's `/etc/config/InterfacesList.xml` names it `xmlrpc_bin://127.0.0.1:8701`, and the port answers from the LAN. | measured on a test CCU with CUxD; the golden corpus `binrpc/CUxD/` was captured there |
+| CUxD answers `ping` over BIN-RPC with a PONG event (`CENTRAL`, `PONG`, the pinger's id) sent to a client registered with `xmlrpc_bin://`, so the PONG supervision applies to it unchanged. It does not list `ping` in `system.listMethods`. Right after a registration that follows dropped callbacks, one PONG arrived later than a 5 s check interval in one run of three; the next ones were on time. | `ccu.TestConnectionLiveCUxD` (`make ccu-live`); `hmrpctest/golden/binrpc/CUxD/system.listMethods.response` |
+| Homegear answers `ping` with the same PONG event to a client registered over XML-RPC, although its method reference does not list `ping` ([methods.md](./methods.md), Homegear column). After `init` it asks the client for `listDevices`. | `ccu.TestConnectionLiveHomegear` (`make homegear-live`) |
+| Homegear's shipped configuration serves XML-RPC on 2001 without TLS and on 2002 with TLS. | Homegear `misc/Config Directory/rpcservers.conf` at `635834908ebc8566231400e5125ab92749f9a592` (RPCServer1, RPCServer2) |
 
 ## Policy
 
@@ -134,7 +148,12 @@ delivered one at a time, in order.
   a PONG to every registered client, and can go down, forget registrations,
   answer only with foreign PONGs or fall silent. Every guard has its bite
   proof: removing the line it guards turns its test red.
-- **The live run** (`make ccu-live`, `ccu/live_test.go`) against a test CCU
-  on which any action is allowed. It induces failures over SSH and asserts
-  the state sequence; its negative control runs the same firewall with the
-  PONG check off and must not notice it.
+- **The live run** (`make ccu-live`, `ccu/live_test.go`,
+  `ccu/live_variants_test.go`) against a test CCU on which any action is
+  allowed. It induces failures over SSH and asserts the state sequence:
+  rfd, HMIPServer, ReGaHss and the CUxD add-on stopped and started, XML-RPC
+  and BIN-RPC callbacks dropped by the firewall. Its negative controls run
+  the same firewall with the PONG check off and must not notice it.
+- **The Homegear run** (`make homegear-live`) registers with a Homegear
+  instance, holds it for four check intervals on its PONGs and registers
+  again on request. It sends nothing but `init`, `ping` and `system.listMethods`.

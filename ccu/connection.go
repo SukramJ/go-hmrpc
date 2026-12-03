@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"sukramj.dev/go-hmrpc"
+	"sukramj.dev/go-hmrpc/binrpc"
 	"sukramj.dev/go-hmrpc/internal/httpx"
 	"sukramj.dev/go-hmrpc/jsonrpc"
 	"sukramj.dev/go-hmrpc/proc"
@@ -59,8 +60,8 @@ var (
 	ErrClosed = errors.New("ccu: closed")
 )
 
-// Connection is one supervised connection to a CCU. Its methods are safe
-// for concurrent use.
+// Connection is one supervised connection to a CCU or a Homegear
+// instance. Its methods are safe for concurrent use.
 type Connection struct {
 	cfg    Config
 	pol    Policy
@@ -113,21 +114,10 @@ func New(cfg Config) (*Connection, error) {
 		c.hc = &http.Client{Transport: tr}
 	}
 
-	jopts := []jsonrpc.Option{jsonrpc.WithHTTPClient(c.hc), jsonrpc.WithHost(cfg.Host), jsonrpc.WithLogger(c.log)}
-	ropts := []rega.Option{rega.WithHTTPClient(c.hc)}
-	if cfg.Credentials != nil {
-		jopts = append(jopts, jsonrpc.WithCredentials(cfg.Credentials.Username, cfg.Credentials.Password))
-		ropts = append(ropts, rega.WithBasicAuth(cfg.Credentials.Username, cfg.Credentials.Password))
-	}
-	if cfg.Observer != nil {
-		jopts = append(jopts, jsonrpc.WithObserver(cfg.Observer))
-		ropts = append(ropts, rega.WithObserver(cfg.Observer))
-	}
-	if c.json, err = jsonrpc.NewClient(c.webURL+"/api/homematic.cgi", jopts...); err != nil {
-		return nil, fmt.Errorf("ccu: json-rpc client: %w", err)
-	}
-	if c.rega, err = rega.NewClient(cfg.regaURL(), ropts...); err != nil {
-		return nil, fmt.Errorf("ccu: rega client: %w", err)
+	if cfg.hasWebUI() {
+		if err := c.newWebClients(); err != nil {
+			return nil, err
+		}
 	}
 
 	idOf := cfg.InterfaceID
@@ -149,21 +139,56 @@ func New(cfg Config) (*Connection, error) {
 	return c, nil
 }
 
+// newWebClients builds the clients of the CCU's WebUI side: JSON-RPC and
+// /tclrega.exe.
+func (c *Connection) newWebClients() error {
+	cfg := c.cfg
+	jopts := []jsonrpc.Option{jsonrpc.WithHTTPClient(c.hc), jsonrpc.WithHost(cfg.Host), jsonrpc.WithLogger(c.log)}
+	ropts := []rega.Option{rega.WithHTTPClient(c.hc)}
+	if cfg.Credentials != nil {
+		jopts = append(jopts, jsonrpc.WithCredentials(cfg.Credentials.Username, cfg.Credentials.Password))
+		ropts = append(ropts, rega.WithBasicAuth(cfg.Credentials.Username, cfg.Credentials.Password))
+	}
+	if cfg.Observer != nil {
+		jopts = append(jopts, jsonrpc.WithObserver(cfg.Observer))
+		ropts = append(ropts, rega.WithObserver(cfg.Observer))
+	}
+	var err error
+	if c.json, err = jsonrpc.NewClient(c.webURL+"/api/homematic.cgi", jopts...); err != nil {
+		return fmt.Errorf("ccu: json-rpc client: %w", err)
+	}
+	if c.rega, err = rega.NewClient(cfg.regaURL(), ropts...); err != nil {
+		return fmt.Errorf("ccu: rega client: %w", err)
+	}
+	return nil
+}
+
 // newIface builds the transport and the reliability layer of one
-// interface.
+// interface: BIN-RPC for an xmlrpc_bin:// URL, XML-RPC otherwise.
 func (c *Connection) newIface(name, id, rawURL string) (*iface, error) {
-	xopts := []xmlrpc.Option{xmlrpc.WithHTTPClient(c.hc), xmlrpc.WithInterface(name)}
-	if cr := c.cfg.Credentials; cr != nil {
-		xopts = append(xopts, xmlrpc.WithBasicAuth(cr.Username, cr.Password))
+	bin := isBINRPC(rawURL)
+	var raw hmrpc.Caller
+	var err error
+	if bin {
+		bopts := []binrpc.Option{binrpc.WithInterface(name)}
+		if c.cfg.Observer != nil {
+			bopts = append(bopts, binrpc.WithObserver(c.cfg.Observer))
+		}
+		raw, err = binrpc.NewClient(binrpcAddr(rawURL), bopts...)
+	} else {
+		xopts := []xmlrpc.Option{xmlrpc.WithHTTPClient(c.hc), xmlrpc.WithInterface(name)}
+		if cr := c.cfg.Credentials; cr != nil {
+			xopts = append(xopts, xmlrpc.WithBasicAuth(cr.Username, cr.Password))
+		}
+		if c.cfg.Observer != nil {
+			xopts = append(xopts, xmlrpc.WithObserver(c.cfg.Observer))
+		}
+		raw, err = xmlrpc.NewClient(rawURL, xopts...)
 	}
-	if c.cfg.Observer != nil {
-		xopts = append(xopts, xmlrpc.WithObserver(c.cfg.Observer))
-	}
-	raw, err := xmlrpc.NewClient(rawURL, xopts...)
 	if err != nil {
 		return nil, fmt.Errorf("ccu: interface %s: %w", name, err)
 	}
-	ic := &iface{c: c, name: name, id: id, url: rawURL, raw: raw, kick: make(chan string, 1)}
+	ic := &iface{c: c, name: name, id: id, url: rawURL, bin: bin, raw: raw, kick: make(chan string, 1)}
 	ic.rel = reliability.Wrap(raw,
 		reliability.WithPolicy(c.pol.Calls),
 		reliability.WithStateListener(func(from, to reliability.State) {
@@ -195,15 +220,17 @@ func (c *Connection) Start(ctx context.Context) error {
 	case c.started:
 		return ErrStarted
 	}
-	if err := c.cfg.Receiver.Register(c.cfg.Name, dispatch{c: c}); err != nil {
-		return fmt.Errorf("ccu: callback route: %w", err)
+	if err := c.registerRoutes(); err != nil {
+		return err
 	}
 	c.started = true
 	runCtx, cancel := context.WithCancel(ctx)
 	c.cancel = cancel
 
-	for _, ic := range c.ifaces {
-		ic.setState(StateWaitingForCCU, "")
+	if c.cfg.hasWebUI() {
+		for _, ic := range c.ifaces {
+			ic.setState(StateWaitingForCCU, "")
+		}
 	}
 	c.wg.Add(2 + len(c.ifaces))
 	go func() {
@@ -223,9 +250,76 @@ func (c *Connection) Start(ctx context.Context) error {
 	return nil
 }
 
+// registerRoutes registers the connection's callback routes: the XML-RPC
+// route /RPC2/<Name> when an interface speaks XML-RPC, and one BIN-RPC
+// route per BIN-RPC interface, keyed by the interface id the process
+// echoes in every callback. Nothing stays registered on an error.
+func (c *Connection) registerRoutes() error {
+	r := c.cfg.Receiver
+	xml := false
+	var bins []string
+	for _, ic := range c.ifaces {
+		if ic.bin {
+			if err := r.RegisterBINRPC(ic.id, dispatch{c: c}); err != nil {
+				for _, id := range bins {
+					r.DeregisterBINRPC(id)
+				}
+				return fmt.Errorf("ccu: bin-rpc callback route %s: %w", ic.id, err)
+			}
+			bins = append(bins, ic.id)
+		} else {
+			xml = true
+		}
+	}
+	if xml {
+		if err := r.Register(c.cfg.Name, dispatch{c: c}); err != nil {
+			for _, id := range bins {
+				r.DeregisterBINRPC(id)
+			}
+			return fmt.Errorf("ccu: callback route: %w", err)
+		}
+	}
+	return nil
+}
+
+// deregisterRoutes removes what registerRoutes registered.
+func (c *Connection) deregisterRoutes() {
+	xml := false
+	for _, ic := range c.ifaces {
+		if ic.bin {
+			c.cfg.Receiver.DeregisterBINRPC(ic.id)
+		} else {
+			xml = true
+		}
+	}
+	if xml {
+		c.cfg.Receiver.Deregister(c.cfg.Name)
+	}
+}
+
 // boot runs the readiness gate and the BeforeRegister hook, then lets the
-// interfaces register.
+// interfaces register. A Homegear instance has no readiness marker; its
+// interfaces register at once and a failing registration recovers.
 func (c *Connection) boot(ctx context.Context) {
+	if c.cfg.hasWebUI() {
+		c.gate(ctx)
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	if h := c.cfg.Hooks.BeforeRegister; h != nil {
+		if err := h(ctx); err != nil && ctx.Err() == nil {
+			c.log.Warn("before-register hook failed", slog.Any("err", err))
+			c.emit(HookFailed{Base: c.base(), Hook: "BeforeRegister", Err: err})
+		}
+	}
+	if ctx.Err() == nil {
+		close(c.booted)
+	}
+}
+
+// gate waits for the CCU's readiness marker and reports the outcome.
+func (c *Connection) gate(ctx context.Context) {
 	ready, reason := c.waitReady(ctx, c.pol.Readiness.BootTimeout, func(reason string) {
 		c.log.Info("ccu not ready, waiting", slog.String("reason", reason))
 		c.emit(ReadinessChanged{Base: c.base(), Phase: ReadinessWaiting, Reason: reason})
@@ -239,20 +333,14 @@ func (c *Connection) boot(ctx context.Context) {
 		c.log.Warn("ccu readiness timed out, registering anyway", slog.String("reason", reason))
 		c.emit(ReadinessChanged{Base: c.base(), Phase: ReadinessTimedOut, Reason: reason})
 	}
-	if h := c.cfg.Hooks.BeforeRegister; h != nil {
-		if err := h(ctx); err != nil && ctx.Err() == nil {
-			c.log.Warn("before-register hook failed", slog.Any("err", err))
-			c.emit(HookFailed{Base: c.base(), Hook: "BeforeRegister", Err: err})
-		}
-	}
-	if ctx.Err() == nil {
-		close(c.booted)
-	}
 }
 
 // probes runs the connection-wide checks: the CCU's interface list and
-// ReGa liveness.
+// ReGa liveness. A Homegear instance has neither.
 func (c *Connection) probes(ctx context.Context) {
+	if !c.cfg.hasWebUI() {
+		return
+	}
 	select {
 	case <-ctx.Done():
 		return
@@ -355,10 +443,12 @@ func (c *Connection) InterfaceID(name string) (string, error) {
 	return ic.id, nil
 }
 
-// JSONRPC returns the session-managed client of the CCU's JSON-RPC API.
+// JSONRPC returns the session-managed client of the CCU's JSON-RPC API;
+// nil on Homegear, which has none.
 func (c *Connection) JSONRPC() *jsonrpc.Client { return c.json }
 
-// ReGa returns the client for ReGa scripts over /tclrega.exe.
+// ReGa returns the client for ReGa scripts over /tclrega.exe; nil on
+// Homegear, which has none.
 func (c *Connection) ReGa() *rega.Client { return c.rega }
 
 // State returns the state of the interface name.
@@ -414,9 +504,9 @@ func (c *Connection) Close() error {
 		}
 		wg.Wait()
 		if started {
-			c.cfg.Receiver.Deregister(c.cfg.Name)
+			c.deregisterRoutes()
 		}
-		if c.cfg.Credentials != nil && started {
+		if c.json != nil && c.cfg.Credentials != nil && started {
 			ctx, cancelLogout := context.WithTimeout(context.Background(), c.pol.DeinitTimeout)
 			_ = c.json.Logout(ctx)
 			cancelLogout()
