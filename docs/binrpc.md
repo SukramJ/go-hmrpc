@@ -43,9 +43,16 @@ caller.
 | The CCU's own BIN-RPC client keeps its socket open across calls, so the server answers any number of requests per connection until the peer closes or the I/O timeout lapses. A server that closes after the first request turns every later call on that socket into a failed write and a reconnect, or a lost event. | OpenCCU-Base `src/libXmlRpc/src/XmlRpcClient.cpp:81`, `:552` |
 | Nesting deeper than `MaxDecodeDepth` (64) and a payload above `MaxMessageSize` (10 MiB) are refused. | `binrpc` constants |
 
-There is no golden BIN-RPC capture in `hmrpctest/golden/` yet; the wire
-facts above rest on the cited OpenCCU-Base sources and the package's codec
-tests.
+The golden corpus holds BIN-RPC from both directions: calls to CUxD
+(`hmrpctest/golden/binrpc/CUxD/`) and the callbacks rfd and CUxD sent to a
+client registered with an `xmlrpc_bin://` URL
+(`hmrpctest/golden/callback-binrpc/`). This package's encoder reproduces
+every captured CUxD request and answer byte for byte.
+
+| Fact | Witness |
+| --- | --- |
+| CUxD does not serve `system.multicall`: it answers fault -1, "unknown method name". It sends its own events as `system.multicall`, though. | `binrpc/CUxD/system.multicall`, `callback-binrpc/CUxD/system.multicall` |
+| A CCU exposes no BIN-RPC listener of its own to the network: on OpenCCU port 2001 is lighttpd proxying XML-RPC over HTTP to rfd on 127.0.0.1:32001. CUxD (8701) is the one BIN-RPC server a client reaches. | OpenCCU `buildroot-external/overlay/base/etc/lighttpd/conf.d/webui_remoteapi.conf:118-126` |
 
 ## Errors
 

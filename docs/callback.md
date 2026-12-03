@@ -50,6 +50,11 @@ A call with the wrong number of parameters is answered with fault -1.
 | An interface process counts faults against a callback client, so a `Handler` should fail only on a call it cannot accept. | `callback.Handler` |
 | A CCU interface process does not branch on the code of an unknown-method fault (`hmrpc.FaultMethodNotFound`, -32601); it only tests whether the answer is a fault. | OpenCCU-Base `src/libhsscomm/HSSManager.cpp:132-139` |
 | Inside `system.multicall`, a void sub-call is answered with `true`, not nil: HmIP-RF fails the whole batch with "Unknown type: data" on a `<nil/>` followed by a further element. | `hmrpc.Mux` (system.multicall) |
+| rfd (BidCoS-RF) and CUxD call back over BIN-RPC when the client registered with an `xmlrpc_bin://` URL. HmIP-RF and VirtualDevices accept such a URL in `init` but then call back with XML-RPC over HTTP on that port. | `hmrpctest/golden/callback-binrpc/` (`not_binrpc` holds the first bytes, `POST / H`) |
+| CUxD sends no callbacks to a client registered with an `http://` URL. Registered with `xmlrpc_bin://`, it neither asks for `listDevices` nor announces devices. | `callback.TestGoldenCUxDCallsBackOnlyOverBINRPC` |
+| After `init`, rfd asks for `system.listMethods` as well as `listDevices`; HmIP-RF and VirtualDevices ask only for `listDevices`. Each process announces the devices missing from the answer with `newDevices`. | `callback-xmlrpc/BidCoS-RF/`, `callback-xmlrpc/HmIP-RF/`, `callback-xmlrpc/VirtualDevices/` |
+| `ping` is answered with a `PONG` event whose address is `CENTRAL`, or `CENTRAL:0` on HmIP-RF, and whose value is the pinging client's interface id. The process sends every client's PONG to all registered clients, so a client must compare the value with its own id. | `callback-xmlrpc/HmIP-RF/event` (another client's PONG) and `event_2` (this client's), `callback-xmlrpc/VirtualDevices/event` |
+| VirtualDevices calls `setReadyConfig` on a newly registered client. | `callback-xmlrpc/VirtualDevices/setReadyConfig` |
 
 ## Errors
 

@@ -23,16 +23,19 @@ passes whenever encoder and decoder are wrong in the same way. The
 authority is therefore a corpus of captured request and response bytes
 from real systems. Decoders are tested against it byte for byte, and
 encoders must reproduce it. The corpus holds a CCU (XML-RPC on BidCoS-RF,
-HmIP-RF and VirtualDevices, and the JSON-RPC API) and an openccu-lite box
-(its HTTP API and XML-RPC proxy). Homegear and BIN-RPC have no captures
-yet: the only BIN-RPC listener a CCU exposes is CUxD (port 8701); port
-2001 on OpenCCU is an HTTP proxy for rfd's XML-RPC.
+HmIP-RF and VirtualDevices, and the JSON-RPC API), an openccu-lite box
+(its HTTP API and XML-RPC proxy), CUxD over BIN-RPC, and the callbacks the
+interface processes and CUxD send to a registered client over XML-RPC and
+BIN-RPC. Homegear has no captures yet.
 
 Fixtures are recorded with `cmd/hmrpc-capture`, which calls the system
 itself and records each exchange. It sends only methods from a read
 allowlist; on request (`-only write`) it adds one guarded `setValue` on and
 off on the switch channel sanctioned for live tests, always ending with
-off. It speaks HTTPS only with `-ca`, a PEM file holding the CCU's own
+off. The callback part (`-only callback`) registers local receivers with
+`init`, records what the processes send, asks for a PONG with `ping`, and
+deregisters; it changes the processes' callback tables and so runs only
+against a CCU set aside for testing. It speaks HTTPS only with `-ca`, a PEM file holding the CCU's own
 certificate, which it then trusts and nothing else. Before an exchange is written to `hmrpctest/golden/` it is
 anonymised: serial numbers, addresses and names get stable pseudonyms of
 the same length and character classes (a channel address keeps its

@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -23,6 +24,7 @@ import (
 	"time"
 
 	hmrpc "sukramj.dev/go-hmrpc"
+	"sukramj.dev/go-hmrpc/binrpc"
 	"sukramj.dev/go-hmrpc/internal/anon"
 	"sukramj.dev/go-hmrpc/jsonrpc"
 	"sukramj.dev/go-hmrpc/value"
@@ -329,5 +331,56 @@ func TestChannelAddressesKeepTheirDeviceAndNumber(t *testing.T) {
 	}
 	if !strings.HasSuffix(f[2], ":12") || strings.Contains(out, "ABC1234567") || strings.Contains(out, "XYZ7654321") {
 		t.Fatalf("out = %s", out)
+	}
+}
+
+func TestCallbackEventsKeepCentralAndHideForeignClients(t *testing.T) {
+	r := newRun()
+	h := &cbRecorder{r: r}
+	ctx := context.Background()
+	_ = h.Event(ctx, "hmrpc-capture-HmIP-RF", "CENTRAL:0", "PONG", value.String("loom-Somewhere-HmIP-RF#33"))
+	_ = h.Event(ctx, "hmrpc-capture-HmIP-RF", "CENTRAL", "PONG", value.String("hmrpc-capture-HmIP-RF"))
+	_ = h.Event(ctx, "hmrpc-capture-HmIP-RF", "ABC1234567:3", "STATE", value.Bool(true))
+	r.flush()
+	out := string(r.anon.Apply([]byte("CENTRAL:0 CENTRAL loom-Somewhere-HmIP-RF#33 hmrpc-capture-HmIP-RF ABC1234567:3")))
+	f := strings.Fields(out)
+	if f[0] != "CENTRAL:0" || f[1] != "CENTRAL" || f[3] != "hmrpc-capture-HmIP-RF" {
+		t.Fatalf("protocol words changed: %s", out)
+	}
+	if strings.Contains(out, "Somewhere") || strings.Contains(out, "ABC1234567") || !strings.HasSuffix(f[4], ":3") {
+		t.Fatalf("identifying strings survived: %s", out)
+	}
+}
+
+func TestSplitFramesPairsBinRPCMessages(t *testing.T) {
+	var req, resp bytes.Buffer
+	_ = binrpc.WriteRequest(&req, "event", []value.Value{value.String("id")})
+	_ = binrpc.WriteRequest(&req, "listDevices", []value.Value{value.String("id")})
+	_ = binrpc.WriteResponse(&resp, value.String(""))
+	f := splitFrames(append(req.Bytes(), 'B', 'i'))
+	if len(f) != 3 || binMethod(f[0]) != "event" || binMethod(f[1]) != "listDevices" || binMethod(f[2]) != "not_binrpc" {
+		t.Fatalf("frames %q", f)
+	}
+	if got := splitFrames(resp.Bytes()); len(got) != 1 || !bytes.Equal(got[0], resp.Bytes()) {
+		t.Fatalf("response frames %q", got)
+	}
+	if binMethod([]byte("POST / H")) != "not_binrpc" || binMethod([]byte("Bin\x00\x00\x00\x00\x09")) != "unknown" {
+		t.Fatal("non-requests not labelled")
+	}
+}
+
+func TestLimitPerMethodKeepsTheFirstOfEach(t *testing.T) {
+	in := make([]*Exchange, 0, perMethodLimit+3)
+	for range perMethodLimit + 2 {
+		in = append(in, &Exchange{Method: "event"})
+	}
+	in = append(in, &Exchange{Method: "newDevices"})
+	out := limitPerMethod(in)
+	if len(out) != perMethodLimit+1 || out[0].Name != "event" || out[1].Name != "event_2" || out[len(out)-1].Name != "newDevices" {
+		names := make([]string, len(out))
+		for i, e := range out {
+			names[i] = e.Name
+		}
+		t.Fatalf("names %v", names)
 	}
 }

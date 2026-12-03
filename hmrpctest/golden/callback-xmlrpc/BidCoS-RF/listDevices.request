@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="iso-8859-1"?>
+<methodCall><methodName>listDevices</methodName>
+<params><param><value>hmrpc-capture-BidCoS-RF</value></param></params></methodCall>
