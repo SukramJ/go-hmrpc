@@ -84,6 +84,10 @@ It repeats only what a repeat can change:
   that names an unknown method, see [errors.md](./errors.md));
 - `ErrQueueFull`, which hands a call back from a full throttle queue.
 
+A permission refusal (`hmrpc.ErrPermissionDenied`, which every
+`*hmrpc.ScopeMissingError` matches) is never repeated, even when the fault
+it wraps is transient, as an openccu-lite tier refusal (-1) is.
+
 After `hmrpc.ErrReplyLost` the remote may already have executed the call. It
 is sent again **only if the catalogue marks the method `ResendSafe`**; a
 method the catalogue does not know is sent once. A dial that never reached

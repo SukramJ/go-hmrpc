@@ -103,6 +103,34 @@ func TestRetryStopsOnPermanentErrors(t *testing.T) {
 	}
 }
 
+// TestRetryDoesNotRepeatAPermissionRefusalCarriedByATransientFault pins
+// that a -1 fault classified as a missing scope (an openccu-lite tier
+// refusal) is sent once, while the same fault unclassified is still
+// retried as transient.
+func TestRetryDoesNotRepeatAPermissionRefusalCarriedByATransientFault(t *testing.T) {
+	t.Parallel()
+	raw := hmrpc.WithContext(&hmrpc.Fault{Code: hmrpc.FaultGeneral, Message: "not permitted: setValue needs rpc:operate"}, hmrpc.Context{Protocol: hmrpc.XMLRPC, Method: "setValue"})
+	refusal := fmt.Errorf("%w: %w", &hmrpc.ScopeMissingError{Scope: "rpc:operate", Operation: "setValue"}, raw)
+
+	r, sleeps := newTestRetrier(RetryConfig{MaxAttempts: 5}, nil)
+	calls := 0
+	if got := r.Do(context.Background(), "setValue", failing(&calls, refusal, refusal)); !errors.Is(got, hmrpc.ErrScopeMissing) {
+		t.Fatalf("Do = %v, want the scope refusal", got)
+	}
+	if calls != 1 || len(*sleeps) != 0 {
+		t.Fatalf("scope refusal: %d calls, %d sleeps; want 1, 0", calls, len(*sleeps))
+	}
+
+	r, _ = newTestRetrier(RetryConfig{MaxAttempts: 5}, nil)
+	calls = 0
+	if got := r.Do(context.Background(), "setValue", failing(&calls, raw)); got != nil {
+		t.Fatalf("bare -1 fault: Do = %v, want success on retry", got)
+	}
+	if calls != 2 {
+		t.Fatalf("bare -1 fault: %d calls, want 2", calls)
+	}
+}
+
 // TestRetryResendsLostReplyOnlyWhenCatalogueAllows pins that a lost reply
 // is resent only for a method the catalogue marks ResendSafe: setValue and
 // putParamset are not, getValue and addLink are, and an uncatalogued

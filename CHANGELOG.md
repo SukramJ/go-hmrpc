@@ -6,6 +6,19 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-03
+
+### Fixed
+
+- `ccu`: an openccu-lite connection classifies every proxy error with
+  `occulited.ClassifyFault`, beneath the reliability layer. The proxy's
+  tier refusal (a `-1` fault) now reaches `Connection.Caller` as
+  `hmrpc.ErrScopeMissing` instead of a bare fault.
+- `reliability`: a permission refusal (`hmrpc.ErrPermissionDenied`, which
+  a `*hmrpc.ScopeMissingError` matches) is no longer retried, even when
+  the fault it wraps is transient. The retrier repeated a classified tier
+  refusal through its whole backoff.
+
 ## [0.2.4] - 2026-12-03
 
 ### Fixed

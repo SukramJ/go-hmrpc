@@ -192,6 +192,12 @@ func (r *Retrier) do(ctx context.Context, method string, recovery RecoveryWaiter
 // retryable reports whether a repeat of the call can turn out differently.
 // A breaker rejection can, but only when the retrier waits for recovery.
 func retryable(err error, waitsForRecovery bool) bool {
+	// A permission refusal can arrive as a transient fault (an
+	// openccu-lite tier refusal is code -1); only another credential can
+	// change its answer.
+	if errors.Is(err, hmrpc.ErrPermissionDenied) {
+		return false
+	}
 	if f, ok := errors.AsType[*hmrpc.Fault](err); ok {
 		return f.Transient()
 	}
