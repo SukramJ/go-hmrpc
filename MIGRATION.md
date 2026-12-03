@@ -21,7 +21,7 @@ Two changes run through every table:
 | --- | --- |
 | `hmerr.ErrAuthFailure`, `ErrPermissionDenied`, `ErrNoConnection`, `ErrReplyLost`, `ErrClientException`, `ErrInternalBackendException`, `ErrUnsupported`, `ErrUnencodableString` | the same names in `hmrpc` ([docs/errors.md](./docs/errors.md)) |
 | — | `hmrpc.ErrMalformed` (new; wraps `ErrClientException`) |
-| `hmerr.ErrCircuitBreakerOpen` | stays in Loom (retry policy) |
+| `hmerr.ErrCircuitBreakerOpen` | `reliability.ErrCircuitOpen` ([docs/reliability.md](./docs/reliability.md)) |
 | `hmerr.Context`, `hmerr.ContextualError` | `hmrpc.Context`, `hmrpc.ContextError`; read with `hmrpc.ErrorContext` |
 | `hmerr.XMLRPCFault`, `hmerr.XMLRPCFaultCode` | `hmrpc.Fault`, `hmrpc.FaultCode` |
 | `hmerr.FaultFromError` | `hmrpc.FaultFrom` |
@@ -127,3 +127,15 @@ re-advertising, the retry and circuit-breaker policy
 (`internal/client/reliability`), TLS construction, the ReGa script library
 (`internal/client/rega`), callback metrics and the `/health` counters, and
 everything above the wire: interface clients, backends and the domain model.
+
+## `internal/client/reliability` and `pkg/hmreliability`
+
+| Loom | go-hmrpc |
+| --- | --- |
+| `CircuitBreaker`, `NewCircuit`, `IsWireFailure` | `reliability.Breaker`, `NewBreaker`, `IsWireFailure`; a fault never counts as a wire failure |
+| `Retrier`, `RecoveryWaiter` | `reliability.Retrier`, `RecoveryWaiter` |
+| `CommandThrottle` | `reliability.Throttle` |
+| `Coalescer`, `MakeCoalesceKey` | `reliability.Coalescer`, `CoalesceKey`; only methods the catalogue marks as reads |
+| `classifier.go`: `ClassifyMethod`, `RepeatableAfterLostReply` | removed: the catalogue's `Effect` and `ResendSafe` answer both |
+| the call chain in `interface_client.go` `Call` | `reliability.Wrap` |
+| `hmreliability` defaults | `reliability.DefaultPolicy()` with the same values |

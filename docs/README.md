@@ -12,6 +12,7 @@
 | [jsonrpc.md](./jsonrpc.md) | the CCU's JSON-RPC API: session, dispatcher codes, ReGa scripts; error mapping |
 | [rega.md](./rega.md) | ReGa scripts over `/tclrega.exe`: how a run is judged, the answer format |
 | [proc.md](./proc.md) | typed client for the interface-process methods: method table with sources, decoding tolerances |
+| [reliability.md](./reliability.md) | circuit breaker, retrier, throttle and coalescer around any `hmrpc.Caller`; policy defaults |
 | [callback.md](./callback.md) | the callback method set a CCU calls, served over XML-RPC and BIN-RPC |
 | [occulited.md](./occulited.md) | the openccu-lite HTTP API: proxy, event streams, metadata and system APIs; error mapping |
 | [MIGRATION.md](../MIGRATION.md) | openccu-loom's transports and callback server, mapped onto this module |

@@ -8,6 +8,15 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Package `reliability`: a circuit breaker, a retrier, a priority-aware
+  throttle and a coalescer for identical concurrent reads, composed around
+  any `hmrpc.Caller` by `reliability.Wrap`. Only wire failures open the
+  breaker; a fault answer does not. A lost reply is resent only for a
+  method the catalogue marks `ResendSafe`; DUTY_CYCLE and
+  TRANSMISSION_PENDING get fixed waits; reads (catalogue `EffectRead`) are
+  coalesced. `DefaultPolicy` carries openccu-loom's operating values; per-call
+  priority and address travel in the context (`WithCallOptions`). See
+  `docs/reliability.md`.
 - Package `rega`: runs ReGa scripts through the CCU's `/tclrega.exe`
   endpoint (port 8181, TLS 48181) with HTTP Basic credentials and no
   JSON-RPC session. `Run` returns the output and every top-level variable,
