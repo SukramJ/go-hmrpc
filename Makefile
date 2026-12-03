@@ -150,6 +150,11 @@ ccu-live: ## induced-failure run of ccu.Connection against a TEST CCU (changes i
 	@test -n "$(HMRPC_LIVE_CCU)" -a -n "$(HMRPC_LIVE_SSH)" || { echo "set HMRPC_LIVE_CCU and HMRPC_LIVE_SSH"; exit 2; }
 	HMRPC_LIVE_CCU="$(HMRPC_LIVE_CCU)" HMRPC_LIVE_SSH="$(HMRPC_LIVE_SSH)" HMRPC_LIVE_CRED="$(HMRPC_LIVE_CRED)" $(GO) test -count=1 -v -timeout 60m -run 'TestConnectionLive' ./ccu
 
+.PHONY: homegear-live
+homegear-live: ## ccu.Connection against a Homegear instance (registers a callback only): HMRPC_LIVE_HOMEGEAR=<host>
+	@test -n "$(HMRPC_LIVE_HOMEGEAR)" || { echo "set HMRPC_LIVE_HOMEGEAR"; exit 2; }
+	HMRPC_LIVE_HOMEGEAR="$(HMRPC_LIVE_HOMEGEAR)" $(GO) test -count=1 -v -timeout 20m -run 'TestConnectionLiveHomegear' ./ccu
+
 .PHONY: clean
 clean: ## remove coverage profiles
 	rm -f coverage.out coverage.* *.coverprofile profile.cov

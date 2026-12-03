@@ -64,12 +64,17 @@ contract it finds through an `hmrpc.Caller`, sending reads only;
 
 `make ccu-live` (`HMRPC_LIVE_CCU`, `HMRPC_LIVE_SSH`, optional
 `HMRPC_LIVE_CRED`) runs `ccu.Connection` against a **test** CCU and breaks
-it over SSH: a firewall rule that rejects the CCU's callbacks, rfd stopped
-and started, HMIPServer restarted, ReGaHss stopped and started. Each phase asserts the
-expected loss, the recovery, and three quiet check intervals with every
-PONG answered afterwards. Its negative control runs the same firewall rule
-with the PONG check off and must not notice it. The run changes the CCU's
+it over SSH: firewall rules that reject the CCU's XML-RPC and CUxD's
+BIN-RPC callbacks, rfd stopped and started, HMIPServer restarted, ReGaHss
+and the CUxD add-on stopped and started. Each phase asserts the expected
+loss, the recovery, and three quiet check intervals with every PONG
+answered afterwards. Its negative controls run the same firewall rules with
+the PONG check off and must not notice them. The run changes the CCU's
 state and is never pointed at a CCU in use; see [ccu.md](./ccu.md).
+
+`make homegear-live` (`HMRPC_LIVE_HOMEGEAR`) registers with a Homegear
+instance, holds the registration on its PONGs and registers again on
+request; it switches nothing.
 
 ## Gates
 

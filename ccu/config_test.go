@@ -36,7 +36,7 @@ func TestDefaultURL(t *testing.T) {
 			t.Errorf("DefaultURL(%q, tls=%v) = %q, %v; want %q", c.iface, c.tls, got, ok, c.want)
 		}
 	}
-	for _, iface := range []string{"HmIP-Wired", "CUxD", ""} {
+	for _, iface := range []string{"HmIP-Wired", ""} {
 		if _, ok := DefaultURL("ccu", iface, false); ok {
 			t.Errorf("DefaultURL(%q) has a default", iface)
 		}
@@ -87,7 +87,7 @@ func TestConfigValidation(t *testing.T) {
 		{"unnamed", func(c *Config) { c.Interfaces = []Interface{{}} }, "without a name"},
 		{"duplicate", func(c *Config) { c.Interfaces = []Interface{{Name: "HmIP-RF"}, {Name: "hmip-rf"}} }, "listed twice"},
 		{"no default", func(c *Config) { c.Interfaces = []Interface{{Name: "HmIP-Wired"}} }, "no default endpoint"},
-		{"bad url", func(c *Config) { c.Interfaces = []Interface{{Name: "CUxD", URL: "xmlrpc_bin://ccu:8701"}} }, "not an http(s) URL"},
+		{"bad url", func(c *Config) { c.Interfaces = []Interface{{Name: "CUxD", URL: "ftp://ccu:8701"}} }, "neither an http(s) nor an xmlrpc_bin URL"},
 		{"empty id", func(c *Config) { c.InterfaceID = func(_, _, _ string) string { return "" } }, "empty interface id"},
 		{"same id", func(c *Config) {
 			c.Interfaces = []Interface{{Name: "HmIP-RF"}, {Name: "BidCos-RF"}}

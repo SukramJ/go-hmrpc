@@ -27,13 +27,20 @@ const (
 	// interface processes, ReGaHss and its WebUI (OpenCCU, RaspberryMatic,
 	// a CCU3).
 	SystemCCU SystemType = iota
+	// SystemHomegear is a Homegear instance: one RPC server for every
+	// device family, with no ReGaHss, no WebUI JSON-RPC API and no
+	// readiness marker. The connection registers, supervises and recovers
+	// as on a CCU and leaves out what a Homegear instance does not have.
+	SystemHomegear
 )
 
-// String returns "ccu".
+// String returns "ccu" or "homegear".
 func (t SystemType) String() string {
 	switch t {
 	case SystemCCU:
 		return "ccu"
+	case SystemHomegear:
+		return "homegear"
 	default:
 		return "unknown"
 	}
@@ -54,8 +61,11 @@ type Interface struct {
 	// "HmIP-RF" or "BidCos-RF". It is matched against the CCU's own
 	// interface list case-insensitively.
 	Name string
-	// URL is the endpoint of the interface process. Empty takes
-	// [DefaultURL]; an interface without a default needs one.
+	// URL is the endpoint of the interface process. Its scheme selects
+	// the protocol: http:// or https:// for XML-RPC, xmlrpc_bin://host:port
+	// for BIN-RPC, the notation the CCU's own interface list uses. Empty
+	// takes [DefaultURL] on a CCU and [DefaultHomegearURL] on Homegear; an
+	// interface without a default needs one.
 	URL string
 }
 
@@ -78,19 +88,21 @@ type Config struct {
 
 	// SystemType is the kind of system; the zero value is [SystemCCU].
 	SystemType SystemType
-	// Host is the CCU's host name or address, without port.
+	// Host is the host name or address of the CCU or Homegear instance,
+	// without port.
 	Host string
 	// Interfaces are the interface processes to register with. At least
 	// one is required; names must be unique.
 	Interfaces []Interface
 	// JSONRPCPort overrides the port of the WebUI's JSON-RPC API and of
-	// /ise/checkrega.cgi. Zero takes 80, or 443 with TLS.
+	// /ise/checkrega.cgi. Zero takes 80, or 443 with TLS. CCU only.
 	JSONRPCPort int
 	// ReGaPort overrides the port of /tclrega.exe. Zero takes 8181, or
-	// 48181 with TLS.
+	// 48181 with TLS. CCU only.
 	ReGaPort int
 
-	// Credentials authenticate every call; nil sends none.
+	// Credentials authenticate every HTTP call; nil sends none. BIN-RPC
+	// carries no credentials.
 	Credentials *Credentials
 	// TLS, when set, makes every default endpoint use its TLS port and the
 	// connection's HTTP client use this configuration. Ignored for the
@@ -103,7 +115,8 @@ type Config struct {
 	HTTPClient *http.Client
 
 	// Receiver is the shared callback receiver. Required, with its XML-RPC
-	// listener configured.
+	// listener configured when an interface speaks XML-RPC and its BIN-RPC
+	// listener when one speaks BIN-RPC.
 	Receiver *receiver.Receiver
 	// CallbackHost is the host put into the callback URL announced in
 	// init. Empty asks [receiver.Receiver.AdvertisedHost] for the address
@@ -147,11 +160,16 @@ func DefaultInterfaceID(instanceID, name, iface string) string {
 }
 
 // defaultEndpoint is the CCU's externally reachable endpoint of one
-// interface process.
+// interface process. A BIN-RPC endpoint has no TLS port.
 type defaultEndpoint struct {
 	port, tlsPort int
 	path          string
+	binrpc        bool
 }
+
+// binrpcScheme is the URL scheme of a BIN-RPC endpoint, as the CCU's
+// interface list writes it.
+const binrpcScheme = "xmlrpc_bin"
 
 // defaultEndpoints are the ports lighttpd forwards to each interface
 // process on a CCU (OpenCCU
@@ -159,22 +177,39 @@ type defaultEndpoint struct {
 // and the path VirtualDevices serves under (OpenCCU
 // buildroot-external/overlay/base/etc/config_templates/InterfacesList.xml:10).
 // The TLS ports serve the same processes (docs/xmlrpc.md, "Wire facts").
-// HmIP-Wired and CUxD have no entry: their endpoints are not part of that
-// configuration, so a consumer names them.
+// CUxD is the add-on's own BIN-RPC server on port 8701, where the golden
+// corpus hmrpctest/golden/binrpc/CUxD was captured (docs/ccu.md, "Wire
+// facts"). HmIP-Wired has no
+// entry: its endpoint is not part of that configuration, so a consumer
+// names it.
 var defaultEndpoints = map[string]defaultEndpoint{
 	"bidcos-rf":      {port: 2001, tlsPort: 42001},
 	"bidcos-wired":   {port: 2000, tlsPort: 42000},
 	"hmip-rf":        {port: 2010, tlsPort: 42010},
 	"virtualdevices": {port: 9292, tlsPort: 49292, path: "/groups"},
+	"cuxd":           {port: 8701, binrpc: true},
 }
 
-// DefaultURL returns the endpoint of the interface process iface on host,
-// on its TLS port when useTLS is set. ok is false for an interface without
-// a known default.
+// Homegear's RPC servers as its shipped configuration defines them:
+// XML-RPC on 2001 without TLS and on 2002 with TLS, both without
+// authentication (Homegear misc/Config Directory/rpcservers.conf at
+// 635834908ebc8566231400e5125ab92749f9a592, RPCServer1 and RPCServer2).
+const (
+	homegearPort    = 2001
+	homegearTLSPort = 2002
+)
+
+// DefaultURL returns the endpoint of the interface process iface on a CCU
+// at host, on its TLS port when useTLS is set. ok is false for an
+// interface without a known default; CUxD's BIN-RPC endpoint has no TLS
+// port, so it is plain whatever useTLS says.
 func DefaultURL(host, iface string, useTLS bool) (string, bool) {
 	ep, ok := defaultEndpoints[strings.ToLower(iface)]
 	if !ok {
 		return "", false
+	}
+	if ep.binrpc {
+		return binrpcScheme + "://" + net.JoinHostPort(host, strconv.Itoa(ep.port)), true
 	}
 	scheme, port := "http", ep.port
 	if useTLS {
@@ -187,12 +222,51 @@ func DefaultURL(host, iface string, useTLS bool) (string, bool) {
 	return scheme + "://" + net.JoinHostPort(host, strconv.Itoa(port)) + path, true
 }
 
+// DefaultHomegearURL returns the XML-RPC endpoint of a Homegear instance at
+// host, on its TLS port when useTLS is set. Homegear serves every device
+// family on it, so every interface of a Homegear connection defaults to it.
+func DefaultHomegearURL(host string, useTLS bool) string {
+	if useTLS {
+		return "https://" + net.JoinHostPort(host, strconv.Itoa(homegearTLSPort)) + "/"
+	}
+	return "http://" + net.JoinHostPort(host, strconv.Itoa(homegearPort)) + "/"
+}
+
+// isBINRPC reports whether rawURL names a BIN-RPC endpoint.
+func isBINRPC(rawURL string) bool {
+	scheme, _, ok := strings.Cut(rawURL, "://")
+	return ok && strings.EqualFold(scheme, binrpcScheme)
+}
+
+// validHostPort reports whether addr is host:port with a host and a port
+// in 1..65535, and nothing else.
+func validHostPort(addr string) bool {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil || host == "" || strings.ContainsAny(host, "/?#@") {
+		return false
+	}
+	n, err := strconv.Atoi(port)
+	return err == nil && n > 0 && n <= 65535
+}
+
+// binrpcAddr returns the host:port of a BIN-RPC endpoint URL.
+func binrpcAddr(rawURL string) string {
+	_, addr, _ := strings.Cut(rawURL, "://")
+	return strings.TrimSuffix(addr, "/")
+}
+
 // validate checks cfg and returns the resolved interface URLs in order.
 func (cfg *Config) validate() ([]string, error) {
 	fail := func(format string, a ...any) ([]string, error) {
 		return nil, fmt.Errorf("%w: "+format, append([]any{ErrInvalidConfig}, a...)...)
 	}
-	if cfg.SystemType != SystemCCU {
+	switch cfg.SystemType {
+	case SystemCCU:
+	case SystemHomegear:
+		if cfg.JSONRPCPort != 0 || cfg.ReGaPort != 0 {
+			return fail("a Homegear instance has no JSON-RPC API and no ReGa; leave JSONRPCPort and ReGaPort unset")
+		}
+	default:
 		return fail("system type %s is not supported", cfg.SystemType)
 	}
 	if !receiver.ValidName(cfg.Name) {
@@ -220,6 +294,7 @@ func (cfg *Config) validate() ([]string, error) {
 	urls := make([]string, 0, len(cfg.Interfaces))
 	names := make(map[string]struct{}, len(cfg.Interfaces))
 	ids := make(map[string]struct{}, len(cfg.Interfaces))
+	endpoints := make(map[string]string, len(cfg.Interfaces))
 	for _, itf := range cfg.Interfaces {
 		if itf.Name == "" {
 			return fail("interface without a name")
@@ -239,19 +314,45 @@ func (cfg *Config) validate() ([]string, error) {
 		ids[id] = struct{}{}
 		u := itf.URL
 		if u == "" {
-			var ok bool
-			if u, ok = DefaultURL(cfg.Host, itf.Name, cfg.TLS != nil); !ok {
-				return fail("interface %q has no default endpoint; set its URL", itf.Name)
+			if cfg.SystemType == SystemHomegear {
+				u = DefaultHomegearURL(cfg.Host, cfg.TLS != nil)
+			} else {
+				var ok bool
+				if u, ok = DefaultURL(cfg.Host, itf.Name, cfg.TLS != nil); !ok {
+					return fail("interface %q has no default endpoint; set its URL", itf.Name)
+				}
 			}
 		}
-		pu, err := url.Parse(u)
-		if err != nil || (pu.Scheme != "http" && pu.Scheme != "https") || pu.Host == "" {
-			return fail("interface %q: URL %q is not an http(s) URL", itf.Name, u)
+		if isBINRPC(u) {
+			if !validHostPort(binrpcAddr(u)) {
+				return fail("interface %q: URL %q is not xmlrpc_bin://host:port", itf.Name, u)
+			}
+			if !cfg.Receiver.BINRPCAddr().IsValid() {
+				return fail("interface %q speaks BIN-RPC, but the receiver has no BIN-RPC listener", itf.Name)
+			}
+		} else {
+			pu, err := url.Parse(u)
+			if err != nil || (pu.Scheme != "http" && pu.Scheme != "https") || pu.Host == "" {
+				return fail("interface %q: URL %q is neither an http(s) nor an xmlrpc_bin URL", itf.Name, u)
+			}
+			if !cfg.Receiver.XMLRPCAddr().IsValid() {
+				return fail("interface %q speaks XML-RPC, but the receiver has no XML-RPC listener", itf.Name)
+			}
 		}
+		// One process registered twice under the same callback URL: the
+		// second registration's deinit before init removes the first.
+		if prev, dup := endpoints[strings.ToLower(u)]; dup {
+			return fail("interfaces %q and %q share the endpoint %s; list the process once", prev, itf.Name, u)
+		}
+		endpoints[strings.ToLower(u)] = itf.Name
 		urls = append(urls, u)
 	}
 	return urls, nil
 }
+
+// hasWebUI reports whether the system has the CCU's WebUI side: the
+// readiness marker, the JSON-RPC API and ReGa.
+func (cfg *Config) hasWebUI() bool { return cfg.SystemType == SystemCCU }
 
 // webURL returns the base URL of the WebUI side (JSON-RPC, checkrega.cgi).
 func (cfg *Config) webURL() string {

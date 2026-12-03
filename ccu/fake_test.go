@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"sukramj.dev/go-hmrpc"
+	"sukramj.dev/go-hmrpc/binrpc"
 	"sukramj.dev/go-hmrpc/callback"
 	"sukramj.dev/go-hmrpc/receiver"
 	"sukramj.dev/go-hmrpc/value"
@@ -33,6 +35,8 @@ type fakeCCU struct {
 	t     *testing.T
 	web   *httptest.Server
 	ready atomic.Bool
+	// webHits counts every request to the WebUI side.
+	webHits atomic.Int64
 	// listed are the interface names Interface.listInterfaces answers.
 	mu     sync.Mutex
 	listed []string
@@ -42,7 +46,9 @@ type fakeCCU struct {
 type fakeProc struct {
 	name string
 	srv  *httptest.Server
-	down atomic.Bool
+	// binAddr is set for a BIN-RPC process instead of srv.
+	binAddr string
+	down    atomic.Bool
 	// silent drops every PONG, as a process does that lost the
 	// registration but still answers ping.
 	silent atomic.Bool
@@ -83,6 +89,49 @@ func newFakeCCU(t *testing.T, procs ...string) *fakeCCU {
 
 func (f *fakeCCU) proc(name string) *fakeProc { return f.procs[name] }
 
+// addBINProc adds a BIN-RPC interface process, as CUxD is: it keeps
+// registrations and answers ping with a PONG like the others, and calls
+// back over BIN-RPC.
+func (f *fakeCCU) addBINProc(t *testing.T, name string) *fakeProc {
+	t.Helper()
+	p := &fakeProc{name: name, regs: map[string]string{}}
+	mux := hmrpc.NewMux()
+	mux.Handle("init", p.init)
+	mux.Handle("ping", p.ping)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := binrpc.NewServer(hmrpc.HandlerFunc(func(ctx context.Context, method string, params []value.Value) (value.Value, error) {
+		if p.down.Load() {
+			return nil, &hmrpc.Fault{Code: -1, Message: "down"}
+		}
+		return mux.ServeRPC(ctx, method, params)
+	}))
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() { _ = ln.Close() })
+	p.binAddr = ln.Addr().String()
+	f.procs[name] = p
+	return p
+}
+
+// url is the endpoint a connection is configured with.
+func (p *fakeProc) url() string {
+	if p.binAddr != "" {
+		return "xmlrpc_bin://" + p.binAddr
+	}
+	return p.srv.URL + "/"
+}
+
+// callbackClient calls a registered client back, over BIN-RPC for an
+// xmlrpc_bin:// URL.
+func callbackClient(u string) (hmrpc.Caller, error) {
+	if addr, ok := strings.CutPrefix(u, "xmlrpc_bin://"); ok {
+		return binrpc.NewClient(addr)
+	}
+	return xmlrpc.NewClient(u)
+}
+
 func (f *fakeCCU) setListed(names ...string) {
 	f.mu.Lock()
 	f.listed = names
@@ -90,6 +139,7 @@ func (f *fakeCCU) setListed(names ...string) {
 }
 
 func (f *fakeCCU) serveWeb(w http.ResponseWriter, r *http.Request) {
+	f.webHits.Add(1)
 	switch r.URL.Path {
 	case checkRegaPath:
 		if f.ready.Load() {
@@ -203,7 +253,7 @@ func (p *fakeProc) ping(_ context.Context, params []value.Value) (value.Value, e
 	}
 	for u, id := range p.registrations() {
 		go func() {
-			c, err := xmlrpc.NewClient(u)
+			c, err := callbackClient(u)
 			if err != nil {
 				return
 			}
@@ -219,7 +269,7 @@ func (p *fakeProc) ping(_ context.Context, params []value.Value) (value.Value, e
 func (p *fakeProc) sendEvent(t *testing.T, address, parameter string, v value.Value) {
 	t.Helper()
 	for u, id := range p.registrations() {
-		c, err := xmlrpc.NewClient(u)
+		c, err := callbackClient(u)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -313,7 +363,21 @@ func fastPolicy() Policy {
 
 func newReceiver(t *testing.T) *receiver.Receiver {
 	t.Helper()
-	r, err := receiver.New(receiver.Config{XMLRPC: &receiver.Listen{Host: "127.0.0.1"}, AdvertisedHost: "127.0.0.1"})
+	return startReceiver(t, receiver.Config{XMLRPC: &receiver.Listen{Host: "127.0.0.1"}, AdvertisedHost: "127.0.0.1"})
+}
+
+// newBothReceiver has an XML-RPC and a BIN-RPC listener.
+func newBothReceiver(t *testing.T) *receiver.Receiver {
+	t.Helper()
+	return startReceiver(t, receiver.Config{
+		XMLRPC: &receiver.Listen{Host: "127.0.0.1"}, BINRPC: &receiver.Listen{Host: "127.0.0.1"},
+		AdvertisedHost: "127.0.0.1",
+	})
+}
+
+func startReceiver(t *testing.T, rc receiver.Config) *receiver.Receiver {
+	t.Helper()
+	r, err := receiver.New(rc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,7 +411,7 @@ func testConfig(t *testing.T, f *fakeCCU, r *receiver.Receiver, h callback.Handl
 	}
 	slices.Sort(names)
 	for _, n := range names {
-		cfg.Interfaces = append(cfg.Interfaces, Interface{Name: n, URL: f.procs[n].srv.URL + "/"})
+		cfg.Interfaces = append(cfg.Interfaces, Interface{Name: n, URL: f.procs[n].url()})
 	}
 	return cfg
 }

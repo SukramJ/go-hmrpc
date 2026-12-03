@@ -27,6 +27,9 @@ type iface struct {
 	name string
 	id   string
 	url  string
+	// bin is set for a BIN-RPC process: it is called over BIN-RPC and
+	// announced a BIN-RPC callback URL.
+	bin  bool
 	raw  hmrpc.Caller
 	rel  *reliability.Caller
 	proc *proc.Client
@@ -229,13 +232,20 @@ func (ic *iface) callbackURL(ctx context.Context) (string, error) {
 	host := ic.c.cfg.CallbackHost
 	if host == "" {
 		peer := ic.c.cfg.Host
-		if u, err := url.Parse(ic.url); err == nil && u.Host != "" {
+		if ic.bin {
+			peer = binrpcAddr(ic.url)
+		} else if u, err := url.Parse(ic.url); err == nil && u.Host != "" {
 			peer = u.Host
 		}
 		host = ic.c.cfg.Receiver.AdvertisedHost(ctx, peer)
 	}
 	if host == "" {
 		return "", ErrNoCallbackHost
+	}
+	if ic.bin {
+		// A BIN-RPC process calls back only over BIN-RPC (docs/callback.md,
+		// "Wire facts"); the receiver routes by the interface id.
+		return ic.c.cfg.Receiver.BINRPCURL(host)
 	}
 	return ic.c.cfg.Receiver.XMLRPCURL(host, ic.c.cfg.Name)
 }
@@ -367,9 +377,11 @@ func (ic *iface) attempt(ctx context.Context, n int) (Stage, error) {
 	}
 	pol := ic.c.pol
 
-	enter(StageReadiness)
-	if ok, reason := ic.c.waitReady(ctx, pol.Readiness.RecoveryTimeout, nil); !ok {
-		return StageReadiness, errors.New(reason)
+	if ic.c.cfg.hasWebUI() {
+		enter(StageReadiness)
+		if ok, reason := ic.c.waitReady(ctx, pol.Readiness.RecoveryTimeout, nil); !ok {
+			return StageReadiness, errors.New(reason)
+		}
 	}
 
 	enter(StageProbe)

@@ -87,7 +87,7 @@ func (w *liveWatch) Notify(e Event) {
 	w.mu.Lock()
 	w.events = append(w.events, e)
 	w.mu.Unlock()
-	w.t.Logf("event %T %s", e, describe(e))
+	w.t.Logf("%s event %T %s", time.Now().Format("15:04:05.000"), e, describe(e))
 }
 
 func describe(e Event) string {
@@ -313,6 +313,13 @@ func TestConnectionLiveInducedFailures(t *testing.T) {
 // check intervals with its PONGs answered.
 func settle(t *testing.T, c *Connection, w *liveWatch, check time.Duration) {
 	t.Helper()
+	settleWith(t, c, w, check, 0)
+}
+
+// settleWith is settle tolerating up to lateTolerated missed PONGs in a row
+// per interface, below the loss threshold.
+func settleWith(t *testing.T, c *Connection, w *liveWatch, check time.Duration, lateTolerated int) {
+	t.Helper()
 	deadline := time.Now().Add(3 * time.Minute)
 	for {
 		all := true
@@ -330,7 +337,7 @@ func settle(t *testing.T, c *Connection, w *liveWatch, check time.Duration) {
 	m := w.mark()
 	time.Sleep(3*check + time.Second)
 	w.none(t, m, "loss after recovery", anyLost)
-	w.none(t, m, "missed PONG after recovery", func(e Event) bool { _, ok := e.(PongMissed); return ok })
+	w.none(t, m, "missed PONG after recovery", func(e Event) bool { p, ok := e.(PongMissed); return ok && p.Missed > lateTolerated })
 }
 
 // The negative control of the live run: with the PONG check off, the same
