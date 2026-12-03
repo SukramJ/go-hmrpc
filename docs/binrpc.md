@@ -37,7 +37,7 @@ caller.
 | Value tags: 0x001 int (i32), 0x002 bool (u8, non-zero is true), 0x003 string (u32 length, ISO-8859-1 bytes), 0x004 double, 0x100 array, 0x101 struct. | OpenCCU-Base `src/libXmlRpc/src/XmlRpcValue.cpp:84-91` |
 | A double is an i32 mantissa and an i32 exponent, `mantissa * 2^exponent / 2^30`, with the firmware's truncation toward zero, not a floor. | OpenCCU-Base `src/libXmlRpc/src/XmlRpcValue.cpp:670` (encode), `:657` (decode) |
 | BIN-RPC has no nil tag: `value.Nil` and a nil result are sent as an empty string and decode as an empty `value.String`. | package doc of binrpc, `binrpc.WriteResponse` |
-| `value.DateTime` and `value.Base64` are refused on encode with `hmrpc.ErrUnsupported` and their tags rejected on decode; the firmware defines tags 0x005 and 0x006 for them, which this package does not carry yet. Non-finite doubles are refused both ways. | OpenCCU-Base `src/libXmlRpc/src/XmlRpcValue.cpp:88-89` |
+| `value.DateTime` is tag 0x005 with a u32 of seconds since the Unix epoch, decoded in UTC; a time before 1970 or after 2106-02-07 is refused with `hmrpc.ErrUnsupported`. `value.Base64` is tag 0x006 with a u32 length and the raw bytes. Non-finite doubles are refused both ways. | OpenCCU-Base `src/libXmlRpc/src/XmlRpcValue.cpp:88-89`, `:877-903`, `:976-1010` |
 | Strings are ISO-8859-1; a character outside it is refused with `hmrpc.ErrUnencodableString`. | package doc of binrpc |
 | CUxD closes its end after one request/response cycle, so the client dials per call. | `binrpc.Client` |
 | The CCU's own BIN-RPC client keeps its socket open across calls, so the server answers any number of requests per connection until the peer closes or the I/O timeout lapses. A server that closes after the first request turns every later call on that socket into a failed write and a reconnect, or a lost event. | OpenCCU-Base `src/libXmlRpc/src/XmlRpcClient.cpp:81`, `:552` |
@@ -51,9 +51,12 @@ every captured CUxD request and answer byte for byte.
 
 | Fact | Witness |
 | --- | --- |
+| rfd accepts a date-time and a binary value and returns them from its volatile metadata store; the binary value comes back unchanged. | `binrpc/testdata/datetime-binary/rfd_get_binary*`, `TestLiveRFDReturnsDateTimeAndBinary` |
+| rfd reads a date-time as UTC seconds and writes a stored one back as local time: sent as 12:00 UTC to a CCU on Europe/Berlin in December, it came back as 11:00 UTC. This module does not compensate; the seconds on the wire are what each side sent. | `binrpc/testdata/datetime-binary/rfd_get_datetime.response`, `TestLiveRFDMovesADateTimeByItsUTCOffset` |
+| A tag that does not exist (0x007) makes rfd fail the whole call, unlike 0x005 and 0x006. CUxD answers a date-time, a binary value, an int and tag 0x007 with the same fault, so whether CUxD decodes 0x005 and 0x006 is not measurable from outside. | `TestLiveUnknownTagIsNotLikeDateTimeOrBinary` |
 | A double is carried as mantissa·2^exponent/2^30, so a level set to 0.3 comes back from CUxD as 0.2999999998137355. | `callback-binrpc/CUxD/system.multicall_6` |
 | CUxD does not serve `system.multicall`: it answers fault -1, "unknown method name". It sends its own events as `system.multicall`, though. | `binrpc/CUxD/system.multicall`, `callback-binrpc/CUxD/system.multicall` |
-| A CCU exposes no BIN-RPC listener of its own to the network: on OpenCCU port 2001 is lighttpd proxying XML-RPC over HTTP to rfd on 127.0.0.1:32001. CUxD (8701) is the one BIN-RPC server a client reaches. | OpenCCU `buildroot-external/overlay/base/etc/lighttpd/conf.d/webui_remoteapi.conf:118-126` |
+| A CCU exposes no BIN-RPC listener of its own to the LAN: on OpenCCU port 2001 is lighttpd proxying XML-RPC over HTTP to rfd on port 32001. On the test CCU rfd is bound to 0.0.0.0:32001, but a connection from the LAN to 32001 did not open; the rfd captures above went through an SSH tunnel. CUxD (8701) is the one BIN-RPC server a client reaches. | OpenCCU `buildroot-external/overlay/base/etc/lighttpd/conf.d/webui_remoteapi.conf:118-126` |
 
 ## Errors
 
@@ -66,7 +69,7 @@ Every error of `Client.Call` is a `*hmrpc.ContextError` with protocol
 | frame that violates the protocol | `ErrMalformed` |
 | transport failure before the request frame was written in full | `ErrNoConnection` |
 | transport failure after it | `ErrReplyLost` (wraps `ErrNoConnection`) |
-| `value.DateTime`, `value.Base64` | `ErrUnsupported`, nothing dialled |
+| `value.DateTime` before 1970 or after 2106-02-07 | `ErrUnsupported`, nothing dialled |
 | string outside ISO-8859-1 | `ErrUnencodableString`, nothing dialled |
 
 A request that cannot be encoded fails before anything is dialled and is not

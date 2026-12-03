@@ -256,11 +256,12 @@ func capture(host, credFile, outDir, only string) error {
 		r.xml("VirtualDevices", "http://"+host+":9292/groups")
 	}
 	if on("bin") {
-		// The only BIN-RPC listener a CCU exposes is CUxD's. On OpenCCU
-		// port 2001 is lighttpd proxying XML-RPC over HTTP to rfd on
-		// 127.0.0.1:32001 (OpenCCU
+		// The only BIN-RPC listener a CCU exposes to the LAN is CUxD's. On
+		// OpenCCU port 2001 is lighttpd proxying XML-RPC over HTTP to rfd
+		// on port 32001 (OpenCCU
 		// buildroot-external/overlay/base/etc/lighttpd/conf.d/webui_remoteapi.conf:118-126),
-		// so a BIN-RPC frame sent there never gets an answer.
+		// so a BIN-RPC frame sent there never gets an answer; 32001 itself
+		// did not accept a connection from the LAN on the test CCU.
 		r.bin("CUxD", net.JoinHostPort(host, "8701"))
 	}
 	if on("json") {

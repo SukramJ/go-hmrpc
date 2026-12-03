@@ -8,6 +8,15 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- BIN-RPC carries `value.DateTime` (tag 0x005, seconds since the Unix epoch,
+  decoded in UTC) and `value.Base64` (tag 0x006, raw bytes) in both
+  directions, as the firmware's libXmlRpc writes them. Until now both were
+  refused with `ErrUnsupported`; a date-time before 1970 or after
+  2106-02-07 still is. Verified against rfd on a test CCU, which returned
+  both from its volatile metadata store. rfd moves a stored date-time by
+  the CCU's UTC offset (12:00 UTC came back as 11:00 UTC on
+  Europe/Berlin); `docs/binrpc.md` records it.
+
 - Golden captures of both callback directions from a CCU set aside for
   testing: what BidCoS-RF, HmIP-RF, VirtualDevices and CUxD sent to a client
   registered with `init`, over XML-RPC and BIN-RPC, and calls to CUxD over

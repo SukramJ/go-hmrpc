@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"time"
 
 	hmrpc "sukramj.dev/go-hmrpc"
 	"sukramj.dev/go-hmrpc/internal/latin1"
@@ -117,11 +118,47 @@ func writeValue(w io.Writer, v value.Value) error {
 		return writeStruct(w, x)
 	case value.Array:
 		return writeArray(w, x)
-	case value.DateTime, value.Base64:
-		return fmt.Errorf("binrpc: %w: kind %s has no BIN-RPC encoding here", hmrpc.ErrUnsupported, v.Kind())
+	case value.DateTime:
+		return writeDateTime(w, x.Time())
+	case value.Base64:
+		return writeBinary(w, x)
 	default:
 		return fmt.Errorf("binrpc: unknown value type %T", v)
 	}
+}
+
+// writeDateTime writes t as whole seconds since the Unix epoch in a u32,
+// the form the firmware's libXmlRpc writes (timeToStream, OpenCCU-Base
+// src/libXmlRpc/src/XmlRpcValue.cpp:895-903) and reads back as UTC
+// (timeFromStream, :877-893). The firmware casts its time_t to u32
+// unchecked; a time outside 1970-01-01 to 2106-02-07 has no u32 form and
+// is refused here instead of wrapping. Fractions of a second are dropped.
+func writeDateTime(w io.Writer, t time.Time) error {
+	sec := t.Unix()
+	if sec < 0 || sec > math.MaxUint32 {
+		return fmt.Errorf("binrpc: %w: date-time %s is outside the u32 seconds range", hmrpc.ErrUnsupported, t.UTC().Format(time.RFC3339))
+	}
+	if err := binary.Write(w, binary.BigEndian, typeDateTime); err != nil {
+		return err
+	}
+	return binary.Write(w, binary.BigEndian, uint32(sec))
+}
+
+// writeBinary writes b as a u32 length and the raw bytes; BIN-RPC carries
+// binary data unencoded (binaryToStream and binaryFromStream, OpenCCU-Base
+// src/libXmlRpc/src/XmlRpcValue.cpp:998-1010 and :976-995).
+func writeBinary(w io.Writer, b []byte) error {
+	if int64(len(b)) > MaxMessageSize {
+		return fmt.Errorf("binrpc: %w: binary value of %d bytes exceeds %d", hmrpc.ErrMalformed, len(b), MaxMessageSize)
+	}
+	if err := binary.Write(w, binary.BigEndian, typeBinary); err != nil {
+		return err
+	}
+	if err := binary.Write(w, binary.BigEndian, uint32(len(b))); err != nil { //nolint:gosec // bounded by MaxMessageSize above
+		return err
+	}
+	_, err := w.Write(b)
+	return err
 }
 
 func writeInt(w io.Writer, n int32) error {

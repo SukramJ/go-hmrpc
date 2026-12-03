@@ -30,20 +30,27 @@
 //	0x002 bool    u8, non-zero is true
 //	0x003 string  u32 length, ISO-8859-1 bytes
 //	0x004 double  i32 mantissa, i32 exponent: mantissa * 2^exponent / 2^30
+//	0x005 date    u32 seconds since the Unix epoch
+//	0x006 binary  u32 length, raw bytes
 //	0x100 array   u32 count, count values
 //	0x101 struct  u32 count, count times (u32 name length, name, value)
 //
 // # Value kinds
 //
-// This package encodes and decodes [value.Int], [value.Bool],
-// [value.String], [value.Double], [value.Array] and [value.Struct]. BIN-RPC
-// has no nil tag: [value.Nil] (and a nil result) is sent as an empty
-// string, so it decodes as an empty [value.String]. [value.DateTime] and
-// [value.Base64] are refused on encode with [hmrpc.ErrUnsupported], and
-// their tags are rejected on decode; the firmware's libXmlRpc defines tags
-// 0x005 (date-time) and 0x006 (binary) for them (XmlRpcValue.cpp:88-89),
-// which this package does not carry yet. Non-finite doubles have no wire
-// form and are refused in both directions.
+// This package encodes and decodes every value kind: [value.Int],
+// [value.Bool], [value.String], [value.Double], [value.DateTime],
+// [value.Base64], [value.Array] and [value.Struct]. BIN-RPC has no nil tag:
+// [value.Nil] (and a nil result) is sent as an empty string, so it decodes
+// as an empty [value.String]. Non-finite doubles have no wire form and are
+// refused in both directions.
+//
+// A [value.DateTime] travels as whole seconds since the Unix epoch, the
+// form of the firmware's libXmlRpc (OpenCCU-Base
+// src/libXmlRpc/src/XmlRpcValue.cpp:877-903); it decodes in UTC, and a
+// time before 1970 or after 2106-02-07 is refused with
+// [hmrpc.ErrUnsupported]. rfd reads such a value as UTC but writes a stored
+// one back as local time, so a date-time it keeps comes back moved by the
+// CCU's UTC offset. A [value.Base64] travels as raw bytes.
 //
 // Strings are ISO-8859-1 on the wire. A string with a character outside it
 // is refused with [hmrpc.ErrUnencodableString] instead of being stored

@@ -85,7 +85,7 @@ func TestServerClosesTheConnectionWhenTheResultCannotBeEncoded(t *testing.T) {
 	t.Parallel()
 	mux := hmrpc.NewMux()
 	mux.Handle("when", func(context.Context, []value.Value) (value.Value, error) {
-		return value.DateTime(time.Unix(0, 0)), nil
+		return value.DateTime(time.Unix(-1, 0)), nil
 	})
 	_, addr := startServer(t, mux)
 	conn, err := net.Dial("tcp", addr)
