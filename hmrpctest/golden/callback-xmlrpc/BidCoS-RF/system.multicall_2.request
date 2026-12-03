@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="iso-8859-1"?>
+<methodCall><methodName>system.multicall</methodName>
+<params><param><value><array><data><value><struct><member><name>methodName</name><value>event</value></member><member><name>params</name><value><array><data><value>hmrpc-capture-BidCoS-RF</value><value>CENTRAL</value><value>PONG</value><value>hmrpc-capture-BidCoS-RF</value></data></array></value></member></struct></value></data></array></value></param></params></methodCall>

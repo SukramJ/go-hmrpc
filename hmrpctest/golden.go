@@ -2,15 +2,19 @@
 // Copyright (C) 2026 SukramJ.
 
 // Package hmrpctest carries what a test of Homematic RPC code needs: the
-// golden corpus of wire exchanges captured from a live CCU.
+// golden corpus of wire exchanges captured from live CCUs and an
+// openccu-lite box.
 //
-// Every fixture is the server's bytes as they came off the wire, with the
+// Every fixture is the peer's bytes as they came off the wire, with the
 // identifying strings (addresses, serials, names, the host, the session id)
 // replaced by pseudonyms of the same length and character classes, so
 // lengths and charsets stay valid; credentials are replaced outright. The
 // corpus is written by cmd/hmrpc-capture, which issues read calls only,
 // except one guarded setValue on and off on a switch channel sanctioned
-// for live tests (the write_* exchanges of HmIP-RF).
+// for live tests (the write_* exchanges of HmIP-RF) and, on a CCU set aside
+// for testing, init and ping to record the callbacks the interface
+// processes send (protocols callback-xmlrpc and callback-binrpc, where the
+// request is the process's and the response this module's).
 package hmrpctest
 
 import (

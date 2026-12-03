@@ -1,0 +1,1 @@
+<?xml version='1.0' encoding='ISO-8859-1'?><methodCall><methodName>setReadyConfig</methodName><params><param><value>hmrpc-capture-VirtualDevices</value></param><param><value>JVR9823448</value></param></params></methodCall>
