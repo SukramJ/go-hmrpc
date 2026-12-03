@@ -61,9 +61,11 @@ var liteStreamTypes = []string{
 // liteState is what the stream says about one interface; the interface's
 // lite goroutine turns it into states and events.
 type liteState struct {
-	up     bool
-	sync   bool
-	reason string
+	up   bool
+	sync bool
+	// why is the loss a down verdict stands for; for an up verdict it
+	// carries only the reason that woke the lite goroutine.
+	why loss
 }
 
 // runLite reads the box's event stream until ctx ends and dispatches it.
@@ -88,12 +90,12 @@ func (c *Connection) runLite(ctx context.Context) {
 			c.liteHello(ctx, m.Hello, helloSeen)
 			helloSeen = true
 		case occulited.KindClosed:
-			reason := "event stream closed"
+			why := loss{cause: CauseStreamClosed, reason: "event stream closed", err: m.Err}
 			if m.Err != nil {
-				reason += ": " + m.Err.Error()
+				why.reason += ": " + m.Err.Error()
 			}
 			for _, ic := range c.ifaces {
-				ic.liteSet(liteState{reason: reason})
+				ic.liteSet(liteState{why: why})
 			}
 		case occulited.KindInterface:
 			c.liteInterface(m.Interface)
@@ -146,7 +148,11 @@ func (c *Connection) liteHello(ctx context.Context, h *occulited.Hello, reconnec
 		if reconnect {
 			ic.clearTypes()
 		}
-		ic.liteSet(liteState{up: up, sync: up && reconnect, reason: reasonIf(!up || reconnect, reason, "event stream reconnected")})
+		why := loss{reason: reasonIf(!up || reconnect, reason, "event stream reconnected")}
+		if !up {
+			why.cause = CauseInterfaceDown
+		}
+		ic.liteSet(liteState{up: up, sync: up && reconnect, why: why})
 	}
 }
 
@@ -168,14 +174,14 @@ func (c *Connection) liteInterface(ch *occulited.InterfaceChange) {
 	}
 	switch ch.State {
 	case "down", "removed":
-		ic.liteSet(liteState{reason: "interface " + ch.State + " on the box"})
+		ic.liteSet(liteState{why: loss{cause: CauseInterfaceDown, reason: "interface " + ch.State + " on the box"}})
 	case "up", "added":
-		ic.liteSet(liteState{up: true, reason: "interface " + ch.State + " on the box"})
+		ic.liteSet(liteState{up: true, why: loss{reason: "interface " + ch.State + " on the box"}})
 	case "restarted":
 		// The process lost its volatile state; what it reported before is
 		// read back.
 		ic.clearTypes()
-		ic.liteSet(liteState{up: true, sync: true, reason: "interface restarted on the box"})
+		ic.liteSet(liteState{up: true, sync: true, why: loss{reason: "interface restarted on the box"}})
 	default:
 		c.log.Debug("lite interface state ignored", slog.String("interface", ic.name), slog.String("state", ch.State))
 	}
@@ -190,7 +196,7 @@ func (c *Connection) liteResync(reason string) {
 		up := ic.lite.up
 		ic.mu.Unlock()
 		if up {
-			ic.liteSet(liteState{up: true, sync: true, reason: "event stream resync: " + reason})
+			ic.liteSet(liteState{up: true, sync: true, why: loss{reason: "event stream resync: " + reason}})
 		}
 	}
 }
@@ -438,22 +444,27 @@ func jsonValue(raw json.RawMessage, typ string) (value.Value, error) {
 func (ic *iface) liteSet(s liteState) {
 	ic.mu.Lock()
 	s.sync = s.sync || (s.up && ic.lite.sync)
+	if s.up && ic.liteBounced {
+		// The loss not yet acted on keeps its cause: the up verdict ends
+		// it, it does not explain it.
+		s.why = ic.lite.why
+	}
 	ic.lite = s
 	if !s.up {
 		ic.liteBounced = true
 	}
 	ic.mu.Unlock()
-	ic.signal(s.reason)
+	ic.signal(s.why)
 }
 
 // liteBounce treats a connected interface as lost and brought back:
 // [Connection.Reconnect] on an openccu-lite connection.
-func (ic *iface) liteBounce(reason string) {
+func (ic *iface) liteBounce(why loss) {
 	ic.mu.Lock()
 	ic.liteBounced = true
-	ic.lite.reason = reason
+	ic.lite.why = why
 	ic.mu.Unlock()
-	ic.signal(reason)
+	ic.signal(why)
 }
 
 // runLite turns the stream's verdicts on the interface into states,
@@ -478,14 +489,14 @@ func (ic *iface) runLite(ctx context.Context) {
 }
 
 // liteLost reports the loss of a connected interface.
-func (ic *iface) liteLost(reason string) {
-	ic.c.log.Warn("interface lost", slog.String("interface", ic.name), slog.String("reason", reason))
-	ic.c.emit(ConnectionLost{Base: ic.c.base(), Interface: ic.name, Reason: reason})
+func (ic *iface) liteLost(why loss) {
+	ic.c.log.Warn("interface lost", slog.String("interface", ic.name), slog.String("reason", why.reason))
+	ic.c.emit(ConnectionLost{Base: ic.c.base(), Interface: ic.name, Reason: why.reason, Cause: why.cause, Err: why.err})
 	ic.mu.Lock()
 	ic.lostAt = time.Now()
 	ic.mu.Unlock()
-	ic.setState(StateReconnecting, reason)
-	ic.c.emit(RecoveryStarted{Base: ic.c.base(), Interface: ic.name, Reason: reason})
+	ic.setState(StateReconnecting, why)
+	ic.c.emit(RecoveryStarted{Base: ic.c.base(), Interface: ic.name, Reason: why.reason, Cause: why.cause, Err: why.err})
 }
 
 // liteSettle brings the interface in line with the stream's latest
@@ -511,7 +522,7 @@ func (ic *iface) liteSettle(ctx context.Context) bool {
 			ic.mu.Lock()
 			ic.callable = false
 			ic.mu.Unlock()
-			ic.liteLost(s.reason)
+			ic.liteLost(s.why)
 			st = StateReconnecting
 		}
 		if !s.up {
@@ -540,7 +551,7 @@ func (ic *iface) liteSettle(ctx context.Context) bool {
 		if st != StateConnected && pol.MaxAttempts > 0 && attempt >= pol.MaxAttempts {
 			ic.c.emit(RecoveryAttempted{Base: ic.c.base(), Interface: ic.name, Attempt: attempt, Stage: stage, Err: err})
 			if attempt == pol.MaxAttempts {
-				ic.setState(StateFailed, err.Error())
+				ic.setState(StateFailed, lossOf(CauseRecoveryExhausted, "", err))
 				ic.c.emit(RecoveryFailed{Base: ic.c.base(), Interface: ic.name, Attempts: attempt, Err: err})
 			}
 			wait = pol.HeartbeatInterval
@@ -649,7 +660,7 @@ func (ic *iface) liteConnected(from State, attempts int) {
 	ic.everConnected = true
 	lostAt := ic.lostAt
 	ic.mu.Unlock()
-	ic.setState(StateConnected, "")
+	ic.setState(StateConnected, loss{})
 	if (from == StateReconnecting || from == StateFailed) && !lostAt.IsZero() {
 		ic.c.emit(RecoveryCompleted{Base: ic.c.base(), Interface: ic.name, Attempts: attempts, Duration: time.Since(lostAt)})
 	}

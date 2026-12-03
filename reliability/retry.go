@@ -39,6 +39,14 @@ type RetryStats struct {
 	LostReplyStops int64
 }
 
+// ExhaustedHook is told about a call that failed on the last attempt
+// [RetryConfig.MaxAttempts] allows: the method, the number of attempts and
+// the error the call returns. It runs on the calling goroutine before the
+// call returns and must not block. A call that stops early (an error a
+// repeat cannot change, a lost reply that is not safe to resend, a done
+// context) is not exhausted and not reported.
+type ExhaustedHook func(method string, attempts int, err error)
+
 // Retrier repeats a failed call with exponential backoff and jitter. Safe
 // for concurrent use.
 //
@@ -62,6 +70,9 @@ type Retrier struct {
 
 	mu    sync.Mutex
 	stats RetryStats
+
+	// exhausted is set by [Wrap] before the first call and read only.
+	exhausted ExhaustedHook
 }
 
 // NewRetrier returns a retrier. A zero field of cfg takes the value of
@@ -145,7 +156,11 @@ func (r *Retrier) do(ctx context.Context, method string, recovery RecoveryWaiter
 		}
 		if attempt >= r.cfg.MaxAttempts {
 			r.count(func(s *RetryStats) { s.Exhausted++ })
-			return fmt.Errorf("reliability: %s failed after %d attempts: %w", method, attempt, err)
+			err = fmt.Errorf("reliability: %s failed after %d attempts: %w", method, attempt, err)
+			if r.exhausted != nil {
+				r.exhausted(method, attempt, err)
+			}
+			return err
 		}
 		r.count(func(s *RetryStats) { s.Retries++ })
 

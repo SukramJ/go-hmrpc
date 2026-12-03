@@ -119,6 +119,74 @@ func (s Stage) String() string {
 	}
 }
 
+// Cause is the kind of event that took an interface out of
+// [StateConnected], kept it from getting there, or moved it to
+// [StateFailed]. A consumer maps it to its own failure vocabulary; the
+// error behind it, where there is one, travels next to it.
+type Cause uint8
+
+// The causes. The zero value is [CauseNone].
+const (
+	// CauseNone: the transition has no cause worth reporting (a move into
+	// [StateConnected], [StateRegistering] or [StateStopped]).
+	CauseNone Cause = iota
+	// CauseRegistrationFailed: the first registration failed. The error
+	// is the one init returned, or [ErrNoCallbackHost].
+	CauseRegistrationFailed
+	// CausePingFailed: the keep-alive ping returned an error, which is
+	// carried along.
+	CausePingFailed
+	// CausePongMissed: [SupervisionPolicy.MissedPongs] keep-alive pings in
+	// a row went without their PONG, and nothing else came in since the
+	// first of them was owed.
+	CausePongMissed
+	// CauseCallbackSilence: no callback arrived for longer than
+	// [SupervisionPolicy.CallbackFreshness].
+	CauseCallbackSilence
+	// CauseNotListed: the CCU's interface list no longer names an
+	// interface it named before.
+	CauseNotListed
+	// CauseReconnectRequested: [Connection.Reconnect] was called.
+	CauseReconnectRequested
+	// CauseRecoveryExhausted: recovery reached
+	// [RecoveryPolicy.MaxAttempts]; the error is the last attempt's.
+	CauseRecoveryExhausted
+	// CauseStreamClosed: the event stream of an openccu-lite box closed;
+	// the error is the stream's, when it ended with one.
+	CauseStreamClosed
+	// CauseInterfaceDown: an openccu-lite box reports the interface down
+	// or removed, or no longer reports it.
+	CauseInterfaceDown
+)
+
+// String returns the cause's lower-case name.
+func (c Cause) String() string {
+	switch c {
+	case CauseNone:
+		return "none"
+	case CauseRegistrationFailed:
+		return "registration_failed"
+	case CausePingFailed:
+		return "ping_failed"
+	case CausePongMissed:
+		return "pong_missed"
+	case CauseCallbackSilence:
+		return "callback_silence"
+	case CauseNotListed:
+		return "not_listed"
+	case CauseReconnectRequested:
+		return "reconnect_requested"
+	case CauseRecoveryExhausted:
+		return "recovery_exhausted"
+	case CauseStreamClosed:
+		return "stream_closed"
+	case CauseInterfaceDown:
+		return "interface_down"
+	default:
+		return "unknown"
+	}
+}
+
 // Event is a typed notification of a [Connection]. The concrete types are
 // the ones in this file; a type switch with a default case stays valid
 // when types are added.
@@ -163,6 +231,13 @@ type StateChanged struct {
 	// Reason says why, for a transition away from [StateConnected] or into
 	// [StateFailed]; empty otherwise.
 	Reason string
+	// Cause is the kind of Reason; [CauseNone] when Reason is empty.
+	Cause Cause
+	// Err is the error behind Cause, when there is one: the failed init,
+	// the failed ping, the last recovery attempt's error, the stream's
+	// error. Match it with [errors.Is] against the sentinels of
+	// [hmrpc] and this package.
+	Err error
 }
 
 // ReadinessChanged reports a phase of the readiness gate before the first
@@ -180,6 +255,9 @@ type ConnectionLost struct {
 	Base
 	Interface string
 	Reason    string
+	// Cause and Err are as in [StateChanged].
+	Cause Cause
+	Err   error
 }
 
 // PongMissed reports a keep-alive ping whose PONG did not arrive by the
@@ -190,11 +268,29 @@ type PongMissed struct {
 	Missed    int
 }
 
+// PongReceived reports the PONG that answers this connection's keep-alive
+// ping. RTT is the time since the latest ping. Missed is the number of
+// pings in a row that had gone without their PONG before this one; when
+// it is above zero, the PONG may answer an earlier ping (an interface
+// process queues a PONG behind its event backlog, see
+// [SupervisionPolicy.MissedPongs]), and RTT is then only a lower bound.
+// Another client's PONG, and a PONG for which no ping is owed, are not
+// reported.
+type PongReceived struct {
+	Base
+	Interface string
+	RTT       time.Duration
+	Missed    int
+}
+
 // RecoveryStarted reports the start of recovery for a lost interface.
 type RecoveryStarted struct {
 	Base
 	Interface string
 	Reason    string
+	// Cause and Err are as in [StateChanged].
+	Cause Cause
+	Err   error
 }
 
 // RecoveryStageChanged reports the stage an attempt has entered.
@@ -247,6 +343,19 @@ type CallCoalesced struct {
 	Interface string
 	Key       string
 	Waiters   int
+}
+
+// RetryExhausted reports a call through [Connection.Interface] or
+// [Connection.Caller] that failed on the last attempt its retry policy
+// allows ([reliability.RetryConfig.MaxAttempts]). Err is the error the
+// caller receives. It is reported on the calling goroutine, before the
+// call returns.
+type RetryExhausted struct {
+	Base
+	Interface string
+	Method    string
+	Attempts  int
+	Err       error
 }
 
 // ReGaLivenessChanged reports a change of the periodic checkrega.cgi

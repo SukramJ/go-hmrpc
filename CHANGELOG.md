@@ -6,6 +6,35 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-03
+
+### Added
+
+- `ccu`: `Cause` says why an interface left `Connected`, never got there
+  or became `Failed` (registration failed, ping failed, PONGs missed,
+  callback silence, dropped from the CCU's interface list, reconnect
+  requested, recovery exhausted, and on openccu-lite stream closed and
+  interface down). `StateChanged`, `ConnectionLost` and `RecoveryStarted`
+  carry it next to `Reason`, with the error behind it as `Err`.
+- `ccu`: `Config.CallbackObserver`, a `receiver.Observer` set on every
+  callback route the connection registers.
+- `ccu`: `PongReceived` reports the PONG that answers the connection's
+  keep-alive ping, with the round-trip time and the misses before it.
+- `ccu`: `Connection.CallStats(name)` returns the counters of an
+  interface's reliability layer; `RetryExhausted` reports a call that
+  failed on its last allowed attempt.
+- `reliability`: `WithExhaustedHook` and `ExhaustedHook`.
+
+### Changed
+
+- `ccu`: a negative `Supervision.CheckInterval` turns supervision off (no
+  ping, no PONG or freshness check, no interface list probe). It panicked
+  before. A negative value of a policy field that cannot be switched off is
+  refused by `New` with `ErrInvalidConfig`.
+- `ccu`: when the reply to `init` is lost after the request went out and a
+  callback under the interface's id has arrived since, the registration
+  counts as made instead of starting recovery.
+
 ## [0.2.2] - 2026-12-03
 
 ### Changed

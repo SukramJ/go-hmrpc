@@ -56,6 +56,13 @@ type fakeProc struct {
 	foreignPong atomic.Bool
 	// initDelay holds every init(url, id) this long before it registers.
 	initDelay atomic.Int64
+	// callbackInInit registers at once and calls the new client back
+	// before the initDelay, as a process does that asks a new client for
+	// its devices before it answers init.
+	callbackInInit atomic.Bool
+	// hangup closes every connection without an answer once the request
+	// was read: the reply is lost.
+	hangup atomic.Bool
 
 	mu    sync.Mutex
 	regs  map[string]string // callback URL -> interface id
@@ -77,6 +84,13 @@ func newFakeCCU(t *testing.T, procs ...string) *fakeCCU {
 		p.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if p.down.Load() {
 				http.Error(w, "down", http.StatusServiceUnavailable)
+				return
+			}
+			if p.hangup.Load() {
+				_, _ = io.Copy(io.Discard, r.Body)
+				if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
+					_ = conn.Close()
+				}
 				return
 			}
 			x.ServeHTTP(w, r)
@@ -230,6 +244,16 @@ func (p *fakeProc) init(_ context.Context, params []value.Value) (value.Value, e
 	}
 	id, _ := params[1].(value.String)
 	p.record("init " + string(u) + " " + string(id))
+	if p.callbackInInit.Load() {
+		p.mu.Lock()
+		p.regs[string(u)] = string(id)
+		p.mu.Unlock()
+		if c, err := callbackClient(string(u)); err == nil {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			_, _ = c.Call(ctx, "event", id, value.String("0001:1"), value.String("STATE"), value.Bool(true))
+			cancel()
+		}
+	}
 	if d := p.initDelay.Load(); d > 0 {
 		time.Sleep(time.Duration(d))
 	}

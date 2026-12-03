@@ -120,9 +120,10 @@ func TestDroppedRegistrationIsNoticedAndRecovered(t *testing.T) {
 	p.forget()
 	eventually(t, "lost", func() bool { return len(eventsOf[ConnectionLost](w)) == 1 })
 	lost := eventsOf[ConnectionLost](w)[0]
-	if !strings.Contains(lost.Reason, "no PONG for 3") {
-		t.Fatalf("reason = %q", lost.Reason)
+	if !strings.Contains(lost.Reason, "no PONG for 3") || lost.Cause != CausePongMissed || lost.Err != nil {
+		t.Fatalf("lost = %+v", lost)
 	}
+	assertLossCause(t, w, "HmIP-RF", CausePongMissed)
 	eventually(t, "re-registered", func() bool { return len(p.registrations()) == 1 })
 	eventually(t, "connected again", func() bool { return len(eventsOf[RecoveryCompleted](w)) == 1 })
 	if got, _ := reconnected.Load().(string); got != "HmIP-RF" {
@@ -185,9 +186,10 @@ func TestSilentProcessIsLostByFreshness(t *testing.T) {
 	eventually(t, "connected", stateIs(c, "HmIP-RF", StateConnected))
 	f.proc("HmIP-RF").silent.Store(true)
 	eventually(t, "lost", func() bool { return len(eventsOf[ConnectionLost](w)) > 0 })
-	if r := eventsOf[ConnectionLost](w)[0].Reason; !strings.HasPrefix(r, "no callback for") {
-		t.Fatalf("reason = %q", r)
+	if l := eventsOf[ConnectionLost](w)[0]; !strings.HasPrefix(l.Reason, "no callback for") || l.Cause != CauseCallbackSilence {
+		t.Fatalf("lost = %+v", l)
 	}
+	assertLossCause(t, w, "HmIP-RF", CauseCallbackSilence)
 }
 
 func TestDownProcessFailsAfterMaxAttemptsAndHeartbeatRecovers(t *testing.T) {
@@ -200,8 +202,20 @@ func TestDownProcessFailsAfterMaxAttemptsAndHeartbeatRecovers(t *testing.T) {
 	p.down.Store(true)
 	eventually(t, "failed", stateIs(c, "HmIP-RF", StateFailed))
 	lost := eventsOf[ConnectionLost](w)
-	if len(lost) != 1 || !strings.HasPrefix(lost[0].Reason, "ping failed") {
+	if len(lost) != 1 || !strings.HasPrefix(lost[0].Reason, "ping failed") || lost[0].Cause != CausePingFailed ||
+		lost[0].Err == nil || lost[0].Reason != "ping failed: "+lost[0].Err.Error() {
 		t.Fatalf("lost = %+v", lost)
+	}
+	assertLossCause(t, w, "HmIP-RF", CausePingFailed)
+	var toFailed []StateChanged
+	for _, sc := range eventsOf[StateChanged](w) {
+		if sc.To == StateFailed {
+			toFailed = append(toFailed, sc)
+		}
+	}
+	if len(toFailed) != 1 || toFailed[0].Cause != CauseRecoveryExhausted || toFailed[0].Err == nil ||
+		toFailed[0].Reason != toFailed[0].Err.Error() {
+		t.Fatalf("transition to failed = %+v", toFailed)
 	}
 	failed := eventsOf[RecoveryFailed](w)
 	if len(failed) != 1 || failed[0].Attempts != 3 {
@@ -258,7 +272,7 @@ func TestInterfaceMissingFromTheCCUListIsLost(t *testing.T) {
 	f.setListed("hmip-rf")
 	eventually(t, "lost", func() bool { return len(eventsOf[ConnectionLost](w)) > 0 })
 	l := eventsOf[ConnectionLost](w)[0]
-	if l.Interface != "BidCos-RF" || !strings.Contains(l.Reason, "interface list") {
+	if l.Interface != "BidCos-RF" || !strings.Contains(l.Reason, "interface list") || l.Cause != CauseNotListed {
 		t.Fatalf("lost = %+v", l)
 	}
 }
@@ -348,6 +362,9 @@ func TestFailedFirstRegistrationRecoversWithoutAfterReconnect(t *testing.T) {
 	cfg.Hooks.AfterReconnect = func(context.Context, string) error { hook.Add(1); return nil }
 	c := startConn(t, cfg)
 	eventually(t, "reconnecting", func() bool { return len(eventsOf[RecoveryStarted](w)) == 1 })
+	if rs := eventsOf[RecoveryStarted](w)[0]; rs.Cause != CauseRegistrationFailed || rs.Err == nil {
+		t.Fatalf("recovery started = %+v", rs)
+	}
 	f.proc("HmIP-RF").down.Store(false)
 	eventually(t, "connected", stateIs(c, "HmIP-RF", StateConnected))
 	if n := hook.Load(); n != 0 {

@@ -18,6 +18,7 @@ import (
 	"sukramj.dev/go-hmrpc/internal/httpx"
 	"sukramj.dev/go-hmrpc/jsonrpc"
 	"sukramj.dev/go-hmrpc/proc"
+	"sukramj.dev/go-hmrpc/receiver"
 	"sukramj.dev/go-hmrpc/rega"
 	"sukramj.dev/go-hmrpc/reliability"
 	"sukramj.dev/go-hmrpc/xmlrpc"
@@ -92,6 +93,9 @@ type Connection struct {
 func New(cfg Config) (*Connection, error) {
 	urls, err := cfg.validate()
 	if err != nil {
+		return nil, err
+	}
+	if err := cfg.Policy.validate(); err != nil {
 		return nil, err
 	}
 	c := &Connection{
@@ -191,7 +195,7 @@ func (c *Connection) newIface(name, id, rawURL string) (*iface, error) {
 	if err != nil {
 		return nil, fmt.Errorf("ccu: interface %s: %w", name, err)
 	}
-	ic := &iface{c: c, name: name, id: id, url: rawURL, bin: bin, raw: raw, kick: make(chan string, 1), types: map[string]map[string]string{}}
+	ic := &iface{c: c, name: name, id: id, url: rawURL, bin: bin, raw: raw, kick: make(chan loss, 1), types: map[string]map[string]string{}}
 	ic.rel = reliability.Wrap(raw,
 		reliability.WithPolicy(c.pol.Calls),
 		reliability.WithStateListener(func(from, to reliability.State) {
@@ -199,6 +203,9 @@ func (c *Connection) newIface(name, id, rawURL string) (*iface, error) {
 		}),
 		reliability.WithCoalesceHook(func(key string, waiters int) {
 			c.emit(CallCoalesced{Base: c.base(), Interface: name, Key: key, Waiters: waiters})
+		}),
+		reliability.WithExhaustedHook(func(method string, attempts int, err error) {
+			c.emit(RetryExhausted{Base: c.base(), Interface: name, Method: method, Attempts: attempts, Err: err})
 		}),
 	)
 	ic.proc = proc.New(gate{ic})
@@ -234,7 +241,7 @@ func (c *Connection) Start(ctx context.Context) error {
 	c.cancel = cancel
 	if lite {
 		for _, ic := range c.ifaces {
-			ic.setState(StateWaitingForCCU, "")
+			ic.setState(StateWaitingForCCU, loss{})
 		}
 		c.wg.Add(1 + len(c.ifaces))
 		go func() {
@@ -252,7 +259,7 @@ func (c *Connection) Start(ctx context.Context) error {
 
 	if c.cfg.hasWebUI() {
 		for _, ic := range c.ifaces {
-			ic.setState(StateWaitingForCCU, "")
+			ic.setState(StateWaitingForCCU, loss{})
 		}
 	}
 	c.wg.Add(2 + len(c.ifaces))
@@ -279,11 +286,15 @@ func (c *Connection) Start(ctx context.Context) error {
 // echoes in every callback. Nothing stays registered on an error.
 func (c *Connection) registerRoutes() error {
 	r := c.cfg.Receiver
+	var opts []receiver.RouteOption
+	if c.cfg.CallbackObserver != nil {
+		opts = append(opts, receiver.WithObserver(c.cfg.CallbackObserver))
+	}
 	xml := false
 	var bins []string
 	for _, ic := range c.ifaces {
 		if ic.bin {
-			if err := r.RegisterBINRPC(ic.id, dispatch{c: c}); err != nil {
+			if err := r.RegisterBINRPC(ic.id, dispatch{c: c}, opts...); err != nil {
 				for _, id := range bins {
 					r.DeregisterBINRPC(id)
 				}
@@ -295,7 +306,7 @@ func (c *Connection) registerRoutes() error {
 		}
 	}
 	if xml {
-		if err := r.Register(c.cfg.Name, dispatch{c: c}); err != nil {
+		if err := r.Register(c.cfg.Name, dispatch{c: c}, opts...); err != nil {
 			for _, id := range bins {
 				r.DeregisterBINRPC(id)
 			}
@@ -370,7 +381,7 @@ func (c *Connection) probes(ctx context.Context) {
 	case <-c.booted:
 	}
 	var listC, regaC <-chan time.Time
-	if !c.pol.Supervision.DisableInterfaceListProbe && c.cfg.Credentials != nil {
+	if !c.pol.Supervision.DisableInterfaceListProbe && c.cfg.Credentials != nil && c.pol.Supervision.CheckInterval > 0 {
 		t := time.NewTicker(c.pol.Supervision.CheckInterval)
 		defer t.Stop()
 		listC = t.C
@@ -431,7 +442,7 @@ func (c *Connection) checkInterfaceList(ctx context.Context) {
 		}
 		ic.mu.Unlock()
 		if gone && ic.State() == StateConnected {
-			ic.signal("interface no longer in the CCU's interface list")
+			ic.signal(loss{cause: CauseNotListed, reason: "interface no longer in the CCU's interface list"})
 		}
 	}
 }
@@ -492,6 +503,19 @@ func (c *Connection) States() map[string]State {
 	return out
 }
 
+// CallStats returns a snapshot of the counters of the reliability layer
+// that calls through [Connection.Interface] and [Connection.Caller] of
+// the interface name run through: breaker, retries, the three throttles
+// and the coalescer. The connection's own calls (init, deinit, ping, the
+// recovery probe) bypass that layer and are not counted.
+func (c *Connection) CallStats(name string) (reliability.Stats, error) {
+	ic, err := c.lookup(name)
+	if err != nil {
+		return reliability.Stats{}, err
+	}
+	return ic.rel.Stats(), nil
+}
+
 // Reconnect asks for the interface name to be registered again: a
 // connected interface is treated as lost, one in recovery skips its
 // current wait.
@@ -501,10 +525,10 @@ func (c *Connection) Reconnect(name string) error {
 		return err
 	}
 	if c.cfg.SystemType == SystemLite {
-		ic.liteBounce("reconnect requested")
+		ic.liteBounce(reconnectRequested)
 		return nil
 	}
-	ic.signal("reconnect requested")
+	ic.signal(reconnectRequested)
 	return nil
 }
 
@@ -540,12 +564,15 @@ func (c *Connection) Close() error {
 		}
 		for _, ic := range c.ifaces {
 			ic.rel.Close()
-			ic.setState(StateStopped, "")
+			ic.setState(StateStopped, loss{})
 		}
 		c.closeErr = errors.Join(errs...)
 	})
 	return c.closeErr
 }
+
+// reconnectRequested is the loss [Connection.Reconnect] signals.
+var reconnectRequested = loss{cause: CauseReconnectRequested, reason: "reconnect requested"}
 
 func (c *Connection) lookup(name string) (*iface, error) {
 	ic, ok := c.byName[strings.ToLower(name)]
