@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -29,9 +30,13 @@ type seen struct {
 	mu         sync.Mutex
 	pong       map[string]bool
 	newDevices map[string]int
+	// values holds "parameter=value" of every event that is not a PONG.
+	values map[string][]string
 }
 
-func newSeen() *seen { return &seen{pong: map[string]bool{}, newDevices: map[string]int{}} }
+func newSeen() *seen {
+	return &seen{pong: map[string]bool{}, newDevices: map[string]int{}, values: map[string][]string{}}
+}
 
 // Event records a PONG answering this client's own ping: the process sends
 // every client's PONG to all clients, with the pinging client's id as the
@@ -39,9 +44,13 @@ func newSeen() *seen { return &seen{pong: map[string]bool{}, newDevices: map[str
 func (s *seen) Event(_ context.Context, id, address, parameter string, v value.Value) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if strings.HasPrefix(address, "CENTRAL") && parameter == "PONG" && v == value.String(id) {
-		s.pong[id] = true
+	if strings.HasPrefix(address, "CENTRAL") && parameter == "PONG" {
+		if v == value.String(id) {
+			s.pong[id] = true
+		}
+		return nil
 	}
+	s.values[id] = append(s.values[id], parameter+"="+value.Format(v))
 	return nil
 }
 
@@ -157,6 +166,17 @@ func TestGoldenBINRPCCallbacksReplay(t *testing.T) {
 	// listDevices nor announces devices.
 	if id := "hmrpc-capture-CUxD"; !h.pong[id] || h.newDevices[id] != 0 {
 		t.Errorf("CUxD: pong %v, %d device descriptions", h.pong[id], h.newDevices[id])
+	}
+	// The capture switched a virtual CUxD switch, dimmer and blind and set
+	// each back. A dimmer or blind reports SET_STATE beside LEVEL, and the
+	// BIN-RPC double of 0.3 arrives as its nearest mantissa/exponent value.
+	want := []string{
+		"STATE=true", "STATE=false",
+		"SET_STATE=0.5", "LEVEL=0.5", "SET_STATE=0", "LEVEL=0",
+		"SET_STATE=0.2999999998137355", "LEVEL=0.2999999998137355", "SET_STATE=0", "LEVEL=0",
+	}
+	if got := h.values["hmrpc-capture-CUxD"]; !slices.Equal(got, want) {
+		t.Errorf("CUxD events %q\nwant %q", got, want)
 	}
 }
 

@@ -89,6 +89,54 @@
     "response": "binrpc/CUxD/ping_xmlrpc.response"
   },
   {
+    "name": "setValue_blind_closed",
+    "protocol": "binrpc",
+    "target": "CUxD",
+    "method": "setValue",
+    "request": "binrpc/CUxD/setValue_blind_closed.request",
+    "response": "binrpc/CUxD/setValue_blind_closed.response"
+  },
+  {
+    "name": "setValue_blind_third",
+    "protocol": "binrpc",
+    "target": "CUxD",
+    "method": "setValue",
+    "request": "binrpc/CUxD/setValue_blind_third.request",
+    "response": "binrpc/CUxD/setValue_blind_third.response"
+  },
+  {
+    "name": "setValue_dimmer_half",
+    "protocol": "binrpc",
+    "target": "CUxD",
+    "method": "setValue",
+    "request": "binrpc/CUxD/setValue_dimmer_half.request",
+    "response": "binrpc/CUxD/setValue_dimmer_half.response"
+  },
+  {
+    "name": "setValue_dimmer_off",
+    "protocol": "binrpc",
+    "target": "CUxD",
+    "method": "setValue",
+    "request": "binrpc/CUxD/setValue_dimmer_off.request",
+    "response": "binrpc/CUxD/setValue_dimmer_off.response"
+  },
+  {
+    "name": "setValue_switch_off",
+    "protocol": "binrpc",
+    "target": "CUxD",
+    "method": "setValue",
+    "request": "binrpc/CUxD/setValue_switch_off.request",
+    "response": "binrpc/CUxD/setValue_switch_off.response"
+  },
+  {
+    "name": "setValue_switch_on",
+    "protocol": "binrpc",
+    "target": "CUxD",
+    "method": "setValue",
+    "request": "binrpc/CUxD/setValue_switch_on.request",
+    "response": "binrpc/CUxD/setValue_switch_on.response"
+  },
+  {
     "name": "system.listMethods",
     "protocol": "binrpc",
     "target": "CUxD",
@@ -146,28 +194,60 @@
     "response": "callback-binrpc/BidCoS-RF/system.multicall_2.response"
   },
   {
-    "name": "system.multicall_3",
-    "protocol": "callback-binrpc",
-    "target": "BidCoS-RF",
-    "method": "system.multicall",
-    "request": "callback-binrpc/BidCoS-RF/system.multicall_3.request",
-    "response": "callback-binrpc/BidCoS-RF/system.multicall_3.response"
-  },
-  {
-    "name": "system.multicall_4",
-    "protocol": "callback-binrpc",
-    "target": "BidCoS-RF",
-    "method": "system.multicall",
-    "request": "callback-binrpc/BidCoS-RF/system.multicall_4.request",
-    "response": "callback-binrpc/BidCoS-RF/system.multicall_4.response"
-  },
-  {
     "name": "system.multicall",
     "protocol": "callback-binrpc",
     "target": "CUxD",
     "method": "system.multicall",
     "request": "callback-binrpc/CUxD/system.multicall.request",
     "response": "callback-binrpc/CUxD/system.multicall.response"
+  },
+  {
+    "name": "system.multicall_2",
+    "protocol": "callback-binrpc",
+    "target": "CUxD",
+    "method": "system.multicall",
+    "request": "callback-binrpc/CUxD/system.multicall_2.request",
+    "response": "callback-binrpc/CUxD/system.multicall_2.response"
+  },
+  {
+    "name": "system.multicall_3",
+    "protocol": "callback-binrpc",
+    "target": "CUxD",
+    "method": "system.multicall",
+    "request": "callback-binrpc/CUxD/system.multicall_3.request",
+    "response": "callback-binrpc/CUxD/system.multicall_3.response"
+  },
+  {
+    "name": "system.multicall_4",
+    "protocol": "callback-binrpc",
+    "target": "CUxD",
+    "method": "system.multicall",
+    "request": "callback-binrpc/CUxD/system.multicall_4.request",
+    "response": "callback-binrpc/CUxD/system.multicall_4.response"
+  },
+  {
+    "name": "system.multicall_5",
+    "protocol": "callback-binrpc",
+    "target": "CUxD",
+    "method": "system.multicall",
+    "request": "callback-binrpc/CUxD/system.multicall_5.request",
+    "response": "callback-binrpc/CUxD/system.multicall_5.response"
+  },
+  {
+    "name": "system.multicall_6",
+    "protocol": "callback-binrpc",
+    "target": "CUxD",
+    "method": "system.multicall",
+    "request": "callback-binrpc/CUxD/system.multicall_6.request",
+    "response": "callback-binrpc/CUxD/system.multicall_6.response"
+  },
+  {
+    "name": "system.multicall_7",
+    "protocol": "callback-binrpc",
+    "target": "CUxD",
+    "method": "system.multicall",
+    "request": "callback-binrpc/CUxD/system.multicall_7.request",
+    "response": "callback-binrpc/CUxD/system.multicall_7.response"
   },
   {
     "name": "not_binrpc",
@@ -261,15 +341,6 @@
     "response": "callback-xmlrpc/HmIP-RF/event.response"
   },
   {
-    "name": "event_2",
-    "protocol": "callback-xmlrpc",
-    "target": "HmIP-RF",
-    "method": "event",
-    "status": 200,
-    "request": "callback-xmlrpc/HmIP-RF/event_2.request",
-    "response": "callback-xmlrpc/HmIP-RF/event_2.response"
-  },
-  {
     "name": "listDevices",
     "protocol": "callback-xmlrpc",
     "target": "HmIP-RF",
@@ -304,15 +375,6 @@
     "status": 200,
     "request": "callback-xmlrpc/VirtualDevices/event_2.request",
     "response": "callback-xmlrpc/VirtualDevices/event_2.response"
-  },
-  {
-    "name": "event_3",
-    "protocol": "callback-xmlrpc",
-    "target": "VirtualDevices",
-    "method": "event",
-    "status": 200,
-    "request": "callback-xmlrpc/VirtualDevices/event_3.request",
-    "response": "callback-xmlrpc/VirtualDevices/event_3.response"
   },
   {
     "name": "listDevices",

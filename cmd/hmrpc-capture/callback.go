@@ -32,7 +32,36 @@ var callbackMethods = map[string]bool{"init": true, "ping": true}
 
 // perMethodLimit caps how many callbacks of one method are kept per
 // target, so a busy installation's event stream does not flood the corpus.
-const perMethodLimit = 4
+const perMethodLimit = 8
+
+// cuxdWrite is one value the callback part sets on a CUxD channel while a
+// receiver is registered, so the corpus holds the events a change causes.
+type cuxdWrite struct {
+	name, address, parameter string
+	v                        value.Value
+}
+
+// cuxdWrites switch the virtual CUxD devices created for these captures
+// (type 40: a switch, a dimmer and a blind actuator) and set each back to
+// off or 0 afterwards. guardCUxDWrite refuses any other target.
+var cuxdWrites = []cuxdWrite{
+	{"setValue_switch_on", "CUX4000001:1", "STATE", value.Bool(true)},
+	{"setValue_switch_off", "CUX4000001:1", "STATE", value.Bool(false)},
+	{"setValue_dimmer_half", "CUX4000002:1", "LEVEL", value.Double(0.5)},
+	{"setValue_dimmer_off", "CUX4000002:1", "LEVEL", value.Double(0)},
+	{"setValue_blind_third", "CUX4000003:1", "LEVEL", value.Double(0.3)},
+	{"setValue_blind_closed", "CUX4000003:1", "LEVEL", value.Double(0)},
+}
+
+// guardCUxDWrite panics unless w is one of cuxdWrites.
+func guardCUxDWrite(w cuxdWrite) {
+	for _, ok := range cuxdWrites {
+		if ok.address == w.address && ok.parameter == w.parameter {
+			return
+		}
+	}
+	panic("hmrpc-capture: no CUxD write sanctioned for " + w.address + " " + w.parameter)
+}
 
 // cbTarget is one interface process the callback part registers with: url
 // is its XML-RPC endpoint, or, with bin set, the host:port of its BIN-RPC
@@ -40,6 +69,8 @@ const perMethodLimit = 4
 type cbTarget struct {
 	iface, url string
 	bin        bool
+	// writes runs cuxdWrites while the BIN-RPC receiver is registered.
+	writes bool
 }
 
 // callbacks registers a local XML-RPC and a local BIN-RPC receiver with
@@ -204,6 +235,9 @@ func (r *run) callbackRound(t cbTarget, local, rxProto string) {
 		if call("ping", "ping", value.String(id)) == nil {
 			h.waitQuiet(3*time.Second, 15*time.Second)
 		}
+		if t.writes && rxProto == "binrpc" {
+			r.cuxdWrites(t, ctl, h)
+		}
 	}
 	// init with the URL alone removes the registration again.
 	_ = call("deinit", "init", value.String(url))
@@ -233,6 +267,19 @@ func (r *run) control(t cbTarget) func(ctx context.Context, method string, param
 	return func(ctx context.Context, method string, params ...value.Value) (*Exchange, error) {
 		_, err := c.Call(ctx, method, params...)
 		return tap.take(), err
+	}
+}
+
+// cuxdWrites sets each sanctioned value through ctl and waits for the
+// events it causes.
+func (r *run) cuxdWrites(t cbTarget, ctl func(context.Context, string, ...value.Value) (*Exchange, error), h *cbRecorder) {
+	for _, w := range cuxdWrites {
+		guardCUxDWrite(w)
+		ctx, cancel := context.WithTimeout(r.ctx, callTimeout)
+		e, err := ctl(ctx, "setValue", value.String(w.address), value.String(w.parameter), w.v)
+		cancel()
+		r.keep(e, "binrpc", t.iface, w.name, "setValue", err)
+		h.waitQuiet(2*time.Second, 10*time.Second)
 	}
 }
 
