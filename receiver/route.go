@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 SukramJ.
+
+package receiver
+
+import (
+	"context"
+	"errors"
+	"regexp"
+	"time"
+
+	hmrpc "sukramj.dev/go-hmrpc"
+	"sukramj.dev/go-hmrpc/callback"
+	"sukramj.dev/go-hmrpc/value"
+)
+
+// Errors of route registration and dispatch.
+var (
+	// ErrNoRoute is the cause of the fault a BIN-RPC callback is answered
+	// with when no route is registered for its interface id.
+	ErrNoRoute = errors.New("receiver: no route registered")
+	// ErrInvalidName is returned for an XML-RPC route name that cannot be a
+	// path segment, and for an empty BIN-RPC interface id.
+	ErrInvalidName = errors.New("receiver: invalid route name")
+	// ErrRouteExists is returned when a name or interface id is already
+	// registered; deregister it first.
+	ErrRouteExists = errors.New("receiver: route already registered")
+	// ErrListenerDisabled is returned for an operation on a listener the
+	// [Config] did not configure.
+	ErrListenerDisabled = errors.New("receiver: listener not configured")
+)
+
+// nameRE is the set of XML-RPC route names. The name is a path segment of
+// the callback URL announced to the CCU; restricting it to characters that
+// survive a URL verbatim (no percent-encoding, no separator, no dot) keeps
+// the announced URL and the route matched here the same string, and keeps
+// path traversal (/RPC2/.., /RPC2/%2e%2e) and encoded slashes
+// (/RPC2/a%2fb) from reaching another route.
+var nameRE = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+// ValidName reports whether name can be registered as an XML-RPC route.
+func ValidName(name string) bool { return nameRE.MatchString(name) }
+
+// Observer sees every callback dispatched to one route. Started runs
+// before the handler, so a connection can stamp the freshness of its
+// interface before the callback is processed; Finished runs after it with
+// the handler's error (nil on success).
+//
+// An XML-RPC route observes one call per request, a system.multicall
+// included; a BIN-RPC route observes every routed call, each sub-call of a
+// system.multicall on its own, since the sub-calls of one batch may belong
+// to different routes. A callback no route takes is not observed. Both
+// methods run on the request path and must not block.
+type Observer interface {
+	CallbackStarted(route, method string)
+	CallbackFinished(route, method string, d time.Duration, err error)
+}
+
+// RouteOption configures one registration.
+type RouteOption func(*route)
+
+// WithObserver sets the [Observer] of a route.
+func WithObserver(o Observer) RouteOption { return func(rt *route) { rt.obs = o } }
+
+// route is one registration: the handler's mux, observed.
+type route struct {
+	key string
+	mux *hmrpc.Mux
+	obs Observer
+}
+
+func newRoute(key string, h callback.Handler, opts []RouteOption) *route {
+	rt := &route{key: key, mux: callback.NewMux(h)}
+	for _, o := range opts {
+		o(rt)
+	}
+	return rt
+}
+
+// ServeRPC implements [hmrpc.Handler].
+func (rt *route) ServeRPC(ctx context.Context, method string, params []value.Value) (value.Value, error) {
+	if rt.obs == nil {
+		return rt.mux.ServeRPC(ctx, method, params)
+	}
+	rt.obs.CallbackStarted(rt.key, method)
+	start := time.Now()
+	v, err := rt.mux.ServeRPC(ctx, method, params)
+	rt.obs.CallbackFinished(rt.key, method, time.Since(start), err)
+	return v, err
+}

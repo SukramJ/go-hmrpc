@@ -1,0 +1,158 @@
+# Receiver
+
+Package `receiver` holds the callback listeners one process shares between
+all of its CCU connections. A CCU interface process calls back on the URL a
+client passed to `init`; with several connections in one process (several
+CCUs, or several interfaces of one CCU) every callback has to reach the
+connection that registered it. The receiver answers the wire through
+`xmlrpc.Server`, `binrpc.Server` and `callback.NewMux`, and does the
+routing, the binding and the listener hygiene around them. It is the
+`receiver` package of [connection-design.md](./connection-design.md); the
+`ccu` package registers its connections here.
+
+## API
+
+| Item | Purpose |
+| --- | --- |
+| `New(Config) (*Receiver, error)` | validates and binds the configured listeners; the effective ports are known from here on |
+| `Config` | `XMLRPC`, `BINRPC` (`*Listen`, nil leaves a listener out), `AdvertisedHost`, `PeerAllowlist`, `MaxConnections`, `RequestLimit`, `BINRPCIOTimeout`, `ShutdownTimeout`, `Fallback`, `Logger` |
+| `Listen`, `PortRange` | bind host, fixed port, or an inclusive port range |
+| `Receiver.Start(ctx)` | starts serving; the receiver stops when `ctx` ends or on `Close` |
+| `Receiver.Close()` | graceful stop within `ShutdownTimeout`, then forced; returns once every goroutine has returned; idempotent |
+| `Receiver.XMLRPCAddr()`, `BINRPCAddr()` | the bound address with the **effective** port (`netip.AddrPort`) |
+| `Receiver.Register(name, h, opts...)`, `Deregister(name)` | XML-RPC route `/RPC2/<name>` to a `callback.Handler` |
+| `Receiver.RegisterBINRPC(id, h, opts...)`, `DeregisterBINRPC(id)` | BIN-RPC route for one interface id |
+| `WithObserver(Observer)` | per-route hook around every dispatched callback |
+| `Receiver.XMLRPCURL(host, name)` | `http://<host>:<effective port>/RPC2/<name>`, the URL to pass to `init` |
+| `Receiver.BINRPCURL(host)` | `xmlrpc_bin://<host>:<effective port>` |
+| `Receiver.AdvertisedHost(ctx, peer)` | `Config.AdvertisedHost`, or the local address the system routes toward `peer` |
+| `Receiver.Stats()` | routes, request and unroutable counters, open BIN-RPC connections, started |
+| `ValidName(name)` | whether `name` can be an XML-RPC route |
+| `ErrNoRoute`, `ErrInvalidName`, `ErrRouteExists`, `ErrListenerDisabled`, `ErrNoPortInRange`, `ErrStarted`, `ErrClosed`, `ErrNoHost` | sentinels |
+
+## Routing
+
+**XML-RPC** is routed by the request path. `/RPC2/<name>` goes to the route
+registered under `name`; exactly one segment is accepted, and it must
+consist of letters, digits, `-` and `_`. The name is a path segment of the
+URL announced in `init`, and that character set survives a URL verbatim, so
+the announced URL and the matched route are the same string; it also keeps
+`/RPC2/..`, `/RPC2/%2e%2e` and an encoded slash (`/RPC2/a%2fb`) away from
+every route. The bare root `/` goes to the only route when exactly one is
+registered and is refused when there are several. Every other path is
+served by `Config.Fallback`, or answered 404. An unroutable callback is
+answered 404 and logged at warn: a callback nobody takes must not look like
+a quiet channel.
+
+**BIN-RPC** is routed by the interface id, the first argument of every
+callback (the id the client passed to `init`):
+
+| Call | Routing |
+| --- | --- |
+| `system.multicall` | unwrapped first: each `{methodName, params}` entry is routed by its own first parameter, so one batch may serve several routes. A sub-call that fails, an unknown id included, is answered with a fault struct in its slot and the others proceed. A void result is answered `true`, as `hmrpc.Mux` does. A malformed envelope or entry (not an array, not a struct, no `methodName`) faults the whole batch; an entry without `params` is a call without parameters. |
+| `system.listMethods`, `system.methodHelp`, `system.methodSignature` | need no id; answered from the callback method set, which is the same for every route |
+| anything else | `params[0]` must be a string naming a registered id |
+
+A call without parameters, with a first parameter that is not a string, or
+with an id no route is registered for is answered with fault -1
+(`hmrpc.FaultGeneral`); the message names the method and the cause, the
+last one wrapping `ErrNoRoute` (`binrpc event: receiver: no route
+registered: <id>`). CUxD reports its events as `system.multicall` batches
+([callback.md](./callback.md), wire facts).
+
+Registration is safe while serving. A name or id that is registered already
+is refused with `ErrRouteExists`; one handler may be registered under
+several ids.
+
+## Binding
+
+| `Listen` | Bound port |
+| --- | --- |
+| `Port: p` | `p`; an error when it is taken |
+| `Port: 0` | a free port the operating system picks; read it back with `XMLRPCAddr` / `BINRPCAddr` |
+| `PortRange: {Lo, Hi}` | the first free port of `[Lo, Hi]`, scanned upwards; wins over `Port`; `ErrNoPortInRange` when none is free |
+
+There is no implicit default port: a consumer that wants the customary
+8120 / 8129 passes them. Both listeners accept a range. The URL methods
+always carry the effective port, so a range or a zero port never leaks into
+an announced URL. When the second listener cannot bind, `New` closes the
+first.
+
+The host in a callback URL is the one the CCU reaches this process at,
+which is not the bind host behind NAT or in a container. `XMLRPCURL` and
+`BINRPCURL` take it per call, because a process serving a CCU on the same
+host and one on the LAN announces loopback to the first and its LAN address
+to the second; an empty host takes `Config.AdvertisedHost`.
+`AdvertisedHost(ctx, peer)` returns that configured host or, without one,
+the local address of the route toward `peer`, found by connecting a UDP
+socket without sending. An IPv6 host is bracketed in the URL.
+
+## Listener hygiene
+
+- **Peer allow-list.** `Config.PeerAllowlist` is called once per
+  connection, so a CCU added while the process runs is admitted without a
+  restart. A refused peer is closed before a byte is read: in the accept
+  path for XML-RPC, through `binrpc.WithPeerFilter` for BIN-RPC. IPv4-mapped
+  IPv6 addresses are unmapped first. Nil, or no prefixes, admits every peer.
+- **Connection cap.** `Config.MaxConnections` caps each listener. Accept
+  waits for a free slot; a refused peer never holds one.
+- **Limits and timeouts.** `Config.RequestLimit` bounds a request on both
+  listeners. The XML-RPC listener reads headers within 5 s, a request within
+  30 s, writes within 30 s and keeps an idle connection 60 s; BIN-RPC uses
+  `Config.BINRPCIOTimeout` (default `binrpc.DefaultServerIOTimeout`) per
+  read, write and idle wait, and keeps a connection open across requests.
+
+## Observer
+
+`WithObserver` attaches an `Observer` to one route.
+`CallbackStarted(route, method)` runs before the handler, so a connection
+can stamp the freshness of its interface before the callback is processed;
+`CallbackFinished(route, method, d, err)` runs after it with the handler's
+error. An XML-RPC route observes one call per request, a `system.multicall`
+included; a BIN-RPC route observes every routed call, each sub-call of a
+batch on its own. A callback no route takes is not observed; `Stats`
+counts it.
+
+## Lifecycle
+
+`New` binds. `Start(ctx)` starts one serving goroutine per listener (each
+serves its connections on goroutines of its own) and a watcher that calls
+`Close` when `ctx` ends. `Close` stops accepting, closes idle connections,
+lets requests in flight finish within `ShutdownTimeout` (default 5 s), then
+closes the rest and cancels the BIN-RPC handlers' context. It returns once
+every goroutine has returned, with an error naming a forced shutdown or a
+listener that had stopped on its own (its socket gone; every callback sent
+to it is lost until a new receiver binds). `Close` without `Start` releases
+the ports. Pinned by `TestCloseLeavesNoGoroutine`,
+`TestCloseForcesAHandlerThatOutlivesTheTimeout` and
+`TestStartContextEndStopsTheReceiver`.
+
+## Golden replay
+
+`TestGoldenXMLRPCCallbacksReachTheirRoute` posts every captured XML-RPC
+callback (BidCoS-RF, HmIP-RF, VirtualDevices) to `/RPC2/<process>`, one
+route per process, and checks the captured answer bytes and that each
+callback reached its own route only.
+`TestGoldenBINRPCCallbacksReachTheirRoute` replays rfd's and CUxD's
+captured BIN-RPC callbacks, CUxD's `system.multicall` batches among them,
+on one connection to routes keyed by their interface ids.
+
+## Coming from openccu-loom
+
+The receiver is Loom's `internal/central/rpcserver` with the protocol part
+already in `xmlrpc`, `binrpc` and `callback`; [MIGRATION.md](../MIGRATION.md)
+maps each item. Where it differs:
+
+| Loom | Receiver |
+| --- | --- |
+| `GET /health` with a JSON body on the XML-RPC listener | not served: presenting state is the consumer's. `Stats()` carries the routes and counters, `Config.Fallback` serves the path. |
+| `NoCentralAssigned()` | `Stats().XMLRPCRoutes` empty |
+| `Register` overwrites a registration | refused with `ErrRouteExists` |
+| process-wide `CallbackObserver` keyed by route | `WithObserver` per route; it gets the method and the error, and is called before dispatch |
+| XML-RPC observation counted HTTP status ≥ 400 as failed | the handler's error is passed; a request that fails before dispatch (decode, size) is not observed |
+| BIN-RPC answered only `system.listMethods` without an id, with a fixed list | the three introspection methods, from the callback method set |
+| BIN-RPC unknown method: fault -1 | fault -32601 (`hmrpc.FaultMethodNotFound`) from the route's mux |
+| BIN-RPC void multicall sub-call answered nil | answered `true` |
+| port range for XML-RPC only | both listeners |
+| `http://%s:%d` with the host as given | IPv6 hosts bracketed |
+| logger defaulting to `slog.Default()` | no logger logs nothing |

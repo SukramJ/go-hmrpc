@@ -105,27 +105,32 @@ Two changes run through every table:
 | --- | --- |
 | `handlers.go`: `Handlers` | `callback.Handler`; `NewDevices` takes and `ListDevices` returns `[]value.Value`, `Error` returns nothing, `FirmwareUpdateStatusChanged` unchanged |
 | `handlers.go`: `asFault` | `hmrpc.FaultFrom` |
-| `handlers.go`: `ErrNoHandlers` | stays in Loom (routing) |
+| `handlers.go`: `ErrNoHandlers` | `receiver.ErrNoRoute` |
 | `errorcode.go`: `decodeErrorCode` | inside `callback.NewMux` |
 | the callback method table both listeners register; `BINRPCSupportedMethods` | `callback.NewMux(h)`; `Mux.Methods()` |
-| `xmlrpc_server.go`: `XMLRPCServer` protocol handling | `xmlrpc.NewServer(callback.NewMux(h))` |
-| `xmlrpc_server.go`: routing by `/RPC2/<central_name>`, `Register`, `Deregister`, `NoCentralAssigned`, `GET /health` and its counters | stays in Loom |
-| `binrpc_server.go`: `BINRPCServer` protocol handling, `ActiveTasksCount` | `binrpc.NewServer(callback.NewMux(h))`, `Server.ActiveConnections` |
-| `binrpc_server.go`: routing by interface id, `Register`, `Deregister` | stays in Loom |
-| `BINRPCConfig.IOTimeout`, `Logger` | `binrpc.WithServerIOTimeout`, `binrpc.WithLogger` |
-| `BINRPCConfig.MaxConnections`, `PeerAllowlist` | `binrpc.WithMaxConnections`, `binrpc.WithPeerFilter` |
-| `XMLRPCConfig.MaxConnections`, `PeerAllowlist` | stays in Loom: the XML-RPC server is an `http.Handler`, the listener is Loom's |
+| `xmlrpc_server.go`: `NewXMLRPCServer`, `XMLRPCConfig.Addr`, `Serve`, `Addr` | `receiver.New(Config{XMLRPC: &Listen{…}})`, `Receiver.Start` / `Close`, `Receiver.XMLRPCAddr` |
+| `xmlrpc_server.go`: routing by `/RPC2/<central_name>`, the bare-root fallback, `Register`, `Deregister` | `Receiver.Register` / `Deregister`; a duplicate name is refused (`receiver.ErrRouteExists`) |
+| `xmlrpc_server.go`: `NoCentralAssigned`, the `/health` counters | `Receiver.Stats` |
+| `xmlrpc_server.go`: `GET /health` JSON page | stays in Loom, served through `receiver.Config.Fallback` |
+| `xmlrpc_server.go`: protocol handling | `xmlrpc.NewServer(callback.NewMux(h))`, inside the receiver |
+| `binrpc_server.go`: `NewBINRPCServer`, `Serve`, `Close`, `Addr`, `ActiveTasksCount` | `receiver.New(Config{BINRPC: &Listen{…}})`, `Receiver.Start` / `Close`, `Receiver.BINRPCAddr`, `Stats().BINRPCConnections` |
+| `binrpc_server.go`: routing by interface id, `system.multicall` unwrapping, `Register`, `Deregister` | `Receiver.RegisterBINRPC` / `DeregisterBINRPC` |
+| `binrpc_server.go`: protocol handling | `binrpc.NewServer`, inside the receiver |
+| `BINRPCConfig.IOTimeout`, `Logger` | `receiver.Config.BINRPCIOTimeout`, `Logger` |
+| `XMLRPCConfig` / `BINRPCConfig` `MaxConnections`, `PeerAllowlist`, `ShutdownTimeout` | `receiver.Config.MaxConnections`, `PeerAllowlist`, `ShutdownTimeout` |
 | `listener.go`: accept-retry backoff | built into `binrpc.Server.Serve`; `http.Server` for XML-RPC |
-| `listener.go`: `PeerAllowlist`, `peerFilterListener` | stays in Loom (the allowlist source); BIN-RPC takes it as `WithPeerFilter` |
-| `portbind.go`: `PortRange`, `NewPortRange`, `ErrNoPortInRange` | stays in Loom (port selection) |
-| `metrics.go`: `CallbackObserver` | stays in Loom (per-central metrics) |
+| `listener.go`: `PeerAllowlist`, `peerFilterListener`, `limitListener` | `receiver.Config.PeerAllowlist` (the source of the prefixes stays in Loom), `MaxConnections` |
+| `portbind.go`: `PortRange`, `NewPortRange`, `ErrNoPortInRange` | `receiver.PortRange` in `Listen`, `receiver.ErrNoPortInRange`; the range now works for BIN-RPC too |
+| `metrics.go`: `CallbackObserver` | `receiver.Observer` per route (`WithObserver`); mapping it onto Loom's metrics stays in Loom |
+| `adapter/ccu_wiring.go` and `cuxd_wiring.go`: callback URL `http://<host>:<port>/RPC2/<name>`, `xmlrpc_bin://<host>:<port>` | `Receiver.XMLRPCURL`, `Receiver.BINRPCURL` |
+| `cmd/openccu-loom`: `callbackHostFor` (public host, else the egress address toward the CCU) | `Receiver.AdvertisedHost` |
 
 ## What stays in Loom
 
-Routing a callback to one of several centrals, port selection and
-re-advertising, the retry and circuit-breaker policy
+Choosing the route names and announcing the callback URLs on every
+(re)connect, the retry and circuit-breaker policy
 (`internal/client/reliability`), TLS construction, the ReGa script library
-(`internal/client/rega`), callback metrics and the `/health` counters, and
+(`internal/client/rega`), callback metrics and the `/health` page, and
 everything above the wire: interface clients, backends and the domain model.
 
 ## `internal/client/reliability` and `pkg/hmreliability`

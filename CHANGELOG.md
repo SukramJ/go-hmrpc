@@ -17,6 +17,19 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   coalesced. `DefaultPolicy` carries openccu-loom's operating values; per-call
   priority and address travel in the context (`WithCallOptions`). See
   `docs/reliability.md`.
+- Package `receiver`: the callback listeners one process shares between
+  all of its CCU connections. XML-RPC over HTTP is routed by the path
+  `/RPC2/<name>`, BIN-RPC over TCP by the interface id of each call,
+  every entry of a `system.multicall` on its own. Listeners bind a fixed
+  port, a free port the system picks, or the first free port of a range,
+  and report the effective port, which the callback URLs for `init`
+  (`http://<host>:<port>/RPC2/<name>`, `xmlrpc_bin://<host>:<port>`)
+  carry. A per-connection peer allow-list, a connection cap, request
+  limits, a per-route observer called before dispatch, and a `Close` that
+  returns once every goroutine has returned. Captured XML-RPC callbacks and
+  CUxD's captured BIN-RPC batches are replayed through it.
+  `docs/receiver.md` describes it; `MIGRATION.md` maps openccu-loom's
+  `rpcserver` onto it.
 - Package `rega`: runs ReGa scripts through the CCU's `/tclrega.exe`
   endpoint (port 8181, TLS 48181) with HTTP Basic credentials and no
   JSON-RPC session. `Run` returns the output and every top-level variable,
