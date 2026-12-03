@@ -49,6 +49,15 @@ particular is also what an interface process sends for permanent
 conditions, so a consumer weighs the message and the method before it
 repeats a call.
 
+`(*Fault).Transient()` weighs the message where the wire settles it: a
+`-1` whose message is an interface process's "unknown method" string is
+not transient. BidCos-RF sends `<method>: unknown method name`, CUxD
+`<method>: unknown.method name` (golden corpus: `fault_unknown_method` on
+BidCoS-RF, `system.multicall` on CUxD). Every other `-1` stays transient,
+because a device that did not answer is reported the same way. An
+unknown paramset is not a `-1` on a CCU: BidCos-RF answers `-3`, HmIP-RF
+an empty struct (golden `fault_unknown_paramset`).
+
 A server built with go-hmrpc answers a handler error with
 `hmrpc.FaultFrom(err)`: a `*hmrpc.Fault` passes through, anything else
 becomes code -1 with the error's text.

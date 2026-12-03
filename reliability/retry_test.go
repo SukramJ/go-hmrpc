@@ -79,6 +79,9 @@ func TestRetryStopsOnPermanentErrors(t *testing.T) {
 		fault(hmrpc.FaultUnknownDevice),
 		fault(hmrpc.FaultInvalidParameter),
 		fault(hmrpc.FaultCode(-99)),
+		// -1 for an unknown method, worded as BidCos-RF and CUxD send it.
+		hmrpc.WithContext(&hmrpc.Fault{Code: hmrpc.FaultGeneral, Message: "system.notAMethod: unknown method name"}, hmrpc.Context{Protocol: hmrpc.XMLRPC, Method: "m"}),
+		hmrpc.WithContext(&hmrpc.Fault{Code: hmrpc.FaultGeneral, Message: "system.multicall: unknown.method name"}, hmrpc.Context{Protocol: hmrpc.BINRPC, Method: "m"}),
 		hmrpc.ErrAuthFailure,
 		hmrpc.ErrPermissionDenied,
 		hmrpc.ErrUnsupported,

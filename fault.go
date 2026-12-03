@@ -6,6 +6,7 @@ package hmrpc
 import (
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // FaultCode is the code of an XML-RPC or BIN-RPC fault. The CCU's interface
@@ -96,6 +97,31 @@ type Fault struct {
 // Error implements error.
 func (f *Fault) Error() string {
 	return fmt.Sprintf("fault %d: %s", int(f.Code), f.Message)
+}
+
+// Transient reports whether the condition behind f can pass without the
+// request changing: its code is transient ([FaultCode.Transient]) and its
+// message does not name a permanent condition the code hides.
+//
+// The one such condition the interface processes are seen to send under
+// [FaultGeneral] is an unknown method: BidCos-RF answers
+// "<method>: unknown method name" and CUxD "<method>: unknown.method name"
+// (hmrpctest golden fault_unknown_method on BidCoS-RF, system.multicall on
+// CUxD). Repeating such a call cannot succeed. Every other -1 stays
+// transient: the message does not settle it, and a device that did not
+// answer is reported the same way.
+func (f *Fault) Transient() bool {
+	if f == nil || !f.Code.Transient() {
+		return false
+	}
+	return !unknownMethodMessage(f.Message)
+}
+
+// unknownMethodMessage reports whether msg is an interface process's
+// "unknown method" fault string.
+func unknownMethodMessage(msg string) bool {
+	return strings.HasSuffix(msg, ": unknown method name") ||
+		strings.HasSuffix(msg, ": unknown.method name")
 }
 
 // Is reports that every fault is a client exception.

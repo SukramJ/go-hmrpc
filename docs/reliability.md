@@ -80,7 +80,8 @@ a panicking listener is recovered so the others still run.
 It repeats only what a repeat can change:
 
 - a transport failure (`hmrpc.ErrNoConnection`);
-- a transient fault (`FaultCode.Transient`: -1, -8, -9, -10);
+- a transient fault (`(*Fault).Transient`: -1, -8, -9, -10, except a -1
+  that names an unknown method, see [errors.md](./errors.md));
 - `ErrQueueFull`, which hands a call back from a full throttle queue.
 
 After `hmrpc.ErrReplyLost` the remote may already have executed the call. It

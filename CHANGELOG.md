@@ -6,6 +6,16 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-03
+
+### Fixed
+
+- `reliability`: a `-1` fault naming an unknown method is no longer
+  retried. `(*Fault).Transient()` is new: it is `FaultCode.Transient()`
+  except for the "unknown method" fault strings BidCos-RF and CUxD send
+  under `-1` (golden corpus), which no repeat can change. The retrier
+  used the code alone and spent its whole backoff on such a call.
+
 ## [0.2.3] - 2026-12-03
 
 ### Added
