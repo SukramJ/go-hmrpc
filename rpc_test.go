@@ -129,6 +129,7 @@ func TestMuxMulticallRejectsMalformedBatches(t *testing.T) {
 		"not an array":      {value.String("x")},
 		"entry not struct":  {value.Array{value.Int(1)}},
 		"no methodName":     {value.Array{value.Struct{Members: []value.Member{{Name: "params", Value: value.Array{}}}}}},
+		"no params":         {value.Array{value.Struct{Members: []value.Member{{Name: "methodName", Value: value.String("x")}}}}},
 		"params not array":  {value.Array{value.Struct{Members: []value.Member{{Name: "methodName", Value: value.String("x")}, {Name: "params", Value: value.Int(1)}}}}},
 		"two parameters":    {value.Array{}, value.Array{}},
 		"methodName an int": {value.Array{value.Struct{Members: []value.Member{{Name: "methodName", Value: value.Int(1)}}}}},
