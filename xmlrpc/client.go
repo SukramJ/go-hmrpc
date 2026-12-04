@@ -37,6 +37,7 @@ type Client struct {
 	hc       *http.Client
 	observer hmrpc.Observer
 	limit    int64
+	refs     bool
 }
 
 // Option configures a [Client].
@@ -56,6 +57,13 @@ func WithBasicAuth(user, pass string) Option {
 // WithInterface names the interface process the client talks to ("HmIP-RF",
 // "BidCos-RF", …). It appears in errors and observer calls.
 func WithInterface(name string) Option { return func(c *Client) { c.iface = name } }
+
+// WithCharacterReferences makes the client write a rune outside ISO-8859-1
+// as an XML numeric character reference (&#8364;) instead of refusing the
+// call with [hmrpc.ErrUnencodableString]. For a peer that reads the
+// references back, such as a test receiver; the CCU's interface processes
+// store strings as ISO-8859-1, so the default stays the refusal.
+func WithCharacterReferences() Option { return func(c *Client) { c.refs = true } }
 
 // WithObserver sets the [hmrpc.Observer] that sees every call.
 func WithObserver(o hmrpc.Observer) Option { return func(c *Client) { c.observer = o } }
@@ -107,7 +115,7 @@ func (c *Client) Call(ctx context.Context, method string, params ...value.Value)
 
 func (c *Client) call(ctx context.Context, method string, params []value.Value) (value.Value, error) {
 	var body bytes.Buffer
-	if err := EncodeCall(&body, &MethodCall{Method: method, Params: params}); err != nil {
+	if err := encodeCall(&body, &MethodCall{Method: method, Params: params}, c.refs); err != nil {
 		return nil, fmt.Errorf("encode call: %w", err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url, bytes.NewReader(body.Bytes()))

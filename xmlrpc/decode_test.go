@@ -362,6 +362,13 @@ func TestDecodeFailuresWrapErrMalformed(t *testing.T) {
 		"fault without string": `<?xml version="1.0"?><methodResponse><fault><value><struct>
 <member><name>faultCode</name><value><i4>-1</i4></value></member>
 </struct></value></fault></methodResponse>`,
+		"fault without code": `<?xml version="1.0"?><methodResponse><fault><value><struct>
+<member><name>faultString</name><value><string>msg</string></value></member>
+</struct></value></fault></methodResponse>`,
+		"fault string not a string": `<?xml version="1.0"?><methodResponse><fault><value><struct>
+<member><name>faultCode</name><value><i4>-1</i4></value></member>
+<member><name>faultString</name><value><i4>7</i4></value></member>
+</struct></value></fault></methodResponse>`,
 		"fault value not a struct": `<?xml version="1.0"?><methodResponse><fault><value><i4>1</i4></value></fault></methodResponse>`,
 		"fault with trailing stray": `<?xml version="1.0"?><methodResponse><fault><value><struct>
 <member><name>faultCode</name><value><i4>-1</i4></value></member>

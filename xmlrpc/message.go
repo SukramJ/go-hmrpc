@@ -35,22 +35,26 @@ type MethodResponse struct {
 // EncodeCall writes mc to w using the CCU-canonical ISO-8859-1 encoding.
 // Strings are UTF-8 in Go and converted to ISO-8859-1 as they are written;
 // a rune outside ISO-8859-1 fails with [hmrpc.ErrUnencodableString].
-func EncodeCall(w io.Writer, mc *MethodCall) error {
+func EncodeCall(w io.Writer, mc *MethodCall) error { return encodeCall(w, mc, false) }
+
+// encodeCall is [EncodeCall]; with refs a rune outside ISO-8859-1 is
+// written as a numeric character reference instead of refused.
+func encodeCall(w io.Writer, mc *MethodCall, refs bool) error {
 	if mc == nil {
 		return errors.New("xmlrpc: EncodeCall: nil MethodCall")
 	}
 	if mc.Method == "" {
 		return errors.New("xmlrpc: EncodeCall: Method is empty")
 	}
-	if err := checkEncodable(mc.Method); err != nil {
+	if err := checkEncodable(mc.Method, refs); err != nil {
 		return err
 	}
 	for _, p := range mc.Params {
-		if err := checkValueEncodable(p); err != nil {
+		if err := checkValueEncodable(p, refs); err != nil {
 			return err
 		}
 	}
-	ew := latin1.NewWriter(w)
+	ew := newLatin1Writer(w, refs)
 	if _, err := io.WriteString(ew, xmlPreamble); err != nil {
 		return err
 	}
@@ -74,20 +78,26 @@ func EncodeCall(w io.Writer, mc *MethodCall) error {
 // EncodeResponse writes mr to w. If Fault is set, Params is ignored; if
 // both are nil, an empty <params/> is emitted (CCU "void" convention).
 func EncodeResponse(w io.Writer, mr *MethodResponse) error {
+	return encodeResponse(w, mr, false)
+}
+
+// encodeResponse is [EncodeResponse]; with refs a rune outside ISO-8859-1
+// is written as a numeric character reference instead of refused.
+func encodeResponse(w io.Writer, mr *MethodResponse, refs bool) error {
 	if mr == nil {
 		return errors.New("xmlrpc: EncodeResponse: nil MethodResponse")
 	}
 	if mr.Fault != nil {
-		if err := checkEncodable(mr.Fault.Message); err != nil {
+		if err := checkEncodable(mr.Fault.Message, refs); err != nil {
 			return err
 		}
 	}
 	for _, p := range mr.Params {
-		if err := checkValueEncodable(p); err != nil {
+		if err := checkValueEncodable(p, refs); err != nil {
 			return err
 		}
 	}
-	ew := latin1.NewWriter(w)
+	ew := newLatin1Writer(w, refs)
 	if _, err := io.WriteString(ew, xmlPreamble); err != nil {
 		return err
 	}
@@ -222,26 +232,39 @@ func decodeResponse(r io.Reader) (*MethodResponse, error) {
 // interface processes store strings as ISO-8859-1, so there is no faithful
 // form for such a rune; the refusal is a sentinel the caller can match
 // before anything reaches the wire.
-func checkEncodable(s string) error { return latin1.Check(s) }
+// With refs only invalid UTF-8 is refused: every rune has a reference.
+func checkEncodable(s string, refs bool) error {
+	if refs {
+		return latin1.CheckUTF8(s)
+	}
+	return latin1.Check(s)
+}
+
+func newLatin1Writer(w io.Writer, refs bool) *latin1.Writer {
+	if refs {
+		return latin1.NewRefWriter(w)
+	}
+	return latin1.NewWriter(w)
+}
 
 // checkValueEncodable walks a value's string carriers — including struct
 // member names and nested arrays — and applies [checkEncodable] to each.
-func checkValueEncodable(v value.Value) error {
+func checkValueEncodable(v value.Value, refs bool) error {
 	switch t := v.(type) {
 	case value.String:
-		return checkEncodable(string(t))
+		return checkEncodable(string(t), refs)
 	case value.Struct:
 		for _, m := range t.Members {
-			if err := checkEncodable(m.Name); err != nil {
+			if err := checkEncodable(m.Name, refs); err != nil {
 				return err
 			}
-			if err := checkValueEncodable(m.Value); err != nil {
+			if err := checkValueEncodable(m.Value, refs); err != nil {
 				return err
 			}
 		}
 	case value.Array:
 		for _, item := range t {
-			if err := checkValueEncodable(item); err != nil {
+			if err := checkValueEncodable(item, refs); err != nil {
 				return err
 			}
 		}

@@ -127,3 +127,36 @@ func TestCharsetReader(t *testing.T) {
 		t.Fatalf("unknown charset: err = %v", err)
 	}
 }
+
+func TestRefWriterWritesRunesBeyondLatin1AsReferences(t *testing.T) {
+	t.Parallel()
+	var b bytes.Buffer
+	w := latin1.NewRefWriter(&b)
+	// The euro sign split across two writes is carried over.
+	euro := []byte("€")
+	if _, err := w.Write(append([]byte("ü "), euro[:1]...)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write(append(euro[1:], '!')); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := b.String(), "\xfc &#8364;!"; got != want {
+		t.Fatalf("wrote %q, want %q", got, want)
+	}
+	if _, err := latin1.NewRefWriter(io.Discard).Write([]byte{0xff, 'a'}); !errors.Is(err, hmrpc.ErrUnencodableString) {
+		t.Fatalf("invalid UTF-8: err = %v, want ErrUnencodableString", err)
+	}
+}
+
+func TestCheckUTF8RefusesOnlyInvalidUTF8(t *testing.T) {
+	t.Parallel()
+	if err := latin1.CheckUTF8("Küche € ✓"); err != nil {
+		t.Fatalf("valid UTF-8 refused: %v", err)
+	}
+	if err := latin1.CheckUTF8("a\xffb"); !errors.Is(err, hmrpc.ErrUnencodableString) {
+		t.Fatalf("invalid UTF-8: err = %v, want ErrUnencodableString", err)
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -851,4 +852,22 @@ func TestCloseCancelsHandlersAndWaitsForThem(t *testing.T) {
 	if n := srv.ActiveConnections(); n != 0 {
 		t.Fatalf("ActiveConnections = %d after Close", n)
 	}
+}
+
+func TestServerDropsTheConnectionWhenTheHandlerAsksTo(t *testing.T) {
+	t.Parallel()
+	mux := echoMux()
+	mux.Handle("init", func(context.Context, []value.Value) (value.Value, error) {
+		return nil, fmt.Errorf("simulated crash: %w", hmrpc.ErrDropConnection)
+	})
+	_, addr := startServer(t, mux)
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	if err := WriteRequest(conn, "init", []value.Value{value.String("x")}); err != nil {
+		t.Fatal(err)
+	}
+	expectClosed(t, conn)
 }

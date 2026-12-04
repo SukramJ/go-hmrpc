@@ -407,6 +407,12 @@ func (s *Server) handleConn(c *serverConn) {
 // false when no answer could be written, which ends the connection.
 func (s *Server) serveRequest(c net.Conn, req *Request) bool {
 	result, err := s.handler.ServeRPC(s.baseCtx, req.Method, req.Params)
+	if errors.Is(err, hmrpc.ErrDropConnection) {
+		s.logger.Debug("binrpc server: dropping connection",
+			slog.String("method", req.Method),
+			slog.String("remote", c.RemoteAddr().String()))
+		return false
+	}
 
 	var buf bytes.Buffer
 	if err != nil {

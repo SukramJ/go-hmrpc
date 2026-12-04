@@ -129,6 +129,7 @@ func TestMuxMulticallRejectsMalformedBatches(t *testing.T) {
 		"not an array":      {value.String("x")},
 		"entry not struct":  {value.Array{value.Int(1)}},
 		"no methodName":     {value.Array{value.Struct{Members: []value.Member{{Name: "params", Value: value.Array{}}}}}},
+		"no params":         {value.Array{value.Struct{Members: []value.Member{{Name: "methodName", Value: value.String("x")}}}}},
 		"params not array":  {value.Array{value.Struct{Members: []value.Member{{Name: "methodName", Value: value.String("x")}, {Name: "params", Value: value.Int(1)}}}}},
 		"two parameters":    {value.Array{}, value.Array{}},
 		"methodName an int": {value.Array{value.Struct{Members: []value.Member{{Name: "methodName", Value: value.Int(1)}}}}},
@@ -247,5 +248,24 @@ func TestMulticallFlatRejectsMalformedAnswers(t *testing.T) {
 	}
 	if _, err := hmrpc.MulticallFlat(context.Background(), fixedCaller{err: &hmrpc.Fault{Code: -2}}, one); err == nil {
 		t.Fatal("a fault for the whole batch must be the error")
+	}
+}
+
+func TestMuxMulticallDropsTheBatchWhenASubCallDrops(t *testing.T) {
+	m := hmrpc.NewMux()
+	m.Handle("ok", func(context.Context, []value.Value) (value.Value, error) { return value.Int(1), nil })
+	m.Handle("gone", func(context.Context, []value.Value) (value.Value, error) {
+		return nil, hmrpc.ErrDropConnection
+	})
+	call := func(name string) value.Value {
+		return value.Struct{Members: []value.Member{
+			{Name: "methodName", Value: value.String(name)},
+			{Name: "params", Value: value.Array{}},
+		}}
+	}
+	_, err := m.ServeRPC(context.Background(), "system.multicall",
+		[]value.Value{value.Array{call("ok"), call("gone"), call("ok")}})
+	if !errors.Is(err, hmrpc.ErrDropConnection) {
+		t.Fatalf("multicall = %v; want hmrpc.ErrDropConnection", err)
 	}
 }

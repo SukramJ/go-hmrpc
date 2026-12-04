@@ -134,3 +134,15 @@ func TestCatalogueArgsNeverListTheSessionParameter(t *testing.T) {
 		}
 	}
 }
+
+func TestCatalogueCarriesTheTableInfo(t *testing.T) {
+	t.Parallel()
+	m, ok := Lookup("Interface.isPresent")
+	if !ok {
+		t.Fatal("Interface.isPresent not in the catalogue")
+	}
+	// Verbatim from methods.conf, including the table's stray parenthesis.
+	if want := "Prüft, ob der Dienst der betreffenden Schnittstelle läuft)"; m.Info != want {
+		t.Errorf("Info = %q, want %q", m.Info, want)
+	}
+}

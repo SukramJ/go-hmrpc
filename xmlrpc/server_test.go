@@ -337,3 +337,19 @@ func TestServerServesAnyHandlerNotJustAMux(t *testing.T) {
 		t.Fatalf("result = %q", s)
 	}
 }
+
+func TestServerDropsTheConnectionWhenTheHandlerAsksTo(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.mux.Handle("init", func(context.Context, []value.Value) (value.Value, error) {
+		return nil, fmt.Errorf("simulated crash: %w", hmrpc.ErrDropConnection)
+	})
+	_, err := p.client.Call(t.Context(), "init", value.String("http://x"), value.String("id"))
+	if !errors.Is(err, hmrpc.ErrReplyLost) {
+		t.Fatalf("Call = %v; want hmrpc.ErrReplyLost", err)
+	}
+	var f *hmrpc.Fault
+	if errors.As(err, &f) {
+		t.Fatalf("Call answered fault %v; want no answer", f)
+	}
+}
