@@ -35,6 +35,18 @@ func Check(s string) error {
 	return nil
 }
 
+// CheckUTF8 reports whether s is valid UTF-8, wrapping
+// [hmrpc.ErrUnencodableString] when it is not. It is the check for a
+// [NewRefWriter], which writes every valid rune.
+func CheckUTF8(s string) error {
+	for _, r := range s {
+		if r == utf8.RuneError {
+			return unencodable(s)
+		}
+	}
+	return nil
+}
+
 func unencodable(s string) error {
 	rs := []rune(s)
 	if len(rs) > maxEcho {
@@ -74,10 +86,17 @@ type Writer struct {
 	w       io.Writer
 	pending []byte
 	buf     []byte
+	refs    bool
 }
 
 // NewWriter returns a Writer on w.
 func NewWriter(w io.Writer) *Writer { return &Writer{w: w} }
+
+// NewRefWriter returns a Writer on w that writes a rune without an
+// ISO-8859-1 form as an XML numeric character reference (&#8364;) instead
+// of failing. Use it only for XML text, where the reference is read back as
+// the rune.
+func NewRefWriter(w io.Writer) *Writer { return &Writer{w: w, refs: true} }
 
 // Write implements io.Writer. It reports len(p) on success, the number of
 // UTF-8 bytes consumed, not the number of bytes written below.
@@ -98,7 +117,12 @@ func (w *Writer) Write(p []byte) (int, error) {
 			return 0, fmt.Errorf("%w: invalid UTF-8", hmrpc.ErrUnencodableString)
 		}
 		if r > 0xFF {
-			return 0, fmt.Errorf("%w: %q", hmrpc.ErrUnencodableString, string(r))
+			if !w.refs {
+				return 0, fmt.Errorf("%w: %q", hmrpc.ErrUnencodableString, string(r))
+			}
+			w.buf = fmt.Appendf(w.buf, "&#%d;", r)
+			data = data[size:]
+			continue
 		}
 		w.buf = append(w.buf, byte(r)) //nolint:gosec // r <= 0xFF was checked above
 		data = data[size:]

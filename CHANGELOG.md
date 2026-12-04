@@ -10,7 +10,8 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `hmrpc.ErrDropConnection`: a `Handler` that returns it gets no answer
   sent. The XML-RPC server closes the connection under the request, the
-  BIN-RPC server closes its connection, and a `Mux` multicall whose
+  BIN-RPC server closes its connection (an HTTP/2 stream is reset), and
+  a `Mux` multicall whose
   sub-call returns it drops the whole batch. The remote sees the reply
   lost, as when the serving process dies mid-call; godevccu's fault
   injection needs it to run on these servers.
@@ -18,6 +19,11 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   table (`INFO`), decoded from ISO-8859-1. A simulator answering
   `system.listMethods` takes level and text from the catalogue instead of
   restating them.
+- `xmlrpc.WithResponseCharacterReferences()` (server) and
+  `xmlrpc.WithCharacterReferences()` (client): a rune outside ISO-8859-1
+  is written as an XML numeric character reference (`&#8364;`) instead of
+  being refused, so a simulator answers strings a client stored in UTF-8
+  losslessly. The default stays the refusal.
 - `hmrpctest.Partial(extensions...)`: `Check` and `Conformance` take
   options; `Partial` is for a target that implements only part of a
   process, such as a simulator. The method-list check then refuses a

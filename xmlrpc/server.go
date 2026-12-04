@@ -26,6 +26,7 @@ type Server struct {
 	h      hmrpc.Handler
 	logger *slog.Logger
 	limit  int64
+	refs   bool
 }
 
 // ServerOption configures a [Server].
@@ -39,6 +40,12 @@ func WithLogger(l *slog.Logger) ServerOption { return func(s *Server) { s.logger
 // WithRequestLimit bounds the request body in bytes; a larger request is
 // answered with HTTP 400. The default is [DefaultRequestLimit].
 func WithRequestLimit(n int64) ServerOption { return func(s *Server) { s.limit = n } }
+
+// WithResponseCharacterReferences makes the server write a rune outside
+// ISO-8859-1 as an XML numeric character reference (&#8364;) instead of
+// answering HTTP 500. A simulator that holds strings a client stored in
+// UTF-8 answers them losslessly this way.
+func WithResponseCharacterReferences() ServerOption { return func(s *Server) { s.refs = true } }
 
 // NewServer returns a Server serving h.
 func NewServer(h hmrpc.Handler, opts ...ServerOption) *Server {
@@ -91,7 +98,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		resp.Params = []value.Value{result}
 	}
 	var body bytes.Buffer
-	if err := EncodeResponse(&body, resp); err != nil {
+	if err := encodeResponse(&body, resp, s.refs); err != nil {
 		s.logger.Error("xmlrpc: encode response", slog.String("method", call.Method), slog.Any("err", err))
 		http.Error(w, "encode response failed", http.StatusInternalServerError)
 		return
@@ -105,14 +112,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // dropConnection closes the connection under w without writing a response,
 // for a handler that returned [hmrpc.ErrDropConnection]. A connection that
-// cannot be taken over (HTTP/2) is answered 503 instead, so the remote
-// still sees no result.
+// cannot be taken over (HTTP/2) has its stream reset through
+// [http.ErrAbortHandler], the abort net/http provides for this, which it
+// neither logs nor answers.
 func (s *Server) dropConnection(w http.ResponseWriter, method string) {
 	s.logger.Debug("xmlrpc: dropping connection", slog.String("method", method))
 	conn, _, err := http.NewResponseController(w).Hijack()
 	if err != nil {
-		http.Error(w, "connection dropped", http.StatusServiceUnavailable)
-		return
+		panic(http.ErrAbortHandler)
 	}
 	_ = conn.Close()
 }
