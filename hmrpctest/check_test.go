@@ -107,3 +107,24 @@ func TestCheckVirtualDevicesAnswersAnUnknownDevice(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckPartialAcceptsASubsetAndRefusesAForeignMethod(t *testing.T) {
+	t.Parallel()
+	p := goodProcess()
+	p["system.listMethods"] = func([]value.Value) (value.Value, error) {
+		return value.Array{value.String("getValue")}, nil
+	}
+	if errs := hmrpctest.Check(context.Background(), p, hmrpc.ProcBidCosWired, hmrpctest.Partial()); len(errs) != 0 {
+		t.Fatalf("a subset failed the partial check: %v", errs)
+	}
+	p["system.listMethods"] = func([]value.Value) (value.Value, error) {
+		return value.Array{value.String("getValue"), value.String("inventedMethod")}, nil
+	}
+	errs := hmrpctest.Check(context.Background(), p, hmrpc.ProcBidCosWired, hmrpctest.Partial())
+	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "lists inventedMethod") {
+		t.Fatalf("errs = %v; want one naming inventedMethod", errs)
+	}
+	if errs := hmrpctest.Check(context.Background(), p, hmrpc.ProcBidCosWired, hmrpctest.Partial("inventedMethod")); len(errs) != 0 {
+		t.Fatalf("a declared extension failed the partial check: %v", errs)
+	}
+}

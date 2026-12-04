@@ -20,12 +20,33 @@ import (
 // test the answer for a device that does not exist.
 const UnknownAddress = "XXX0000000:1"
 
+// Option adjusts what [Check] demands.
+type Option func(*options)
+
+type options struct {
+	partial    bool
+	extensions []string
+}
+
+// Partial declares that the target implements only part of the process: a
+// simulator. The method-list check then demands no completeness; instead
+// every method the target lists must be one the process serves, so a
+// target never advertises a method the CCU does not have. Methods outside
+// the catalogue that the target serves deliberately are named in
+// extensions.
+func Partial(extensions ...string) Option {
+	return func(o *options) {
+		o.partial = true
+		o.extensions = append(o.extensions, extensions...)
+	}
+}
+
 // Conformance runs [Check] and reports every violation as a test error.
-func Conformance(t *testing.T, c hmrpc.Caller, p hmrpc.Process) {
+func Conformance(t *testing.T, c hmrpc.Caller, p hmrpc.Process, opts ...Option) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
-	for _, err := range Check(ctx, c, p) {
+	for _, err := range Check(ctx, c, p, opts...) {
 		t.Error(err)
 	}
 }
@@ -36,11 +57,15 @@ func Conformance(t *testing.T, c hmrpc.Caller, p hmrpc.Process) {
 // getDeviceDescription, getParamsetDescription and getValue on
 // [UnknownAddress]. It runs against a live CCU, a simulator, or a server
 // from [NewFixtureServer].
-func Check(ctx context.Context, c hmrpc.Caller, p hmrpc.Process) []error {
+func Check(ctx context.Context, c hmrpc.Caller, p hmrpc.Process, opts ...Option) []error {
+	var o options
+	for _, opt := range opts {
+		opt(&o)
+	}
 	var errs []error
 	fail := func(check string, err error) { errs = append(errs, fmt.Errorf("%s: %w", check, err)) }
 
-	if err := checkListMethods(ctx, c, p); err != nil {
+	if err := checkListMethods(ctx, c, p, o); err != nil {
 		fail("system.listMethods", err)
 	}
 	device, channel, err := checkListDevices(ctx, c)
@@ -70,7 +95,7 @@ func Check(ctx context.Context, c hmrpc.Caller, p hmrpc.Process) []error {
 	return errs
 }
 
-func checkListMethods(ctx context.Context, c hmrpc.Caller, p hmrpc.Process) error {
+func checkListMethods(ctx context.Context, c hmrpc.Caller, p hmrpc.Process, o options) error {
 	v, err := c.Call(ctx, "system.listMethods")
 	if err != nil {
 		return err
@@ -78,6 +103,19 @@ func checkListMethods(ctx context.Context, c hmrpc.Caller, p hmrpc.Process) erro
 	names, err := value.AsStrings(v)
 	if err != nil {
 		return err
+	}
+	if o.partial {
+		var foreign []string
+		for _, n := range names {
+			m, ok := hmrpc.LookupMethod(n)
+			if (!ok || !m.ServedBy(p)) && !slices.Contains(o.extensions, n) {
+				foreign = append(foreign, n)
+			}
+		}
+		if len(foreign) > 0 {
+			return fmt.Errorf("lists %s, which the process does not serve", strings.Join(foreign, ", "))
+		}
+		return nil
 	}
 	var missing []string
 	for _, m := range hmrpc.Methods() {

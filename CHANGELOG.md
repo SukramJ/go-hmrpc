@@ -18,6 +18,11 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   table (`INFO`), decoded from ISO-8859-1. A simulator answering
   `system.listMethods` takes level and text from the catalogue instead of
   restating them.
+- `hmrpctest.Partial(extensions...)`: `Check` and `Conformance` take
+  options; `Partial` is for a target that implements only part of a
+  process, such as a simulator. The method-list check then refuses a
+  listed method the process does not serve (unless named as an extension)
+  instead of demanding every method.
 
 ## [0.2.5] - 2026-12-03
 
