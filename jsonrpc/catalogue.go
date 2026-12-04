@@ -46,6 +46,9 @@ type Method struct {
 	Name string
 	// Level is the user level the method requires.
 	Level Level
+	// Info is the method's description from the table (INFO), in the
+	// German the CCU publishes it in; empty where the table has none.
+	Info string
 	// Session reports whether the method takes the _session_id_ argument.
 	Session bool
 	// Args are the other declared argument names, in declaration order.

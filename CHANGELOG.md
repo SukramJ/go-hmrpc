@@ -14,6 +14,10 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   sub-call returns it drops the whole batch. The remote sees the reply
   lost, as when the serving process dies mid-call; godevccu's fault
   injection needs it to run on these servers.
+- `jsonrpc.Method.Info`: the method's description from the CCU's method
+  table (`INFO`), decoded from ISO-8859-1. A simulator answering
+  `system.listMethods` takes level and text from the catalogue instead of
+  restating them.
 
 ## [0.2.5] - 2026-12-03
 

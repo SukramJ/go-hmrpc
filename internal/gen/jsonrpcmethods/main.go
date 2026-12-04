@@ -33,6 +33,7 @@ import (
 type method struct {
 	name       string
 	level      string
+	info       string
 	args       []string
 	effect     string
 	resendSafe bool
@@ -57,6 +58,7 @@ var (
 	blockStart = regexp.MustCompile(`^([A-Za-z_]+\.[A-Za-z0-9_]+)\s*\{\s*$`)
 	levelLine  = regexp.MustCompile(`^\s*LEVEL\s+([A-Z]+)\s*$`)
 	argsLine   = regexp.MustCompile(`^\s*ARGUMENTS\s*\{([^}]*)\}\s*$`)
+	infoLine   = regexp.MustCompile(`^\s*INFO\s*\{([^{}]*)\}\s*$`)
 )
 
 func main() {
@@ -149,6 +151,8 @@ func parse(raw []byte) ([]method, error) {
 				cur.level = m[1]
 			} else if m := argsLine.FindStringSubmatch(line); m != nil {
 				cur.args = strings.Fields(m[1])
+			} else if m := infoLine.FindStringSubmatch(line); m != nil {
+				cur.info = latin1(m[1])
 			}
 		}
 	}
@@ -157,6 +161,16 @@ func parse(raw []byte) ([]method, error) {
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].name < all[j].name })
 	return all, sc.Err()
+}
+
+// latin1 decodes s, read byte for byte from the ISO-8859-1 method table,
+// into UTF-8.
+func latin1(s string) string {
+	r := make([]rune, len(s))
+	for i := range len(s) {
+		r[i] = rune(s[i])
+	}
+	return string(r)
 }
 
 // merge adds the effect of every method from effects.json. Both files must
@@ -229,8 +243,8 @@ func render(ms []method, rev string) ([]byte, error) {
 		if !ok {
 			return nil, fmt.Errorf("%s: no effect", m.name)
 		}
-		fmt.Fprintf(&b, "\t{Name: %q, Level: %s, Session: %t, Args: []string{%s}, Effect: %s, ResendSafe: %t},\n",
-			m.name, lvl, session, strings.Join(args, ", "), eff, m.resendSafe)
+		fmt.Fprintf(&b, "\t{Name: %q, Level: %s, Info: %q, Session: %t, Args: []string{%s}, Effect: %s, ResendSafe: %t},\n",
+			m.name, lvl, m.info, session, strings.Join(args, ", "), eff, m.resendSafe)
 	}
 	b.WriteString("}\n")
 	return format.Source(b.Bytes())
