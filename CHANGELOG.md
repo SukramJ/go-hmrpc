@@ -6,6 +6,8 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-04
+
 ### Added
 
 - `hmrpc.ErrDropConnection`: a `Handler` that returns it gets no answer
