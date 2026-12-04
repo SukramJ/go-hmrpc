@@ -6,6 +6,30 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-04
+
+### Added
+
+- **JSON-RPC `ValueChange.*`**, the long polling of system variable values
+  (OpenCCU-Base 29a8db15, in no firmware release yet):
+  `Client.SubscribeValueChanges`, `PollValueChanges`, `ValueChangeValues`
+  and `UnsubscribeValueChanges`, with `ValueChangeOptions`,
+  `ValueChangeSubscription`, `ValueChange` and `ValueChanges`. The answer
+  codes 404 and 409 carry `ErrValueChangeUnknownClient` and
+  `ErrValueChangeNoFreeClient`; the codes are `CodeUnknownClient`,
+  `CodeInvalidArgument` and `CodeNoFreeClient`. A poll is given a deadline
+  of its maximum wait plus 10 s, and neither a poll nor a subscribe is ever
+  sent twice; `getValues` is. The method catalogue does not list the four
+  methods: it follows OpenCCU-Base's released `www/` tree, and a guard test
+  asks to move them into the catalogue's table once a release carries
+  them.
+- `jsonrpc.LongPoll()`, a call option for a call that waits on the CCU by
+  design. It takes none of the client's in-flight slots
+  (`WithMaxConcurrent`), so a waiting poll does not starve the other
+  calls of a shared client.
+- `hmrpc.Context.LongPoll`: an observer sees such a call marked, so its
+  duration is not taken for latency.
+
 ## [0.2.6] - 2026-12-04
 
 ### Added

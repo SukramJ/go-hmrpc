@@ -28,6 +28,10 @@ type Context struct {
 	Method    string // remote method name, or the HTTP path for occulited
 	Host      string // host and port, as dialled
 	Interface string // interface process ("HmIP-RF", "CUxD", …); optional
+	// LongPoll marks a call that waits on the server by design until
+	// something happens (a JSON-RPC ValueChange.poll). Its duration is the
+	// wait, not latency: an observer that flags slow calls skips it.
+	LongPoll bool
 }
 
 // String formats the context for a log line: "[xml-rpc] getValue @ host:2010
