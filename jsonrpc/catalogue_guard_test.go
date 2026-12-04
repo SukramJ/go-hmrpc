@@ -13,6 +13,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 )
 
 // wrapperCall invokes one typed wrapper of the client with placeholder
@@ -76,6 +77,40 @@ var wrapperTable = []wrapperCall{
 	{"GetAuthEnabled", "", func(ctx context.Context, c *Client) error { _, err := c.GetAuthEnabled(ctx); return err }},
 	{"ListInterfaces", "", func(ctx context.Context, c *Client) error { _, err := c.ListInterfaces(ctx); return err }},
 	{"RunScript", "", func(ctx context.Context, c *Client) error { _, err := c.RunScript(ctx, "Write(1);"); return err }},
+}
+
+// uncataloguedWrapper is a typed wrapper of a method the catalogue does not
+// list yet, with the ARGUMENTS the method table declares for it.
+type uncataloguedWrapper struct {
+	wrapperCall
+	wire string
+	args []string
+}
+
+// uncataloguedWrappers are the typed wrappers of methods that are in
+// OpenCCU-Base's development tree only: the catalogue follows the released
+// www/ tree, and ValueChange.* are in src/webui/www/api/methods.conf:637-663
+// (since 29a8db15, read at c28a8f20) but in no release. Once a release
+// carries them, the catalogue lists them and
+// TestUncataloguedWrappersAreNotInTheCatalogue asks to move the rows into
+// wrapperTable.
+var uncataloguedWrappers = []uncataloguedWrapper{
+	{wrapperCall{"SubscribeValueChanges", "", func(ctx context.Context, c *Client) error {
+		_, err := c.SubscribeValueChanges(ctx, ValueChangeOptions{})
+		return err
+	}}, MethodValueChangeSubscribe, []string{"_session_id_"}},
+	{wrapperCall{"PollValueChanges", "", func(ctx context.Context, c *Client) error {
+		_, err := c.PollValueChanges(ctx, ValueChangeSubscription{Client: "1", MaxWait: time.Second})
+		return err
+	}}, MethodValueChangePoll, []string{"_session_id_", "client"}},
+	{wrapperCall{"ValueChangeValues", "", func(ctx context.Context, c *Client) error {
+		_, err := c.ValueChangeValues(ctx, ValueChangeSubscription{Client: "1", MaxWait: time.Second})
+		return err
+	}}, MethodValueChangeGetValues, []string{"_session_id_", "client"}},
+	{wrapperCall{"UnsubscribeValueChanges", "", func(ctx context.Context, c *Client) error {
+		_, err := c.UnsubscribeValueChanges(ctx, ValueChangeSubscription{Client: "1", MaxWait: time.Second})
+		return err
+	}}, MethodValueChangeUnsubscribe, []string{"_session_id_", "client"}},
 }
 
 // nonWrapperMethods are the exported methods of *Client that are not typed
@@ -198,6 +233,9 @@ func TestWrapperTableCoversEveryExportedClientMethod(t *testing.T) {
 	for _, w := range wrapperTable {
 		inTable[w.method] = true
 	}
+	for _, w := range uncataloguedWrappers {
+		inTable[w.method] = true
+	}
 	typ := reflect.TypeFor[*Client]()
 	exported := map[string]bool{}
 	for i := range typ.NumMethod() {
@@ -218,6 +256,48 @@ func TestWrapperTableCoversEveryExportedClientMethod(t *testing.T) {
 		}
 		if inTable[name] {
 			t.Errorf("%s is listed both as a wrapper and as a non-wrapper", name)
+		}
+	}
+}
+
+// An uncatalogued wrapper sends the arguments its method table declares,
+// the session included: these methods are LEVEL USER.
+func TestUncataloguedWrappersSendTheirArguments(t *testing.T) {
+	t.Parallel()
+	for _, w := range uncataloguedWrappers {
+		t.Run(w.method, func(t *testing.T) {
+			t.Parallel()
+			srv, recorded := recordingCCU(t)
+			c, err := NewClient(srv.URL, WithCredentials("u", "p"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = w.call(t.Context(), c)
+			var sent []wireCall
+			for _, rc := range recorded() {
+				if rc.method != "Session.login" {
+					sent = append(sent, rc)
+				}
+			}
+			if len(sent) != 1 || sent[0].method != w.wire {
+				t.Fatalf("sent %+v, want one %s", sent, w.wire)
+			}
+			for _, arg := range w.args {
+				if !slices.Contains(sent[0].keys, arg) {
+					t.Errorf("%s sent %v, missing declared argument %q", w.wire, sent[0].keys, arg)
+				}
+			}
+		})
+	}
+}
+
+// When a release brings these methods into the catalogue, their rows move
+// to wrapperTable, where the catalogue's own arguments are checked.
+func TestUncataloguedWrappersAreNotInTheCatalogue(t *testing.T) {
+	t.Parallel()
+	for _, w := range uncataloguedWrappers {
+		if _, ok := Lookup(w.wire); ok {
+			t.Errorf("%s is in the catalogue now: move %s into wrapperTable", w.wire, w.method)
 		}
 	}
 }

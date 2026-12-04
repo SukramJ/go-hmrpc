@@ -270,16 +270,18 @@ func (c *Client) Call(ctx context.Context, method string, params Params, out any
 	for _, opt := range opts {
 		opt(&o)
 	}
-	if err := c.acquire(ctx); err != nil {
-		return err
+	if !o.longPoll {
+		if err := c.acquire(ctx); err != nil {
+			return err
+		}
+		defer c.release()
 	}
-	defer c.release()
 
 	if err := c.loginOrRenew(ctx); err != nil {
 		return err
 	}
 
-	span := c.observer.Start(ctx, hmrpc.Context{Protocol: hmrpc.JSONRPC, Method: method, Host: c.host})
+	span := c.observer.Start(ctx, hmrpc.Context{Protocol: hmrpc.JSONRPC, Method: method, Host: c.host, LongPoll: o.longPoll})
 	start := time.Now()
 
 	err := c.callOnce(ctx, method, params, out, true /*allowRetry*/)
@@ -301,6 +303,7 @@ type CallOption func(*callOptions)
 
 type callOptions struct {
 	repeatable bool
+	longPoll   bool
 }
 
 // resendSafe reports whether the catalogue marks method as safe to send
@@ -318,6 +321,19 @@ func resendSafe(method string) bool {
 // writing scripts alike, so only the caller knows a given script reads.
 func RepeatAfterLostReply() CallOption {
 	return func(o *callOptions) { o.repeatable = true }
+}
+
+// LongPoll marks a call that waits on the CCU by design until something
+// happens, such as [Client.PollValueChanges]. It takes none of the client's
+// in-flight slots ([WithMaxConcurrent]): the bound protects the CCU from
+// parallel work, and a waiting poll does none (the CCU's documentation of
+// the ValueChange methods in src/webui/www/api: "A waiting poll does not
+// block other requests"), while holding a slot for its whole
+// wait would starve every other call. The observer sees the call with
+// [hmrpc.Context.LongPoll] set, so its duration is not read as latency.
+// The caller bounds the wait through ctx.
+func LongPoll() CallOption {
+	return func(o *callOptions) { o.longPoll = true }
 }
 
 // callOnce performs one round trip. If allowRetry is true and the CCU
