@@ -249,3 +249,22 @@ func TestMulticallFlatRejectsMalformedAnswers(t *testing.T) {
 		t.Fatal("a fault for the whole batch must be the error")
 	}
 }
+
+func TestMuxMulticallDropsTheBatchWhenASubCallDrops(t *testing.T) {
+	m := hmrpc.NewMux()
+	m.Handle("ok", func(context.Context, []value.Value) (value.Value, error) { return value.Int(1), nil })
+	m.Handle("gone", func(context.Context, []value.Value) (value.Value, error) {
+		return nil, hmrpc.ErrDropConnection
+	})
+	call := func(name string) value.Value {
+		return value.Struct{Members: []value.Member{
+			{Name: "methodName", Value: value.String(name)},
+			{Name: "params", Value: value.Array{}},
+		}}
+	}
+	_, err := m.ServeRPC(context.Background(), "system.multicall",
+		[]value.Value{value.Array{call("ok"), call("gone"), call("ok")}})
+	if !errors.Is(err, hmrpc.ErrDropConnection) {
+		t.Fatalf("multicall = %v; want hmrpc.ErrDropConnection", err)
+	}
+}

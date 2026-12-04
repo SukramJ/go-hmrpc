@@ -35,6 +35,13 @@ func (f HandlerFunc) ServeRPC(ctx context.Context, method string, params []value
 	return f(ctx, method, params)
 }
 
+// ErrDropConnection makes the XML-RPC and BIN-RPC servers close the
+// connection without an answer when a [Handler] returns it, wrapped or not. The
+// remote sees its call sent and the reply lost, as when the serving
+// process dies mid-call; a simulator returns it to inject that failure. A
+// [Mux] multicall whose sub-call returns it drops the whole batch.
+var ErrDropConnection = errors.New("hmrpc: drop connection")
+
 // MethodFunc serves one method of a [Mux].
 type MethodFunc func(ctx context.Context, params []value.Value) (value.Value, error)
 
@@ -145,6 +152,9 @@ func (m *Mux) multicall(ctx context.Context, params []value.Value) (value.Value,
 			return nil, &Fault{Code: FaultGeneral, Message: fmt.Sprintf("system.multicall call %d: %v", i, err)}
 		}
 		res, err := m.ServeRPC(ctx, name, inner)
+		if errors.Is(err, ErrDropConnection) {
+			return nil, err
+		}
 		if err != nil {
 			results = append(results, faultStruct(FaultFrom(err)))
 			continue

@@ -5,6 +5,7 @@ package xmlrpc
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -74,6 +75,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := s.h.ServeRPC(r.Context(), call.Method, call.Params)
+	if errors.Is(err, hmrpc.ErrDropConnection) {
+		s.dropConnection(w, call.Method)
+		return
+	}
 	resp := &MethodResponse{}
 	if err != nil {
 		resp.Fault = hmrpc.FaultFrom(err)
@@ -96,4 +101,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if _, err := w.Write(body.Bytes()); err != nil {
 		s.logger.Debug("xmlrpc: write response", slog.String("remote", r.RemoteAddr), slog.Any("err", err))
 	}
+}
+
+// dropConnection closes the connection under w without writing a response,
+// for a handler that returned [hmrpc.ErrDropConnection]. A connection that
+// cannot be taken over (HTTP/2) is answered 503 instead, so the remote
+// still sees no result.
+func (s *Server) dropConnection(w http.ResponseWriter, method string) {
+	s.logger.Debug("xmlrpc: dropping connection", slog.String("method", method))
+	conn, _, err := http.NewResponseController(w).Hijack()
+	if err != nil {
+		http.Error(w, "connection dropped", http.StatusServiceUnavailable)
+		return
+	}
+	_ = conn.Close()
 }
