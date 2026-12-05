@@ -263,7 +263,7 @@ func TestInterfaceMissingFromTheCCUListIsLost(t *testing.T) {
 	cfg.Credentials = &Credentials{Username: "u", Password: "p"}
 	c := startConn(t, cfg)
 	eventually(t, "connected", stateIs(c, "BidCos-RF", StateConnected))
-	ic := c.byName["bidcos-rf"]
+	ic, _ := c.find("bidcos-rf")
 	eventually(t, "listed once", func() bool {
 		ic.mu.Lock()
 		defer ic.mu.Unlock()

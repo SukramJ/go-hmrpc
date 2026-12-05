@@ -34,6 +34,8 @@ type fakeBox struct {
 	drop   chan struct{}
 	conns  atomic.Int64
 	seq    atomic.Int64
+	// queries are the query strings the event stream was opened with.
+	queries chan string
 	// types: address -> parameter -> TYPE; descs: address -> CHILDREN.
 	mu         sync.Mutex
 	types      map[string]map[string]string
@@ -50,7 +52,7 @@ type fakeBox struct {
 func newFakeBox(t *testing.T) *fakeBox {
 	t.Helper()
 	b := &fakeBox{
-		frames: make(chan string, 64), drop: make(chan struct{}, 1),
+		frames: make(chan string, 64), drop: make(chan struct{}, 1), queries: make(chan string, 16),
 		types: map[string]map[string]string{}, children: map[string][]string{}, paramReads: map[string]int{},
 		inventory: map[string]int32{},
 	}
@@ -113,11 +115,9 @@ func (b *fakeBox) hello(states map[string]string) string {
 		State      string `json:"state"`
 		Registered bool   `json:"registered"`
 	}
-	var list []hi
-	for _, n := range []string{"BidCos-RF", "HmIP-RF"} {
-		if s, ok := states[n]; ok {
-			list = append(list, hi{Name: n, State: s, Registered: true})
-		}
+	list := make([]hi, 0, len(states))
+	for _, n := range slices.Sorted(maps.Keys(states)) {
+		list = append(list, hi{Name: n, State: states[n], Registered: true})
 	}
 	data, _ := json.Marshal(map[string]any{"boot_id": "b", "seq": b.seq.Load(), "interfaces": list, "buffer": map[string]int{"seconds": 60, "events": 100}})
 	return b.frame("hello", string(data))
@@ -131,6 +131,10 @@ func (b *fakeBox) send(event, data string) { b.frames <- b.frame(event, data) }
 
 func (b *fakeBox) serveEvents(w http.ResponseWriter, r *http.Request) {
 	b.conns.Add(1)
+	select {
+	case b.queries <- r.URL.RawQuery:
+	default:
+	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.WriteHeader(http.StatusOK)
 	fl := w.(http.Flusher)

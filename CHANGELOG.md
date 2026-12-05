@@ -6,6 +6,39 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.9] - 2026-12-05
+
+### Added
+
+- `ccu.Connection.AddInterface` and `RemoveInterface`: an openccu-lite
+  connection takes an interface on or off while it runs, without a new
+  connection. An added interface follows the box's latest word on it like
+  one built with the connection (one the box has only just `added` waits
+  for its `up`: the box registers with the process after it publishes
+  `added`); a removed one ends its goroutine, closes
+  its reliability layer and reports `StateStopped`. Another system type
+  is refused with the new `ccu.ErrUnsupported`; a name already carried
+  with `ccu.ErrInterfaceExists` (#38).
+- `ccu.InterfaceAppeared` and `ccu.InterfaceDisappeared`: an openccu-lite
+  box reports an interface the connection does not carry (added on the
+  box, newly listed by the hello after a stream reconnect, or still
+  listed when `RemoveInterface` took it off), or no longer reports one
+  it carries (removed on the box, or left out by the hello after a
+  reconnect). A message the box replays after the hello is not reported
+  again when the hello accounted for it. The events carry the name; whether an add-on provides the
+  interface is read from `occulited.Client.Interfaces` (#38).
+
+### Changed
+
+- An openccu-lite connection opens the event stream without an
+  `interface=` filter. The box applies that filter to interface messages
+  too (occulited `internal/literpc/stream.go:63-68` at `818ea22`), so a
+  filtered stream never reported an interface added on the box. Messages
+  of interfaces the connection does not carry now travel and are dropped
+  by the connection.
+- The interface set of a `ccu.Connection` is a copy-on-write snapshot;
+  every reader ranges over the set as it was when it started.
+
 ## [0.2.8] - 2026-12-05
 
 ### Added

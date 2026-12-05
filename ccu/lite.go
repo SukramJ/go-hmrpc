@@ -10,7 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -73,10 +75,13 @@ type liteState struct {
 // type caches.
 func (c *Connection) runLite(ctx context.Context) {
 	opts := c.cfg.Lite.Events
-	opts.Interfaces = make([]string, 0, len(c.ifaces))
-	for _, ic := range c.ifaces {
-		opts.Interfaces = append(opts.Interfaces, ic.name)
-	}
+	// No interface filter: the box applies it to interface messages too
+	// (occulited internal/literpc/stream.go:63-68 at 818ea22), so a
+	// filtered stream would never say that an interface the connection
+	// does not carry was added, and an interface added to the connection
+	// would need a new stream. Messages of an interface the connection
+	// does not carry are dropped here.
+	opts.Interfaces = nil
 	opts.Types = liteStreamTypes
 	opts.Addresses, opts.Keys, opts.Devices = nil, nil, false
 	stream := c.cfg.Lite.Client.Events(ctx, opts)
@@ -94,9 +99,12 @@ func (c *Connection) runLite(ctx context.Context) {
 			if m.Err != nil {
 				why.reason += ": " + m.Err.Error()
 			}
-			for _, ic := range c.ifaces {
+			c.liteMu.Lock()
+			c.liteBox.known = false
+			for _, ic := range c.ifaces() {
 				ic.liteSet(liteState{why: why})
 			}
+			c.liteMu.Unlock()
 		case occulited.KindInterface:
 			c.liteInterface(m.Interface)
 		case occulited.KindResync:
@@ -133,45 +141,93 @@ func (c *Connection) liteHello(ctx context.Context, h *occulited.Hello, reconnec
 			}
 		}
 	}
-	states := make(map[string]string, len(h.Interfaces))
+	box := make(map[string]boxIface, len(h.Interfaces))
 	for _, hi := range h.Interfaces {
-		states[strings.ToLower(hi.Name)] = hi.State
+		box[strings.ToLower(hi.Name)] = boxIface{name: hi.Name, state: hi.State}
 	}
-	for _, ic := range c.ifaces {
-		st, listed := states[strings.ToLower(ic.name)]
-		// The box counts a silent process as running (occulited.HelloInterface).
-		up := st == "up" || st == "silent"
-		reason := "interface " + st + " on the box"
-		if !listed {
-			reason = "interface not reported by the box"
-		}
+	c.liteMu.Lock()
+	prev := c.liteBox.ifaces
+	c.liteBox = liteBox{known: true, ifaces: box}
+	set := c.set.Load()
+	for _, ic := range set.list {
+		b, listed := box[strings.ToLower(ic.name)]
+		v := boxVerdict(b.state, listed)
 		if reconnect {
 			ic.clearTypes()
+			v.sync = v.up
+			if v.up {
+				v.why.reason = "event stream reconnected"
+			}
 		}
-		why := loss{reason: reasonIf(!up || reconnect, reason, "event stream reconnected")}
-		if !up {
-			why.cause = CauseInterfaceDown
+		ic.liteSet(v)
+	}
+	// What changed while the stream was away: an interface the box lists
+	// now and did not list in the previous hello, and one it no longer
+	// lists. The first hello is the list the consumer built the
+	// connection from.
+	var events []Event
+	if prev != nil {
+		for _, k := range slices.Sorted(maps.Keys(box)) {
+			if _, was := prev[k]; !was && set.byName[k] == nil {
+				events = append(events, InterfaceAppeared{Base: c.base(), Interface: box[k].name})
+			}
 		}
-		ic.liteSet(liteState{up: up, sync: up && reconnect, why: why})
+		for _, k := range slices.Sorted(maps.Keys(prev)) {
+			if _, is := box[k]; !is && set.byName[k] != nil {
+				events = append(events, InterfaceDisappeared{Base: c.base(), Interface: set.byName[k].name})
+			}
+		}
+	}
+	c.liteMu.Unlock()
+	for _, e := range events {
+		c.emit(e)
 	}
 }
 
-func reasonIf(cond bool, a, b string) string {
-	if cond && a != "" {
-		return a
-	}
-	return b
-}
-
-// liteInterface follows an interface process's state change on the box.
+// liteInterface follows an interface process's state change on the box,
+// and reports an interface the box added that the connection does not
+// carry, or removed while the connection carries it.
 func (c *Connection) liteInterface(ch *occulited.InterfaceChange) {
 	if ch == nil {
 		return
 	}
-	ic, ok := c.byName[strings.ToLower(ch.Interface)]
-	if !ok {
-		return
+	key := strings.ToLower(ch.Interface)
+	c.liteMu.Lock()
+	// A stream that reconnects gets the hello with the box's current list
+	// first and then the messages it missed (occulited
+	// internal/literpc/stream.go:388-415 at 818ea22): an "added" for a
+	// name the hello listed, or a "removed" for one it left out, was
+	// reported by the hello already.
+	_, had := c.liteBox.ifaces[key]
+	switch ch.State {
+	case "removed":
+		delete(c.liteBox.ifaces, key)
+	case "added", "up", "down", "restarted":
+		if c.liteBox.ifaces == nil {
+			c.liteBox.ifaces = map[string]boxIface{}
+		}
+		c.liteBox.ifaces[key] = boxIface{name: ch.Interface, state: ch.State}
 	}
+	ic, ok := c.find(ch.Interface)
+	var e Event
+	switch {
+	case !ok && !had && ch.State == "added":
+		e = InterfaceAppeared{Base: c.base(), Interface: ch.Interface}
+	case ok && had && ch.State == "removed":
+		e = InterfaceDisappeared{Base: c.base(), Interface: ic.name}
+	}
+	if ok {
+		c.liteFollow(ic, ch)
+	}
+	c.liteMu.Unlock()
+	if e != nil {
+		c.emit(e)
+	}
+}
+
+// liteFollow applies an interface message to an interface the connection
+// carries.
+func (c *Connection) liteFollow(ic *iface, ch *occulited.InterfaceChange) {
 	switch ch.State {
 	case "down", "removed":
 		ic.liteSet(liteState{why: loss{cause: CauseInterfaceDown, reason: "interface " + ch.State + " on the box"}})
@@ -190,7 +246,7 @@ func (c *Connection) liteInterface(ch *occulited.InterfaceChange) {
 // liteResync reads back what the stream missed on every interface that is
 // up (occulited.Resync: boot, gap or overflow).
 func (c *Connection) liteResync(reason string) {
-	for _, ic := range c.ifaces {
+	for _, ic := range c.ifaces() {
 		ic.clearTypes()
 		ic.mu.Lock()
 		up := ic.lite.up
@@ -208,7 +264,7 @@ func (c *Connection) liteEvent(ctx context.Context, e *occulited.Event) {
 	if e == nil {
 		return
 	}
-	ic, ok := c.byName[strings.ToLower(e.Interface)]
+	ic, ok := c.find(e.Interface)
 	if !ok || isPong(e.Address, e.Key) {
 		return
 	}
@@ -230,7 +286,7 @@ func (c *Connection) liteDevices(ctx context.Context, kind occulited.Kind, d *oc
 	if d == nil || d.IsSnapshot() {
 		return
 	}
-	ic, ok := c.byName[strings.ToLower(d.Interface)]
+	ic, ok := c.find(d.Interface)
 	if !ok {
 		return
 	}
@@ -328,7 +384,7 @@ func (c *Connection) liteFirmware(ctx context.Context, f *occulited.FirmwareChan
 	if f == nil || !ok {
 		return
 	}
-	ic, ok := c.byName[strings.ToLower(f.Interface)]
+	ic, ok := c.find(f.Interface)
 	if !ok {
 		return
 	}

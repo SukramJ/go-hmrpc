@@ -411,22 +411,33 @@ func (cfg *Config) validateLite() ([]string, error) {
 		id := idOf(cfg.InstanceID, cfg.Name, itf.Name)
 		_, dupName := names[key]
 		_, dupID := ids[id]
+		if err := liteInterfaceErr(itf, id); err != nil {
+			return fail("%w", err)
+		}
 		switch {
-		case itf.Name == "":
-			return fail("interface without a name")
 		case dupName:
 			return fail("interface %q listed twice", itf.Name)
-		case id == "":
-			return fail("empty interface id for %q", itf.Name)
 		case dupID:
 			return fail("interface id %q built twice", id)
-		case itf.URL != "":
-			return fail("interface %q: the box proxies every interface itself; leave its URL unset", itf.Name)
 		}
 		names[key], ids[id] = struct{}{}, struct{}{}
 		urls = append(urls, cfg.Lite.Client.XMLRPCURL(itf.Name))
 	}
 	return urls, nil
+}
+
+// liteInterfaceErr checks one interface of an openccu-lite connection
+// whose interface id is id, on its own.
+func liteInterfaceErr(itf Interface, id string) error {
+	switch {
+	case itf.Name == "":
+		return errors.New("interface without a name")
+	case id == "":
+		return fmt.Errorf("empty interface id for %q", itf.Name)
+	case itf.URL != "":
+		return fmt.Errorf("interface %q: the box proxies every interface itself; leave its URL unset", itf.Name)
+	}
+	return nil
 }
 
 // hasWebUI reports whether the system has the CCU's WebUI side: the

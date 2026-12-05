@@ -29,7 +29,7 @@ var _ callback.Handler = dispatch{}
 // left by an earlier version of the consumer) stamps nothing and is still
 // handed on.
 func (d dispatch) stamp(id string) {
-	if ic, ok := d.c.byID[id]; ok {
+	if ic, ok := d.c.set.Load().byID[id]; ok {
 		ic.stamp()
 	}
 }
@@ -46,7 +46,7 @@ func (d dispatch) Event(ctx context.Context, id, address, parameter string, v va
 		// Every client's PONG reaches every client; only the one carrying
 		// this connection's own id answers its ping.
 		if s, ok := v.(value.String); ok {
-			if ic, ok := d.c.byID[string(s)]; ok {
+			if ic, ok := d.c.set.Load().byID[string(s)]; ok {
 				ic.pong()
 			}
 		}
