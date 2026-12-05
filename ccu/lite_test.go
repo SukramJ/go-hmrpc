@@ -290,9 +290,7 @@ func TestLiteInterfaceConnectsOnHelloAfterBeforeRegister(t *testing.T) {
 	if !hookRan.Load() {
 		t.Fatal("connected before BeforeRegister ran")
 	}
-	if s, _ := c.State("BidCos-RF"); s != StateWaitingForCCU {
-		t.Fatalf("BidCos-RF reported down, state = %s", s)
-	}
+	eventually(t, "BidCos-RF in recovery", stateIs(c, "BidCos-RF", StateReconnecting))
 	p, _ := c.Interface("HmIP-RF")
 	if _, err := p.GetValue(t.Context(), "X:1", "STATE"); err != nil {
 		t.Fatalf("call through the proxy: %v", err)

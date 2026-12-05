@@ -43,6 +43,9 @@ func boxVerdict(state string, listed bool) liteState {
 	switch state {
 	case "up", "silent", "restarted":
 		return liteState{up: true, why: why}
+	case "added":
+		why.cause = CauseInterfaceDown
+		return liteState{pending: true, why: why}
 	default:
 		why.cause = CauseInterfaceDown
 		return liteState{why: why}
