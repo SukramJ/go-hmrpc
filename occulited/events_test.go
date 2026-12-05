@@ -446,7 +446,8 @@ func TestStateAndInterfaces(t *testing.T) {
 			`","datapoint":"STATE","value":true,"ts":"2026-11-30T10:00:00Z","confirmed":true,"source":"event"}],`+
 			`"total":1,"unconfirmed":0,"next":"","event_id":"boot-12"}`),
 		"GET /api/rpc/v1/interfaces": answer(http.StatusOK, `[{"name":"BidCos-RF","protocol":"xmlrpc","url_path":"/api/rpc/v1/xmlrpc/BidCos-RF","running":true},`+
-			`{"name":"HmIP-RF","protocol":"xmlrpc","url_path":"/api/rpc/v1/xmlrpc/HmIP-RF","running":false}]`),
+			`{"name":"HmIP-RF","protocol":"xmlrpc","url_path":"/api/rpc/v1/xmlrpc/HmIP-RF","running":false},`+
+			`{"name":"Logic","protocol":"xmlrpc","url_path":"/api/rpc/v1/xmlrpc/Logic","running":true,"addon":"logic"}]`),
 	})
 	c := newClient(t, b.URL(), testToken)
 	ctx := context.Background()
@@ -458,7 +459,15 @@ func TestStateAndInterfaces(t *testing.T) {
 		t.Errorf("state query %q", q)
 	}
 	ifs, err := c.Interfaces(ctx)
-	if err != nil || len(ifs) != 2 || ifs[0].Name != bidcosRF || !ifs[0].Running || ifs[1].Running || ifs[0].URLPath != "/api/rpc/v1/xmlrpc/BidCos-RF" {
-		t.Errorf("interfaces %+v %v", ifs, err)
+	if err != nil || len(ifs) != 3 || ifs[0].Name != bidcosRF || !ifs[0].Running || ifs[1].Running || ifs[0].URLPath != "/api/rpc/v1/xmlrpc/BidCos-RF" {
+		t.Fatalf("interfaces %+v %v", ifs, err)
+	}
+	for _, in := range ifs[:2] {
+		if in.Addon != "" || in.IsAddon() {
+			t.Errorf("radio interface %s carries add-on marker %q", in.Name, in.Addon)
+		}
+	}
+	if logic := ifs[2]; logic.Name != "Logic" || logic.Addon != "logic" || !logic.IsAddon() || !logic.Running {
+		t.Errorf("add-on interface %+v", logic)
 	}
 }

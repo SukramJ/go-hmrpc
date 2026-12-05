@@ -567,7 +567,15 @@ type RPCInterface struct {
 	// Running is false only for an interface process that is down (a
 	// silent one counts as running).
 	Running bool `json:"running"`
+	// Addon is the id of the add-on that provides the interface ("logic"
+	// for openccu-lite's Logic add-on). Such an interface is not a radio:
+	// no pairing, no firmware, no duty cycle. Empty for a radio interface
+	// (occulited internal/literpc/literpc.go:221-232 at 818ea22).
+	Addon string `json:"addon,omitempty"`
 }
+
+// IsAddon reports whether an add-on provides the interface.
+func (i RPCInterface) IsAddon() bool { return i.Addon != "" }
 
 // Interfaces reads GET /api/rpc/v1/interfaces (scope rpc:read).
 func (c *Client) Interfaces(ctx context.Context) ([]RPCInterface, error) {
