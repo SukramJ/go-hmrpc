@@ -6,6 +6,22 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.11] - 2026-12-05
+
+### Fixed
+
+- An openccu-lite interface that has never been connected now has a first
+  registration outcome once the box answers for it, as one on a CCU has
+  once the readiness gate passed: `Registering`, then `Connected`, or
+  `Reconnecting` with `RecoveryStarted` when the box reports it down or
+  does not list it (`CauseInterfaceDown`) or its first inventory exchange
+  fails (`CauseRegistrationFailed`). It used to stay `WaitingForCCU`
+  without any event, so a consumer that waits for every interface's
+  first outcome never finished its bring-up while one interface was down
+  on the box. An interface the box has only just `added` still waits for
+  its `up`, and a stream that closes before the first `hello` is no
+  answer: the interface keeps waiting.
+
 ## [0.2.10] - 2026-12-05
 
 ### Fixed

@@ -65,6 +65,10 @@ var liteStreamTypes = []string{
 type liteState struct {
 	up   bool
 	sync bool
+	// pending marks a down verdict the box will follow with up on its
+	// own: an interface it has just added (see [boxVerdict]). It is not
+	// the outcome of a first registration.
+	pending bool
 	// why is the loss a down verdict stands for; for an up verdict it
 	// carries only the reason that woke the lite goroutine.
 	why loss
@@ -567,6 +571,15 @@ func (ic *iface) liteLost(why loss) {
 // Becoming connected, and every read-back the stream asks for, runs the
 // device inventory exchange an interface process runs after init, then
 // AfterReconnect for an interface that had been connected before.
+//
+// An interface that has never been connected has its first registration
+// once the box answers for it, as one on a CCU has once the readiness
+// gate passed: [StateRegistering], then [StateConnected], or
+// [StateReconnecting] with [RecoveryStarted] when the box reports it down
+// or does not list it, or when its first inventory exchange fails. A
+// closed stream is no answer from the box, and an interface the box has
+// just added is not run yet, not refused: in both cases the interface
+// keeps waiting.
 func (ic *iface) liteSettle(ctx context.Context) bool {
 	pol := ic.c.pol.Recovery
 	attempt := 0
@@ -591,10 +604,18 @@ func (ic *iface) liteSettle(ctx context.Context) bool {
 			ic.mu.Lock()
 			ic.callable = false
 			ic.mu.Unlock()
+			if st == StateWaitingForCCU && s.why.cause == CauseInterfaceDown && !s.pending {
+				ic.setState(StateRegistering, loss{})
+				ic.liteFirstFailed(s.why)
+			}
 			return true
 		}
 		if st == StateConnected && !s.sync {
 			return true
+		}
+		if st == StateWaitingForCCU {
+			ic.setState(StateRegistering, loss{})
+			st = StateRegistering
 		}
 		ic.mu.Lock()
 		ic.callable = true
@@ -608,6 +629,10 @@ func (ic *iface) liteSettle(ctx context.Context) bool {
 		if err == nil {
 			ic.liteConnected(st, attempt)
 			return true
+		}
+		if st == StateRegistering {
+			ic.liteFirstFailed(lossOf(CauseRegistrationFailed, "inventory exchange failed: ", err))
+			st = StateReconnecting
 		}
 		var wait time.Duration
 		if st != StateConnected && pol.MaxAttempts > 0 && attempt >= pol.MaxAttempts {
@@ -713,6 +738,18 @@ func (ic *iface) liteInventory(ctx context.Context) error {
 		return fmt.Errorf("handler newDevices: %w", err)
 	}
 	return nil
+}
+
+// liteFirstFailed reports a first registration that did not connect: the
+// interface enters recovery, which ends when the box reports it up and
+// its inventory exchange succeeds.
+func (ic *iface) liteFirstFailed(why loss) {
+	ic.c.log.Info("interface not connected", slog.String("interface", ic.name), slog.String("reason", why.reason))
+	ic.mu.Lock()
+	ic.lostAt = time.Now()
+	ic.mu.Unlock()
+	ic.setState(StateReconnecting, why)
+	ic.c.emit(RecoveryStarted{Base: ic.c.base(), Interface: ic.name, Reason: why.reason, Cause: why.cause, Err: why.err})
 }
 
 // liteConnected marks the interface connected and reports a completed
