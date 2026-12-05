@@ -108,6 +108,9 @@ func TestGoldenLiteBoxReplays(t *testing.T) {
 		t.Fatal("no interfaces decoded")
 	}
 	for _, in := range ifaces {
+		if radio := in.Name == "BidCos-RF" || in.Name == "HmIP-RF" || in.Name == "VirtualDevices"; radio && in.IsAddon() {
+			t.Errorf("captured radio interface %s decoded with add-on marker %q", in.Name, in.Addon)
+		}
 		xc, err := xmlrpc.NewClient(c.XMLRPCURL(in.Name), xmlrpc.WithHTTPClient(c.HTTPClient()), xmlrpc.WithResponseLimit(64<<20))
 		if err != nil {
 			t.Fatal(err)
