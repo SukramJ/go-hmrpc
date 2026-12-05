@@ -173,12 +173,10 @@ func TestLiteAddInterfaceIsJudgedByTheLatestHello(t *testing.T) {
 		}
 	}
 	eventually(t, "Logic connected", stateIs(c, "Logic", StateConnected))
-	// Down on the box, and not reported at all: both wait for the box.
-	time.Sleep(50 * time.Millisecond)
+	// Down on the box, and not reported at all: both have a failed first
+	// registration and recover once the box reports them up.
 	for _, n := range []string{"BidCos-RF", "CUxD"} {
-		if s, _ := c.State(n); s != StateWaitingForCCU {
-			t.Fatalf("%s state = %s", n, s)
-		}
+		eventually(t, n+" in recovery", stateIs(c, n, StateReconnecting))
 	}
 	b.send("interface", `{"interface":"BidCos-RF","state":"up"}`)
 	eventually(t, "BidCos-RF connected", stateIs(c, "BidCos-RF", StateConnected))
