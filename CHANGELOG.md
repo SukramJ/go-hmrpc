@@ -6,6 +6,18 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.10] - 2026-12-05
+
+### Fixed
+
+- An openccu-lite interface the connection carries no longer counts as
+  up on an interface message `added`: the box takes an interface into its
+  list down and publishes `up` once it has registered with the process
+  (occulited `internal/rpcsub/rpcsub.go:458,477,711-717` at `818ea22`).
+  The interface now waits for that `up`, as one taken on with
+  `AddInterface` already did, instead of running the inventory exchange
+  against a process the box has not registered with yet.
+
 ## [0.2.9] - 2026-12-05
 
 ### Added

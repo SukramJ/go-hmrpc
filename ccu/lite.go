@@ -231,8 +231,14 @@ func (c *Connection) liteFollow(ic *iface, ch *occulited.InterfaceChange) {
 	switch ch.State {
 	case "down", "removed":
 		ic.liteSet(liteState{why: loss{cause: CauseInterfaceDown, reason: "interface " + ch.State + " on the box"}})
-	case "up", "added":
-		ic.liteSet(liteState{up: true, why: loss{reason: "interface " + ch.State + " on the box"}})
+	case "up":
+		ic.liteSet(liteState{up: true, why: loss{reason: "interface up on the box"}})
+	case "added":
+		// The box takes the interface into its list down and publishes "up"
+		// once it has registered with the process (occulited
+		// internal/rpcsub/rpcsub.go:458,477,711-717 at 818ea22); "added"
+		// follows a "removed" or comes first, so the interface is not up
+		// yet and is already judged so.
 	case "restarted":
 		// The process lost its volatile state; what it reported before is
 		// read back.

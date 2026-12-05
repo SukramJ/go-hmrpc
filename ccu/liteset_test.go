@@ -396,3 +396,26 @@ func TestLiteRemoveInterfaceWhileTheStreamIsAwayIsReportedByTheNextHello(t *test
 		t.Fatalf("appeared = %q", got)
 	}
 }
+
+func TestLiteCarriedInterfaceWaitsForUpAfterAdded(t *testing.T) {
+	b := newFakeBox(t)
+	w := &watch{}
+	c := startConn(t, liteConfig(t, b, callback.Unimplemented{}, w, "HmIP-RF", "Logic"))
+	b.frames <- b.hello(map[string]string{"HmIP-RF": "up", "Logic": "up"})
+	eventually(t, "Logic connected", stateIs(c, "Logic", StateConnected))
+
+	// The box drops Logic from its list and takes it in again: removed,
+	// added (held down), up once registered.
+	b.send("interface", `{"interface":"Logic","state":"removed"}`)
+	eventually(t, "Logic lost", stateIs(c, "Logic", StateReconnecting))
+	b.send("interface", `{"interface":"Logic","state":"added"}`)
+	time.Sleep(50 * time.Millisecond)
+	if s, _ := c.State("Logic"); s != StateReconnecting {
+		t.Fatalf("Logic after added = %s, want it waiting for up", s)
+	}
+	b.send("interface", `{"interface":"Logic","state":"up"}`)
+	eventually(t, "Logic connected again", stateIs(c, "Logic", StateConnected))
+	if got := eventsOf[RecoveryCompleted](w); len(got) != 1 {
+		t.Fatalf("RecoveryCompleted = %+v", got)
+	}
+}
