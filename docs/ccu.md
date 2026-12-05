@@ -17,7 +17,7 @@ over BIN-RPC, a Homegear instance, and an openccu-lite box.
 | --- | --- |
 | CCU (`SystemCCU`) | the full lifecycle below |
 | BIN-RPC process on a CCU (CUxD) | its URL has the scheme `xmlrpc_bin://host:port`, the notation of the CCU's own interface list. It is called over BIN-RPC, announced the receiver's BIN-RPC callback URL (`xmlrpc_bin://<host>:<port>`), and its callbacks are routed by its interface id. Credentials are not sent: BIN-RPC carries none. The receiver needs its BIN-RPC listener. |
-| openccu-lite (`SystemLite`, `Config.Lite`) | nothing registers and nothing calls back: occulited holds every interface process's subscription and refuses `init` ([occulited.md](./occulited.md)). The connection reads the box's event stream instead (filtered to its interfaces; the box's own sweep readings are left out). The first `hello` runs `BeforeRegister`, then each interface the box reports `up` or `silent` is `Connected`; `interface` messages move it (`down`/`removed` lost, `up`/`added` back, `restarted` read back). A closed stream loses every interface; the next `hello` brings them back; `Reconnect` treats the interface as lost and brought back. Each time an interface becomes connected, and on every read-back, the connection runs the inventory exchange an interface process runs after `init` (`Handler.ListDevices`, then `NewDevices` for what the handler does not know or knows at another `VERSION`), since nothing else announces the devices a box already has. Every hello after the first, every `resync` and every `restarted` then runs `AfterReconnect`, because the stream may have missed events. A failing read-back is retried with the recovery backoff; while the interface stays connected it never makes it `Failed`. `Credentials`, `TLS` and `HTTPClient` are refused: the box client carries the token (basic auth would displace it) and the TLS pin. Calls go through the box's proxy per interface; every proxy error passes through `occulited.ClassifyFault` beneath the reliability layer, so a tier refusal reaches the caller as `hmrpc.ErrScopeMissing` and is sent once. Values arrive as JSON and are typed from the parameter's `TYPE` (below), or by `Lite.TypeValue`. `newDevices` names addresses only, so the descriptions (device, then its `CHILDREN`) are read through the proxy before `Handler.NewDevices`; an `updateDevice` without a hint is dropped; firmware messages reach a handler that implements `FirmwareStateHandler`. PONGs on the stream are dropped. `JSONRPC()` and `ReGa()` return nil. |
+| openccu-lite (`SystemLite`, `Config.Lite`) | nothing registers and nothing calls back: occulited holds every interface process's subscription and refuses `init` ([occulited.md](./occulited.md)). The connection reads the box's event stream instead, without an interface filter: the box applies `interface=` to interface messages too (occulited `internal/literpc/stream.go:63-68` at `818ea22`), and an unfiltered stream is what reports an interface added on the box; messages of an interface the connection does not carry are dropped, and the box's own sweep readings are left out. The first `hello` runs `BeforeRegister`, then each interface the box reports `up` or `silent` is `Connected`; `interface` messages move it (`down`/`removed` lost, `up`/`added` back, `restarted` read back). A closed stream loses every interface; the next `hello` brings them back; `Reconnect` treats the interface as lost and brought back. Each time an interface becomes connected, and on every read-back, the connection runs the inventory exchange an interface process runs after `init` (`Handler.ListDevices`, then `NewDevices` for what the handler does not know or knows at another `VERSION`), since nothing else announces the devices a box already has. Every hello after the first, every `resync` and every `restarted` then runs `AfterReconnect`, because the stream may have missed events. A failing read-back is retried with the recovery backoff; while the interface stays connected it never makes it `Failed`. `Credentials`, `TLS` and `HTTPClient` are refused: the box client carries the token (basic auth would displace it) and the TLS pin. Calls go through the box's proxy per interface; every proxy error passes through `occulited.ClassifyFault` beneath the reliability layer, so a tier refusal reaches the caller as `hmrpc.ErrScopeMissing` and is sent once. Values arrive as JSON and are typed from the parameter's `TYPE` (below), or by `Lite.TypeValue`. `newDevices` names addresses only, so the descriptions (device, then its `CHILDREN`) are read through the proxy before `Handler.NewDevices`; an `updateDevice` without a hint is dropped; firmware messages reach a handler that implements `FirmwareStateHandler`. PONGs on the stream are dropped. `JSONRPC()` and `ReGa()` return nil. |
 | Homegear (`SystemHomegear`) | one RPC server for every family, so it is listed as one interface (two interfaces with one endpoint are refused: each one's `deinit` before `init` would remove the other's registration); no readiness gate, no JSON-RPC, no ReGa: lifecycle step 1, the connection-wide probes and the recovery's `readiness` stage are left out, the state goes from `Idle` straight to `Registering`, and `JSONRPC()` and `ReGa()` return nil. Every interface defaults to `DefaultHomegearURL`. Supervision and recovery are the CCU's. |
 
 ## API
@@ -34,6 +34,7 @@ over BIN-RPC, a Homegear instance, and an openccu-lite box.
 | `Connection.InterfaceID(name)` | the interface id announced in `init` |
 | `Connection.CallStats(name)` | a `reliability.Stats` snapshot of the layer the interface's calls run through (breaker, retries, throttles, coalescer); the connection's own `init`, `deinit`, `ping` and probe bypass it |
 | `Connection.Reconnect(name)` | treat a connected interface as lost, or cut a recovery wait short |
+| `Connection.AddInterface(itf)`, `RemoveInterface(name)` | openccu-lite only (`ErrUnsupported` otherwise): take an interface on or off the running connection; see "Interfaces added and removed at runtime" |
 | `SystemCCU`, `SystemHomegear`, `SystemLite` | the `SystemType` values |
 | `Lite` | `Client` (the box's `*occulited.Client`), `Events` (heartbeat, backoff, buffer, resume position), `TypeValue` (optional replacement of the value typing) |
 | `FirmwareStateHandler` | optional handler method for an openccu-lite box's firmware messages, which carry the update state as a string |
@@ -45,7 +46,50 @@ over BIN-RPC, a Homegear instance, and an openccu-lite box.
 | `DefaultInterfaceID(instance, name, iface)` | `<instance>-<name>-<iface>`, the instance left out when empty or equal to the name |
 | `DefaultPolicy()` | every threshold; see "Policy" |
 | `Cause` | why an interface left `Connected`, never got there, or became `Failed`; see "Events" |
-| `ErrNotConnected` (wraps `hmrpc.ErrNoConnection`), `ErrUnknownInterface`, `ErrNoCallbackHost`, `ErrInvalidConfig`, `ErrStarted`, `ErrClosed` | sentinels |
+| `ErrNotConnected` (wraps `hmrpc.ErrNoConnection`), `ErrUnknownInterface`, `ErrNoCallbackHost`, `ErrInvalidConfig`, `ErrStarted`, `ErrClosed`, `ErrInterfaceExists`, `ErrUnsupported` | sentinels |
+
+### Interfaces added and removed at runtime
+
+An openccu-lite box adds and removes interfaces while it runs: when it
+re-reads its interface list it publishes an `interface` message `added`
+or `removed` (occulited `internal/rpcsub/rpcsub.go:433-479` at
+`818ea22`); an add-on such as Logic brings its interface that way.
+
+- `InterfaceAppeared` reports a name the box reports and the connection
+  does not carry: an `added` message, a name the hello after a stream
+  reconnect lists and the hello before did not, or one the box still
+  lists when `RemoveInterface` took it off (it may have been removed and
+  added again meanwhile; while the stream is away, the next hello reports
+  it). A reconnected stream gets the hello with the box's current list
+  first and then the messages it missed (occulited
+  `internal/literpc/stream.go:388-415`); a replayed `added` or `removed`
+  that the hello already accounts for is not reported twice. The first hello reports nothing: it is the list
+  the consumer built the connection from.
+- `InterfaceDisappeared` reports an interface the connection carries that
+  the box no longer reports: a `removed` message, or a name the hello
+  after a reconnect leaves out. The interface is lost
+  (`interface_down`) and stays on the connection until `RemoveInterface`.
+- Neither event changes the connection. The event carries the name only;
+  whether the interface runs and which add-on provides it is
+  `occulited.Client.Interfaces` (`RPCInterface.Running`, `IsAddon`).
+  Which interfaces to attach is the consumer's decision.
+- `AddInterface(itf)` takes `itf` as `Config.Interfaces` would (no URL;
+  a name or interface id already carried is refused). On a running
+  connection the interface starts `WaitingForCCU` and is judged by the
+  box's latest word on it: up, silent or restarted connects it through
+  the inventory exchange; down, not reported, or only just `added` leaves
+  it waiting for the box. The box takes a new interface into its list
+  down, publishes `added`, and publishes `up` once it has registered with
+  the process (occulited `internal/rpcsub/rpcsub.go:458,477,711-717`). Before `Start` it is started with the others.
+- `RemoveInterface(name)` ends the interface's goroutine, closes its
+  reliability layer and reports `StateStopped`. A client `Interface`
+  returned before fails with `ErrNotConnected`; a new lookup with
+  `ErrUnknownInterface`. A stream message being handed on at that moment
+  can still reach the handler.
+- Neither may be called from `Watcher.Notify`, the handler or a hook:
+  `RemoveInterface` waits for the interface's goroutine, which runs the
+  hooks and the inventory exchange. A CCU or Homegear connection refuses both:
+  the interface would need its own `init` and callback route.
 
 ## Lifecycle
 
@@ -158,7 +202,8 @@ unchanged. They are operating choices, not CCU facts.
 `PongReceived`, `RecoveryStarted`, `RecoveryStageChanged`,
 `RecoveryAttempted`, `RecoveryCompleted`, `RecoveryFailed`,
 `CircuitChanged`, `CallCoalesced`, `RetryExhausted`,
-`ReGaLivenessChanged`, `HookFailed`. Each embeds `Base` (connection name and
+`ReGaLivenessChanged`, `HookFailed`, `InterfaceAppeared`,
+`InterfaceDisappeared`. Each embeds `Base` (connection name and
 time).
 
 `StateChanged`, `ConnectionLost` and `RecoveryStarted` carry, next to the
@@ -182,8 +227,8 @@ number of pings missed before it; after a miss the PONG may answer an
 earlier ping, and the time is then a lower bound. `RetryExhausted` reports
 a call through `Interface` or `Caller` that failed on its last allowed
 attempt, with the method, the attempts and the error the caller gets; it
-is reported on the calling goroutine. A watcher must not block, must not call `Close` and must not make a
-call through the connection (that call can report an event of its own,
+is reported on the calling goroutine. A watcher must not block, must not call `Close`, `AddInterface` or
+`RemoveInterface` and must not make a call through the connection (that call can report an event of its own,
 which would wait for the Notify in progress); events of one connection are
 delivered one at a time, in order.
 

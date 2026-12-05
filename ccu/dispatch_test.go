@@ -66,7 +66,8 @@ func (a *allMethods) Error(context.Context, string, int, string) {
 func TestDispatchForwardsEveryCallbackAndStampsLiveness(t *testing.T) {
 	h := &allMethods{}
 	ic := &iface{name: "HmIP-RF", id: "c-HmIP-RF"}
-	c := &Connection{cfg: Config{Handler: h}, byID: map[string]*iface{ic.id: ic}}
+	c := &Connection{cfg: Config{Handler: h}}
+	c.set.Store(&ifaceSet{byName: map[string]*iface{"hmip-rf": ic}, byID: map[string]*iface{ic.id: ic}, list: []*iface{ic}})
 	ic.c = c
 	d := dispatch{c: c}
 	ctx := context.Background()

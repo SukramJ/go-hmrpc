@@ -8,9 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"sukramj.dev/go-hmrpc"
@@ -59,8 +62,17 @@ var (
 	ErrNoCallbackHost = errors.New("ccu: no callback host")
 	// ErrStarted is returned by a second [Connection.Start].
 	ErrStarted = errors.New("ccu: already started")
-	// ErrClosed is returned by [Connection.Start] after [Connection.Close].
+	// ErrClosed is returned by [Connection.Start],
+	// [Connection.AddInterface] and [Connection.RemoveInterface] after
+	// [Connection.Close].
 	ErrClosed = errors.New("ccu: closed")
+	// ErrInterfaceExists is returned by [Connection.AddInterface] for a
+	// name the connection already carries.
+	ErrInterfaceExists = errors.New("ccu: interface already on the connection")
+	// ErrUnsupported is returned by a method the connection's system type
+	// does not offer: [Connection.AddInterface] and
+	// [Connection.RemoveInterface] outside [SystemLite].
+	ErrUnsupported = errors.New("ccu: not supported for this system type")
 )
 
 // Connection is one supervised connection to a CCU or a Homegear
@@ -74,15 +86,28 @@ type Connection struct {
 	json   *jsonrpc.Client
 	rega   *rega.Client
 
-	ifaces []*iface
-	byName map[string]*iface // lower-case interface name
-	byID   map[string]*iface // interface id announced in init
+	// set is the interfaces the connection carries. It is replaced, never
+	// changed in place, so a reader ranges over a snapshot without a lock;
+	// setMu orders the replacements ([Connection.AddInterface],
+	// [Connection.RemoveInterface]) and Close's final read.
+	set   atomic.Pointer[ifaceSet]
+	setMu sync.Mutex
+
+	// liteMu orders what the event stream says about the box's interfaces
+	// against a change of set, so an interface added or removed between
+	// two stream messages is judged by the box's latest word; openccu-lite
+	// only.
+	liteMu  sync.Mutex
+	liteBox liteBox
 
 	notifyMu sync.Mutex
 
-	mu        sync.Mutex
-	started   bool
-	closed    bool
+	mu      sync.Mutex
+	started bool
+	closed  bool
+	// runCtx is the context of the running connection, for an interface
+	// added after Start.
+	runCtx    context.Context
 	cancel    context.CancelFunc
 	booted    chan struct{}
 	wg        sync.WaitGroup
@@ -106,8 +131,6 @@ func New(cfg Config) (*Connection, error) {
 		log:    cfg.Logger,
 		hc:     cfg.HTTPClient,
 		webURL: cfg.webURL(),
-		byName: make(map[string]*iface, len(cfg.Interfaces)),
-		byID:   make(map[string]*iface, len(cfg.Interfaces)),
 		booted: make(chan struct{}),
 	}
 	if c.log == nil {
@@ -133,19 +156,59 @@ func New(cfg Config) (*Connection, error) {
 	if idOf == nil {
 		idOf = DefaultInterfaceID
 	}
+	set := &ifaceSet{byName: map[string]*iface{}, byID: map[string]*iface{}}
 	for i, itf := range cfg.Interfaces {
 		ic, err := c.newIface(itf.Name, idOf(cfg.InstanceID, cfg.Name, itf.Name), urls[i])
 		if err != nil {
-			for _, done := range c.ifaces {
+			for _, done := range set.list {
 				done.rel.Close()
 			}
 			return nil, err
 		}
-		c.ifaces = append(c.ifaces, ic)
-		c.byName[strings.ToLower(itf.Name)] = ic
-		c.byID[ic.id] = ic
+		set = set.with(ic)
 	}
+	c.set.Store(set)
 	return c, nil
+}
+
+// ifaceSet is one snapshot of the interfaces a connection carries.
+type ifaceSet struct {
+	list   []*iface
+	byName map[string]*iface // lower-case interface name
+	byID   map[string]*iface // interface id announced in init
+}
+
+// with returns a copy of s that carries ic too.
+func (s *ifaceSet) with(ic *iface) *ifaceSet {
+	out := &ifaceSet{
+		list:   append(slices.Clip(s.list), ic),
+		byName: maps.Clone(s.byName),
+		byID:   maps.Clone(s.byID),
+	}
+	out.byName[strings.ToLower(ic.name)] = ic
+	out.byID[ic.id] = ic
+	return out
+}
+
+// without returns a copy of s that no longer carries ic.
+func (s *ifaceSet) without(ic *iface) *ifaceSet {
+	out := &ifaceSet{
+		list:   slices.DeleteFunc(slices.Clone(s.list), func(x *iface) bool { return x == ic }),
+		byName: maps.Clone(s.byName),
+		byID:   maps.Clone(s.byID),
+	}
+	delete(out.byName, strings.ToLower(ic.name))
+	delete(out.byID, ic.id)
+	return out
+}
+
+// ifaces returns the interfaces the connection carries now.
+func (c *Connection) ifaces() []*iface { return c.set.Load().list }
+
+// find returns the interface name, matched case-insensitively.
+func (c *Connection) find(name string) (*iface, bool) {
+	ic, ok := c.set.Load().byName[strings.ToLower(name)]
+	return ic, ok
 }
 
 // newWebClients builds the clients of the CCU's WebUI side: JSON-RPC and
@@ -260,31 +323,32 @@ func (c *Connection) Start(ctx context.Context) error {
 	}
 	c.started = true
 	runCtx, cancel := context.WithCancel(ctx)
-	c.cancel = cancel
+	c.runCtx, c.cancel = runCtx, cancel
 	if lite {
-		for _, ic := range c.ifaces {
+		// An interface added from here on is started by AddInterface,
+		// which waits for c.mu; the set read here is complete.
+		ifaces := c.ifaces()
+		for _, ic := range ifaces {
 			ic.setState(StateWaitingForCCU, loss{})
 		}
-		c.wg.Add(1 + len(c.ifaces))
+		c.wg.Add(1)
 		go func() {
 			defer c.wg.Done()
 			c.runLite(runCtx)
 		}()
-		for _, ic := range c.ifaces {
-			go func() {
-				defer c.wg.Done()
-				ic.runLite(runCtx)
-			}()
+		for _, ic := range ifaces {
+			c.goLite(runCtx, ic)
 		}
 		return nil
 	}
 
+	ifaces := c.ifaces()
 	if c.cfg.hasWebUI() {
-		for _, ic := range c.ifaces {
+		for _, ic := range ifaces {
 			ic.setState(StateWaitingForCCU, loss{})
 		}
 	}
-	c.wg.Add(2 + len(c.ifaces))
+	c.wg.Add(2 + len(ifaces))
 	go func() {
 		defer c.wg.Done()
 		c.boot(runCtx)
@@ -293,7 +357,7 @@ func (c *Connection) Start(ctx context.Context) error {
 		defer c.wg.Done()
 		c.probes(runCtx)
 	}()
-	for _, ic := range c.ifaces {
+	for _, ic := range ifaces {
 		go func() {
 			defer c.wg.Done()
 			ic.run(runCtx)
@@ -314,7 +378,7 @@ func (c *Connection) registerRoutes() error {
 	}
 	xml := false
 	var bins []string
-	for _, ic := range c.ifaces {
+	for _, ic := range c.ifaces() {
 		if ic.bin {
 			if err := r.RegisterBINRPC(ic.id, dispatch{c: c}, opts...); err != nil {
 				for _, id := range bins {
@@ -341,7 +405,7 @@ func (c *Connection) registerRoutes() error {
 // deregisterRoutes removes what registerRoutes registered.
 func (c *Connection) deregisterRoutes() {
 	xml := false
-	for _, ic := range c.ifaces {
+	for _, ic := range c.ifaces() {
 		if ic.bin {
 			c.cfg.Receiver.DeregisterBINRPC(ic.id)
 		} else {
@@ -455,7 +519,7 @@ func (c *Connection) checkInterfaceList(ctx context.Context) {
 	for _, e := range entries {
 		listed[strings.ToLower(e.Address)] = struct{}{}
 	}
-	for _, ic := range c.ifaces {
+	for _, ic := range c.ifaces() {
 		_, ok := listed[strings.ToLower(ic.name)]
 		ic.mu.Lock()
 		gone := !ok && ic.listed
@@ -518,8 +582,9 @@ func (c *Connection) State(name string) (State, error) {
 
 // States returns the state of every interface, keyed by its name.
 func (c *Connection) States() map[string]State {
-	out := make(map[string]State, len(c.ifaces))
-	for _, ic := range c.ifaces {
+	ifaces := c.ifaces()
+	out := make(map[string]State, len(ifaces))
+	for _, ic := range ifaces {
 		out[ic.name] = ic.State()
 	}
 	return out
@@ -570,9 +635,14 @@ func (c *Connection) Close() error {
 		}
 		c.wg.Wait()
 
+		// An AddInterface or RemoveInterface in progress finishes first;
+		// every later one sees closed.
+		c.setMu.Lock()
+		ifaces := c.ifaces()
+		c.setMu.Unlock()
 		var wg sync.WaitGroup
-		errs := make([]error, len(c.ifaces))
-		for i, ic := range c.ifaces {
+		errs := make([]error, len(ifaces))
+		for i, ic := range ifaces {
 			wg.Go(func() { errs[i] = ic.unregister() })
 		}
 		wg.Wait()
@@ -584,7 +654,7 @@ func (c *Connection) Close() error {
 			_ = c.json.Logout(ctx)
 			cancelLogout()
 		}
-		for _, ic := range c.ifaces {
+		for _, ic := range ifaces {
 			ic.rel.Close()
 			ic.setState(StateStopped, loss{})
 		}
@@ -597,7 +667,7 @@ func (c *Connection) Close() error {
 var reconnectRequested = loss{cause: CauseReconnectRequested, reason: "reconnect requested"}
 
 func (c *Connection) lookup(name string) (*iface, error) {
-	ic, ok := c.byName[strings.ToLower(name)]
+	ic, ok := c.find(name)
 	if !ok {
 		return nil, fmt.Errorf("%w: %q", ErrUnknownInterface, name)
 	}

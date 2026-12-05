@@ -198,10 +198,11 @@ type Event interface {
 // Watcher receives a connection's events. Notify is called with every
 // event in the order the connection produced them, never concurrently for
 // one connection, and must not block: a slow watcher holds up the
-// connection's supervision. It must not call [Connection.Close], nor make
-// a call through the connection: the call can report an event of its own
-// (a breaker state, a coalesced read), which would wait for the Notify in
-// progress.
+// connection's supervision. It must not call [Connection.Close],
+// [Connection.AddInterface] or [Connection.RemoveInterface], nor make a
+// call through the connection: each can report an event of its own (a
+// breaker state, a coalesced read, a state change), which would wait for
+// the Notify in progress.
 type Watcher interface {
 	Notify(Event)
 }
@@ -374,4 +375,32 @@ type HookFailed struct {
 	Hook      string
 	Interface string
 	Err       error
+}
+
+// InterfaceAppeared reports that an openccu-lite box reports an interface
+// the connection does not carry: the box added it (an interface message
+// "added"), the first hello after the event stream reconnected lists it
+// and the hello before did not, or the box still reports it when
+// [Connection.RemoveInterface] took it off (or the next hello lists it,
+// when the stream was away then). Interface is the name as the box spells
+// it. A message the box replays after the hello is not reported again
+// when the hello already accounted for it; [InterfaceDisappeared] alike. The event says nothing about the interface beyond its
+// name; GET /api/rpc/v1/interfaces ([occulited.Client.Interfaces]) says
+// whether it runs and whether an add-on provides it, and
+// [Connection.AddInterface] attaches it.
+type InterfaceAppeared struct {
+	Base
+	Interface string
+}
+
+// InterfaceDisappeared reports that an openccu-lite box no longer reports
+// an interface the connection carries: the box removed it (an interface
+// message "removed"), or the first hello after the event stream
+// reconnected leaves out an interface the hello before listed. The
+// interface is lost with [CauseInterfaceDown] and stays on the connection,
+// to come back if the box adds it again, until
+// [Connection.RemoveInterface].
+type InterfaceDisappeared struct {
+	Base
+	Interface string
 }

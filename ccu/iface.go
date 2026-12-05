@@ -37,6 +37,12 @@ type iface struct {
 	// the current wait of a recovery. Buffered by one; a second signal
 	// while one is pending is dropped, since one is enough.
 	kick chan loss
+	// stop ends the interface's own goroutine and done closes when it has
+	// returned; set under the connection's mu when the goroutine starts,
+	// nil before. Only an openccu-lite interface has them, since only one
+	// can be removed from a running connection.
+	stop context.CancelFunc
+	done chan struct{}
 
 	mu            sync.Mutex
 	state         State

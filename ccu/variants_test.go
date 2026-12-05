@@ -214,7 +214,7 @@ func TestHomegearConfigRefusesWebUIPortsAndDefaultsToPort2001(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := c.ifaces[0].url; got != "http://"+cfg.Host+":2001/" {
+	if got := c.ifaces()[0].url; got != "http://"+cfg.Host+":2001/" {
 		t.Fatalf("Homegear interface URL = %q", got)
 	}
 	if SystemHomegear.String() != "homegear" {
