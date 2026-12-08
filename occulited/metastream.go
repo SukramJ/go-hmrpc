@@ -17,9 +17,14 @@ import (
 // then frames that carry only "data: <json>" (no id, no event name), a
 // ": ping" comment every 30 s. ?since=<revision> replays the retained
 // events after that revision, or answers {"kind":"resync"} when it
-// cannot. One mutation may emit several events with the same revision,
-// and a slow subscriber loses events silently; detecting that gap from
-// the revisions is the consumer's job, this reader only delivers.
+// cannot. One mutation may emit several events with the same revision.
+// Since openccu-lite 2.2.0-rc.1 a subscriber receives a revision whole:
+// one without room for all of its events gets {"kind":"resync"} in their
+// place and the stream ends (occulited internal/meta/store.go:164-176 and
+// internal/httpapi/meta.go:677-681 at 201da94). An older box drops the
+// events that do not fit, which can cut a revision short without leaving
+// a revision gap. Detecting a gap, and re-reading the snapshot on a gap
+// or a resync, is the consumer's job; this reader only delivers.
 
 // DefaultMetaHeartbeatTimeout is the silence after which the metadata
 // stream counts as dead: three of the box's 30 s heartbeats.
@@ -34,7 +39,8 @@ const (
 	MetaComment MetaKind = "comment"
 	// MetaChange is a change event (object.*, enum.*, node.*, import).
 	MetaChange MetaKind = "change"
-	// MetaResync means the replay the reader asked for is not available;
+	// MetaResync means the replay the reader asked for is not available,
+	// or the box had no room for a whole revision and ends the stream;
 	// the consumer re-reads the snapshot.
 	MetaResync MetaKind = "resync"
 	MetaClosed MetaKind = "closed"
