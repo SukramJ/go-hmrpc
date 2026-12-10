@@ -6,6 +6,10 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Go 1.27.5 (`go.mod` and the workflows).
+
 ## [0.2.11] - 2026-12-05
 
 ### Fixed
