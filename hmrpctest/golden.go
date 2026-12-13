@@ -56,6 +56,11 @@ type Exchange struct {
 	// "fault <code>", "json-rpc error <code>", a sentinel's text, or empty
 	// on success.
 	Error string `json:"error,omitempty"`
+	// AtMillis is set on the exchanges of a timed callback probe only: the
+	// milliseconds from the probe round's first init request to the
+	// arrival of a callback request, or of a control call's answer. It
+	// orders a round's callbacks against its init answer.
+	AtMillis *int64 `json:"at_ms,omitempty"`
 
 	RequestPath  string `json:"request"`
 	ResponsePath string `json:"response"`

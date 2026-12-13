@@ -123,8 +123,9 @@ or `removed` (occulited `internal/rpcsub/rpcsub.go:433-479` at
    `src/libhsscomm/HSSXmlRpcEventDispatcher.cpp:27-28`, `:52`); hs485d
    skips that call when its `init` gets a third argument
    (`src/hs485d/XmlRpcMethods.cpp:504-505`), which the connection does not
-   send. For the other processes the golden callbacks show the id, not the
-   ordering.
+   send. HmIP-RF answers `init` before it calls back, VirtualDevices
+   calls back before it answers ([callback.md](./callback.md), "Wire
+   facts").
 4. **Supervise**, every `Supervision.CheckInterval`, per interface:
    - if the previous ping's PONG has not arrived, the miss is counted and
      reported as `PongMissed`;
@@ -182,7 +183,7 @@ or `removed` (occulited `internal/rpcsub/rpcsub.go:433-479` at
 | CUxD serves BIN-RPC on port 8701, reachable from the LAN. | the golden corpus `hmrpctest/golden/binrpc/CUxD/` was captured there (`cmd/hmrpc-capture/main.go:266`) |
 | CUxD answers `ping` over BIN-RPC with a PONG event (`CENTRAL`, `PONG`, the pinger's id) sent to a client registered with `xmlrpc_bin://`, so the PONG supervision applies to it unchanged. Right after a registration that follows dropped callbacks, one PONG arrived later than a 5 s check interval in one run of three; the next ones were on time. | `ccu.TestConnectionLiveCUxD` (`make ccu-live`) |
 | Homegear answers `ping` with the same PONG event to a client registered over XML-RPC, although its method reference does not list `ping` ([methods.md](./methods.md), Homegear column). After `init` it asks the client for `listDevices`. | `ccu.TestConnectionLiveHomegear` (`make homegear-live`), phase "baseline" |
-| After `init`, rfd and hs485d ask the client for the devices it knows and announce with `newDevices` every device they have whose address is missing or whose `VERSION` differs. HmIP-RF and VirtualDevices ask for `listDevices` too and announce their devices after an empty answer; whether they leave out the devices a client knows is not witnessed. | OpenCCU-Base `src/libhsscomm/HSSManager.cpp:282-299`; [callback.md](./callback.md), "Wire facts" |
+| After `init`, rfd and hs485d ask the client for the devices it knows and announce with `newDevices` every device they have whose address is missing or whose `VERSION` differs, provided the `listDevices` call succeeded. HmIP-RF and VirtualDevices ask for `listDevices` too but announce their whole inventory whatever the answer holds. | OpenCCU-Base `src/libhsscomm/HSSManager.cpp:282-306`; [callback.md](./callback.md), "Wire facts" (measured for rfd, HmIP-RF and VirtualDevices) |
 | The type of a stream value is rebuilt from the `TYPE` of its VALUES parameter description: `BOOL` and `ACTION` a boolean, `INTEGER` an int, `ENUM` the option's integer index, `FLOAT` a double, `STRING` a string, as rfd sends them. A value whose JSON does not fit, or whose description is missing, keeps the kind its JSON has. | OpenCCU-Base `src/libhsscomm/HSSLogicalTypeBoolean.cpp:52`, `HSSLogicalTypeAction.cpp:47-60`, `HSSLogicalTypeInteger.cpp:85-93`, `HSSLogicalTypeOption.cpp:74`, `HSSLogicalTypeFloat.cpp:88`, `HSSLogicalTypeString.cpp:52`; `TestConnectionLiveLite` compares event kinds with `getValue` through the proxy |
 | The lite event stream passes on the PONG events of every client the box serves, its own add-ons' included. | `TestConnectionLiveLite` (PONGs never reach the handler); seen on a test box |
 | Restarting rfd on a lite box does not report BidCos-RF lost, and `AfterReconnect` runs for it. Restarting occulited ends the stream; every interface is lost and recovers. | `TestConnectionLiveLite` (`make lite-live`), phases "rfd restarted" and "occulited restarted" |

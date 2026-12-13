@@ -65,6 +65,12 @@ func TestGoldenXMLRPCCallbacksReachTheirRoute(t *testing.T) {
 		}
 	}
 	for _, e := range goldenOf(t, "callback-xmlrpc") {
+		if e.AtMillis != nil {
+			// A timed probe round, under its own interface ids and with
+			// the device list its receiver answered; package callback
+			// replays those.
+			continue
+		}
 		req, err := http.NewRequestWithContext(context.Background(), http.MethodPost,
 			"http://"+r.XMLRPCAddr().String()+"/RPC2/"+e.Target, bytes.NewReader(mustBytes(t, e.Request)))
 		if err != nil {

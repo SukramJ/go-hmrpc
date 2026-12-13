@@ -101,6 +101,11 @@ func TestGoldenXMLRPCCallbacksReplay(t *testing.T) {
 	h := newSeen()
 	srv := xmlrpc.NewServer(callback.NewMux(h))
 	for _, e := range goldenOf(t, "callback-xmlrpc") {
+		if e.AtMillis != nil {
+			// A timed probe round; TestGoldenProbeCallbacksReplay
+			// replays it with the device list its receiver answered.
+			continue
+		}
 		req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(mustBytes(t, e.Request)))
 		req.Header.Set("Content-Type", e.ContentType)
 		rec := httptest.NewRecorder()

@@ -35,7 +35,12 @@ off on the switch channel sanctioned for live tests, always ending with
 off. The callback part (`-only callback`) registers local receivers with
 `init`, records what the processes send, asks for a PONG with `ping`, and
 deregisters; it changes the processes' callback tables and so runs only
-against a CCU set aside for testing. It speaks HTTPS only with `-ca`, a PEM file holding the CCU's own
+against a CCU set aside for testing. The callback probes (`-only cbprobe`)
+do the same with three timed rounds per XML-RPC process: a receiver that
+claims half of the inventory, two receivers under one interface id, and a
+ping and a deinit for an id and a URL never registered; each exchange
+carries `at_ms`, its time since the round's first `init`. `-only noauth`
+sends `system.listMethods` without credentials. It speaks HTTPS only with `-ca`, a PEM file holding the CCU's own
 certificate, which it then trusts and nothing else. Before an exchange is written to `hmrpctest/golden/` it is
 anonymised: serial numbers, addresses and names get stable pseudonyms of
 the same length and character classes (a channel address keeps its
