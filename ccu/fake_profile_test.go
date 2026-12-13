@@ -276,19 +276,28 @@ func unroll(method string, params []value.Value) [][]value.Value {
 // callRecorder is a callback server that records every request as it
 // arrives, the envelope included.
 type callRecorder struct {
+	// answers reads the fake's count of answered inits as each call
+	// arrives; nil reads zero.
+	answers func() int64
+
 	mu    sync.Mutex
 	calls []recordedCall
 }
 
 type recordedCall struct {
-	at     time.Time
-	method string
-	params []value.Value
+	at      time.Time
+	answers int64
+	method  string
+	params  []value.Value
 }
 
 func (r *callRecorder) ServeRPC(_ context.Context, method string, params []value.Value) (value.Value, error) {
+	var n int64
+	if r.answers != nil {
+		n = r.answers()
+	}
 	r.mu.Lock()
-	r.calls = append(r.calls, recordedCall{time.Now(), method, params})
+	r.calls = append(r.calls, recordedCall{time.Now(), n, method, params})
 	r.mu.Unlock()
 	switch method {
 	case "system.multicall":
@@ -367,7 +376,7 @@ func fakeObserved(t *testing.T, name string) observedProfile {
 	}
 	ctx := t.Context()
 	const id = "fake-profile"
-	recA, recB := &callRecorder{}, &callRecorder{}
+	recA, recB := &callRecorder{answers: p.initAnswers.Load}, &callRecorder{}
 	urlA, urlB := startRecorder(t, recA, bin), startRecorder(t, recB, bin)
 
 	var o observedProfile
@@ -375,15 +384,16 @@ func fakeObserved(t *testing.T, name string) observedProfile {
 	if _, err := c.Call(ctx, "init", value.String(urlA), value.String(id)); err != nil {
 		t.Fatal(err)
 	}
-	// The fake's own answer time: a callback started after the answer can
-	// reach the recorder before the client has read that answer.
-	answered := time.Unix(0, p.initAnswered.Load())
+	// Ordered by the fake's own count of answered inits, not by clocks: a
+	// callback started after the answer can reach the recorder before the
+	// client has read the answer, and a coarse wall clock (Windows) gives
+	// both one time.
 	time.Sleep(300 * time.Millisecond)
 	for _, cl := range recA.since(t0) {
 		if !slices.Contains(initCallbacks, cl.method) {
 			continue
 		}
-		if cl.at.Before(answered) {
+		if cl.answers == 0 {
 			o.beforeInit = append(o.beforeInit, cl.method)
 		} else {
 			o.afterInit = append(o.afterInit, cl.method)

@@ -131,9 +131,10 @@ type fakeProc struct {
 	// initDelay holds every init(url, id) this long before it answers;
 	// a process that calls back before answering registers first.
 	initDelay atomic.Int64
-	// initAnswered is when the last init(url, id) answered, in Unix
-	// nanoseconds: the line between calls before and after it.
-	initAnswered atomic.Int64
+	// initAnswers counts the init(url, id) calls answered. It is raised
+	// before the answer goes out and before any call after it starts, so a
+	// callback that reads it knows which side of the answer it is on.
+	initAnswers atomic.Int64
 	// hangup closes every connection without an answer once the request
 	// was read: the reply is lost.
 	hangup atomic.Bool
@@ -325,7 +326,7 @@ func (p *fakeProc) init(_ context.Context, params []value.Value) (value.Value, e
 		time.Sleep(time.Duration(d))
 	}
 	p.register(string(u), string(id))
-	p.initAnswered.Store(time.Now().UnixNano())
+	p.initAnswers.Add(1)
 	if len(p.prof.afterInit) > 0 {
 		go p.callBack(string(u), string(id), p.prof.afterInit)
 	}
