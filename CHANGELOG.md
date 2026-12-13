@@ -16,6 +16,11 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `make ccu-live` carries VirtualDevices as a third interface through every
+  phase, logs what the connection sees during an HMIPServer restart, and
+  runs `TestConnectionLiveHangingReceiver`: a callback receiver that
+  accepts and never answers, measured per interface with supervision off and
+  recovered from with supervision on (`HMRPC_LIVE_HANG`, default 10 min).
 - `hmrpc-capture -only cbprobe` records timed callback probes (half-known
   inventory, two URLs under one interface id, ping and deinit when never
   registered), and `-only noauth` a call without credentials. The corpus

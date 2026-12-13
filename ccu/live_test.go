@@ -31,6 +31,11 @@ import (
 // callbacks, stops and starts rfd and ReGaHss, restarts HMIPServer, inserts a
 // firewall rule it removes again. Never point it at a CCU in use.
 
+// liveNames are the interfaces of the main live connection. Restarting
+// HMIPServer takes HmIP-RF and VirtualDevices alike and leaves BidCos-RF
+// (phase "HMIPServer restarted").
+var liveNames = []string{"HmIP-RF", "BidCos-RF", "VirtualDevices"}
+
 // liveEnv is the configuration of the live run.
 type liveEnv struct {
 	host, ssh  string
@@ -149,6 +154,33 @@ func (w *liveWatch) none(t *testing.T, mark int, what string, pred func(Event) b
 	}
 }
 
+// timeline logs, relative to start, the events after mark that tell what
+// the connection saw: missed PONGs, losses, recovery attempts and stages,
+// completions.
+func (w *liveWatch) timeline(t *testing.T, mark int, start time.Time) {
+	t.Helper()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, e := range w.events[mark:] {
+		var at time.Time
+		switch v := e.(type) {
+		case PongMissed:
+			at = v.Time
+		case ConnectionLost:
+			at = v.Time
+		case RecoveryStageChanged:
+			at = v.Time
+		case RecoveryAttempted:
+			at = v.Time
+		case RecoveryCompleted:
+			at = v.Time
+		default:
+			continue
+		}
+		t.Logf("timeline +%s %T %s", at.Sub(start).Round(100*time.Millisecond), e, describe(e))
+	}
+}
+
 func lostOn(iface string) func(Event) bool {
 	return func(e Event) bool { l, ok := e.(ConnectionLost); return ok && l.Interface == iface }
 }
@@ -189,7 +221,7 @@ func liveConnection(t *testing.T, env liveEnv, name string, pol Policy) (*Connec
 	cfg := Config{
 		Name:       name,
 		Host:       env.host,
-		Interfaces: []Interface{{Name: "HmIP-RF"}, {Name: "BidCos-RF"}},
+		Interfaces: []Interface{{Name: "HmIP-RF"}, {Name: "BidCos-RF"}, {Name: "VirtualDevices"}},
 		Receiver:   r,
 		Handler:    callback.Unimplemented{},
 		Watcher:    w,
@@ -210,7 +242,7 @@ func liveConnection(t *testing.T, env liveEnv, name string, pol Policy) (*Connec
 			t.Errorf("Close: %v", err)
 		}
 	})
-	for _, n := range []string{"HmIP-RF", "BidCos-RF"} {
+	for _, n := range liveNames {
 		w.waitFor(t, 0, 2*time.Minute, n+" connected", func(e Event) bool {
 			s, ok := e.(StateChanged)
 			return ok && s.Interface == n && s.To == StateConnected
@@ -239,6 +271,10 @@ func TestConnectionLiveInducedFailures(t *testing.T) {
 		m := w.mark()
 		time.Sleep(4 * check)
 		w.none(t, m, "connection loss on a healthy CCU", anyLost)
+		w.none(t, m, "missed PONG on a healthy CCU", func(e Event) bool { _, ok := e.(PongMissed); return ok })
+		for _, n := range liveNames {
+			w.waitFor(t, m, time.Second, n+" PONG", func(e Event) bool { p, ok := e.(PongReceived); return ok && p.Interface == n })
+		}
 	})
 
 	t.Run("callbacks dropped by the firewall", func(t *testing.T) {
@@ -250,12 +286,14 @@ func TestConnectionLiveInducedFailures(t *testing.T) {
 				firewall(t, env, r, false)
 			}
 		}()
-		w.waitFor(t, m, 2*time.Minute, "HmIP-RF loss", lostOn("HmIP-RF"))
-		w.waitFor(t, m, 2*time.Minute, "BidCos-RF loss", lostOn("BidCos-RF"))
+		for _, n := range liveNames {
+			w.waitFor(t, m, 2*time.Minute, n+" loss", lostOn(n))
+		}
 		firewall(t, env, r, false)
 		removed = true
-		w.waitFor(t, m, 3*time.Minute, "HmIP-RF recovery", recoveredOn("HmIP-RF"))
-		w.waitFor(t, m, 3*time.Minute, "BidCos-RF recovery", recoveredOn("BidCos-RF"))
+		for _, n := range liveNames {
+			w.waitFor(t, m, 3*time.Minute, n+" recovery", recoveredOn(n))
+		}
 		settle(t, c, w, check)
 	})
 
@@ -273,14 +311,23 @@ func TestConnectionLiveInducedFailures(t *testing.T) {
 		started = true
 		w.waitFor(t, m, 4*time.Minute, "BidCos-RF recovery", recoveredOn("BidCos-RF"))
 		w.none(t, m, "HmIP-RF loss while rfd was down", lostOn("HmIP-RF"))
+		w.none(t, m, "VirtualDevices loss while rfd was down", lostOn("VirtualDevices"))
 		settle(t, c, w, check)
 	})
 
 	t.Run("HMIPServer restarted", func(t *testing.T) {
 		m := w.mark()
+		start := time.Now()
 		env.sh(t, "/etc/init.d/S62HMServer restart")
-		w.waitFor(t, m, 3*time.Minute, "HmIP-RF loss", lostOn("HmIP-RF"))
-		w.waitFor(t, m, 6*time.Minute, "HmIP-RF recovery", recoveredOn("HmIP-RF"))
+		t.Logf("restart command returned after %s", time.Since(start).Round(time.Millisecond))
+		for _, n := range []string{"HmIP-RF", "VirtualDevices"} {
+			w.waitFor(t, m, 3*time.Minute, n+" loss", lostOn(n))
+		}
+		for _, n := range []string{"HmIP-RF", "VirtualDevices"} {
+			w.waitFor(t, m, 6*time.Minute, n+" recovery", recoveredOn(n))
+		}
+		w.none(t, m, "BidCos-RF loss while HMIPServer restarted", lostOn("BidCos-RF"))
+		w.timeline(t, m, start)
 		settle(t, c, w, check)
 	})
 
