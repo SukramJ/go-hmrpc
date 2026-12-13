@@ -105,11 +105,14 @@ func NewMux(h Handler) *hmrpc.Mux {
 		}
 		return value.Nil{}, h.UpdateDevice(ctx, iface, addr, hint)
 	})
-	// replaceDevice must stay registered and listed: before using it, the
-	// open interface processes ask the client for system.listMethods and
-	// look for this name; without it a replaced device arrives as
-	// deleteDevices plus newDevices (OpenCCU-Base
-	// src/libhsscomm/HSSManager.cpp:256-266, :325).
+	// replaceDevice must stay registered and listed: in the exchange after
+	// init, rfd and hs485d ask the client for system.listMethods and send a
+	// recorded replacement as replaceDevice only when this name is listed,
+	// otherwise as deleteDevices plus newDevices (OpenCCU-Base
+	// src/libhsscomm/HSSManager.cpp:256-266, :325). rfd and hs485d send a
+	// replacement made while the client is registered as replaceDevice
+	// without that check (src/rfd/RFManager.cpp:788-794, :1400;
+	// src/hs485d/HS485Manager.cpp:107, :160-165).
 	m.Handle("replaceDevice", func(ctx context.Context, p []value.Value) (value.Value, error) {
 		if err := arity("replaceDevice", p, 3); err != nil {
 			return nil, err

@@ -1078,9 +1078,9 @@
   {
    "name": "searchDevices",
    "effect": "write",
-   "effect_note": "scans the wired bus and adds newly found devices; returns the count found",
+   "effect_note": "BidCos-Wired: scans the bus and adds the devices found that it does not know yet and can identify; returns the count added. On HmIP-RF the effect is not known",
    "resend_safe": true,
-   "notes": "Uncertain: classified write because the doc says it searches for new devices (src/hs485d/XmlRpcMethods.cpp:68); whether SearchDevices adds them to the device list was not read. A repeat should find no new devices; bus traffic each call.",
+   "notes": "hs485d adds the devices the discovery finds that it does not know yet and can identify (src/hs485d/HS485Manager.cpp:330-344, :353-355, :369-373), so a repeat adds nothing new; bus traffic each call. Effect and resend safety are hs485d's; HmIP-RF lists the method in its system.listMethods, with an effect not known.",
    "hs485d": {
     "registration": "src/hs485d/XmlRpcMethods.cpp:74, :659",
     "params": [],

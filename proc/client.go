@@ -441,7 +441,7 @@ func (p *Client) RemoveLink(ctx context.Context, sender, receiver string) error 
 
 // ActivateLinkParamset makes a channel act as if the link partner peer had
 // triggered it, with the long-press paramset when longPress is set
-// (rfd :567, hs485d :473).
+// (rfd :567; hs485d does not register it, :668).
 func (p *Client) ActivateLinkParamset(ctx context.Context, address, peer string, longPress bool) error {
 	return p.exec(ctx, "activateLinkParamset", value.String(address), value.String(peer), value.Bool(longPress))
 }

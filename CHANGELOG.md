@@ -36,6 +36,13 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Statements about BidCos-Wired and HmIP-Wired rest on hs485d's source or
+  are worded as accepted by configuration: the README no longer promises a
+  wire fixture for them, `docs/methods.md` says its arguments are rfd's
+  where hs485d reads fewer, `searchDevices` states hs485d's effect from
+  source, `ActivateLinkParamset` no longer cites a method hs485d does not
+  register, and the `replaceDevice` rule is scoped to the exchange after
+  `init`.
 - The callback documentation states from captures when each process calls
   back against its `init` answer, that HmIP-RF and VirtualDevices announce
   their whole inventory whatever `listDevices` returns, how each treats a

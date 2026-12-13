@@ -296,6 +296,9 @@ func renderMarkdown(entries []entry, rev string) []byte {
 	fmt.Fprintf(&b, "Every method the CCU interface processes serve, as `hmrpc.Methods()` returns it. "+
 		"Effect, resend safety and arguments are read from the open implementation in "+
 		"[OpenCCU-Base](https://github.com/OpenCCU/OpenCCU-Base) at `%s` (rfd for BidCos-RF, hs485d for BidCos-Wired); "+
+		"where both serve a method, the arguments listed are rfd's, and hs485d reads fewer for some "+
+		"(no `mode` in `getParamset` and `getValue`, no `rx_mode` in `putParamset` and `setValue`), reads a third one in `init` "+
+		"and ignores `replace_level` in `listReplaceableDevices`; "+
 		"which methods HmIP-RF and VirtualDevices serve is witnessed by their `system.listMethods` answers "+
 		"in the golden corpus (`hmrpctest/golden/xmlrpc`). A method only the HMIPServer serves has no open "+
 		"implementation, so its effect is *unknown* and it counts as not resend-safe. "+

@@ -204,9 +204,8 @@ const binrpcScheme = "xmlrpc_bin"
 // The TLS ports serve the same processes (docs/xmlrpc.md, "Wire facts").
 // CUxD is the add-on's own BIN-RPC server on port 8701, where the golden
 // corpus hmrpctest/golden/binrpc/CUxD was captured (docs/ccu.md, "Wire
-// facts"). HmIP-Wired has no
-// entry: its endpoint is not part of that configuration, so a consumer
-// names it.
+// facts"). HmIP-Wired has no entry: that configuration defines none, so a
+// consumer names a URL, which is accepted, not witnessed.
 var defaultEndpoints = map[string]defaultEndpoint{
 	"bidcos-rf":      {port: 2001, tlsPort: 42001},
 	"bidcos-wired":   {port: 2000, tlsPort: 42000},
