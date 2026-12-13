@@ -84,14 +84,18 @@ type Config struct {
 	// interface id. It must be a [receiver.ValidName] and unique per
 	// receiver.
 	Name string
-	// InstanceID keeps two processes registered with one CCU apart: the CCU
-	// keys its callback registrations by interface id, so two processes
-	// announcing the same id overwrite each other. Optional.
+	// InstanceID keeps two processes registered with one CCU apart: every
+	// client receives every client's PONG and tells its own by the
+	// interface id (docs/ccu.md, "Wire facts"), so two processes announcing
+	// the same id take each other's PONGs for their own. Optional.
 	InstanceID string
 	// InterfaceID builds the interface id announced in init for one
 	// interface. Nil takes [DefaultInterfaceID]. The id must be stable
-	// across restarts: deinit before init clears a registration by URL,
-	// and the id is what the CCU echoes back in every callback.
+	// across restarts: it is what the CCU echoes back in every callback,
+	// and rfd and hs485d key a registration by its callback URL and keep
+	// the id of the first init for that URL, so a new id takes effect only
+	// through the deinit that precedes every init (OpenCCU-Base
+	// src/libhsscomm/HSSManager.cpp:271-275, :346-347).
 	InterfaceID func(instanceID, name, iface string) string
 
 	// SystemType is the kind of system; the zero value is [SystemCCU].

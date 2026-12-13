@@ -102,8 +102,9 @@ type RecoveryPolicy struct {
 	// Negative turns jitter off.
 	Jitter float64
 	// Cooldown is the wait between a successful probe and the
-	// registration, so a process that has just come back finishes its own
-	// start-up first. Negative skips it.
+	// registration. It is an operating choice: that a process answering
+	// system.listMethods may still be starting up is not witnessed.
+	// Negative skips it.
 	Cooldown time.Duration
 	// HeartbeatInterval is how often a [StateFailed] interface gets one
 	// more attempt.

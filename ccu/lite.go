@@ -684,11 +684,11 @@ func (ic *iface) liteReadBack(ctx context.Context, st State, ever bool, attempt 
 	return 0, nil
 }
 
-// liteInventory runs the exchange an interface process runs after init:
+// liteInventory runs the exchange rfd and hs485d run after init:
 // it asks the handler which devices it knows (ListDevices, entries with
 // ADDRESS and VERSION) and announces with NewDevices every description
 // whose address the handler does not know or whose VERSION differs
-// (OpenCCU-Base src/libhsscomm/HSSManager.cpp:200-216). On a box nothing
+// (OpenCCU-Base src/libhsscomm/HSSManager.cpp:282-299). On a box nothing
 // else announces the devices an interface already has.
 func (ic *iface) liteInventory(ctx context.Context) error {
 	known, err := ic.c.cfg.Handler.ListDevices(ctx, ic.id)

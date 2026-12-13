@@ -216,9 +216,12 @@ func (ic *iface) check(ctx context.Context) loss {
 		}
 		missedNow = ic.missed
 	}
-	// A busy process may delay or drop a PONG while its events still
-	// arrive, so missing PONGs decide only when nothing else came in since
-	// the first of them was owed.
+	// rfd and hs485d send a PONG as an ordinary event through the client's
+	// queue, which drops its oldest entry when full (docs/ccu.md, "Wire
+	// facts"), so a PONG can be late or lost while events still arrive;
+	// for the other processes a PONG is not assumed more reliable. Missing
+	// PONGs therefore decide only when nothing else came in since the
+	// first of them was owed.
 	dead := pong && ic.missed >= sup.MissedPongs && !ic.lastCallback.After(ic.firstMissAt)
 	silent := now.Sub(ic.lastCallback)
 	ic.mu.Unlock()
@@ -314,9 +317,13 @@ func (ic *iface) register(ctx context.Context) error {
 	prev := ic.registeredURL
 	ic.mu.Unlock()
 	// An earlier run of this process may still be registered, under this
-	// URL or, when the advertised host moved, the previous one; without a
-	// deinit the process keeps both and delivers every event twice. A
-	// deinit of a URL that is not registered fails harmlessly.
+	// URL or, when the advertised host moved, the previous one. rfd and
+	// hs485d keep one registration per callback URL and deliver every
+	// event to each (OpenCCU-Base src/libhsscomm/HSSManager.cpp:104-117):
+	// a stale registration under the previous URL doubles every event, and
+	// one under this URL keeps its old interface id (:271-275). They
+	// accept a deinit of a URL they do not hold (:345-355); a deinit error
+	// is ignored here, whatever the process.
 	for _, u := range uniq(prev, cb) {
 		dctx, cancel := context.WithTimeout(ctx, ic.c.pol.CallTimeout)
 		if err := p.Deinit(dctx, u); err != nil && ctx.Err() == nil {
@@ -333,10 +340,17 @@ func (ic *iface) register(ctx context.Context) error {
 	if err := p.Init(ictx, cb, ic.id); err != nil {
 		// A reply lost after the request went out leaves open whether the
 		// process took the registration. A callback under this id since
-		// the request was sent settles it: a process calls back under the
-		// id init announced, and this id was announced by nothing else
-		// (an earlier registration under it was removed by the deinit
-		// above). Without that, the interface would cycle through
+		// the request was sent settles it: rfd and hs485d stamp every
+		// callback with the id init announced and ask the client for
+		// listDevices under it before init returns (OpenCCU-Base
+		// src/libhsscomm/HSSManager.cpp:271-282,
+		// src/libhsscomm/HSSXmlRpcEventDispatcher.cpp:27-28, :52); hs485d
+		// skips that call when its init gets a third argument
+		// (src/hs485d/XmlRpcMethods.cpp:504-505), which this connection
+		// does not send. For the other processes the golden callbacks show
+		// the id echoed, not the ordering. This id was announced by nothing
+		// else (an earlier registration under it was removed by the deinit
+		// above). Without this rule, the interface would cycle through
 		// recovery, and could end Failed, while its events flow.
 		if !errors.Is(err, hmrpc.ErrReplyLost) || !ic.callbackSince(sent) {
 			return fmt.Errorf("init: %w", err)

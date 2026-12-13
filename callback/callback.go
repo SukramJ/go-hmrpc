@@ -48,9 +48,9 @@ type Handler interface {
 	FirmwareUpdateStatusChanged(ctx context.Context, interfaceID, address string, status int) error
 	// ListDevices answers the interface process's request for the devices
 	// the client already knows. Each entry is a struct carrying ADDRESS and
-	// the integer VERSION; the process announces with newDevices every
+	// the integer VERSION; rfd and hs485d announce with newDevices every
 	// device whose address is missing or whose version differs (OpenCCU-Base
-	// src/libhsscomm/HSSManager.cpp:202-216).
+	// src/libhsscomm/HSSManager.cpp:282-299).
 	ListDevices(ctx context.Context, interfaceID string) ([]value.Value, error)
 	// Error reports an error of the interface process; code is negative
 	// like a fault code.
