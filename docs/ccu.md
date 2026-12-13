@@ -121,7 +121,7 @@ or `removed` (occulited `internal/rpcsub/rpcsub.go:433-479` at
    client for `listDevices` under it before `init` returns (OpenCCU-Base
    `src/libhsscomm/HSSManager.cpp:271-282`,
    `src/libhsscomm/HSSXmlRpcEventDispatcher.cpp:27-28`, `:52`); hs485d
-   skips that call when its `init` gets a third argument
+   skips that call when its `init` gets a true third argument
    (`src/hs485d/XmlRpcMethods.cpp:504-505`), which the connection does not
    send. HmIP-RF answers `init` before it calls back, VirtualDevices
    calls back before it answers ([callback.md](./callback.md), "Wire

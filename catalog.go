@@ -97,9 +97,10 @@ type MethodInfo struct {
 	ResendSafe bool
 	// Homegear reports that Homegear documents the method.
 	Homegear bool
-	// Params are the arguments the open implementation reads, in order.
-	// Where the HMIPServer serves the method too, it is not known to read
-	// the same ones.
+	// Params are the arguments the open implementation reads, in order:
+	// rfd's where rfd serves the method, which hs485d need not read alike
+	// (docs/methods.md). Where the HMIPServer serves the method too, it is
+	// not known to read the same ones.
 	Params []Param
 	// Source cites the open implementation, as path:line in OpenCCU-Base.
 	Source string

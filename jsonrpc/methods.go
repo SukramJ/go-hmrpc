@@ -628,8 +628,9 @@ type InterfaceEntry struct {
 	URL string `json:"url"`
 }
 
-// ListInterfaces enumerates all CCU interfaces currently registered on
-// the CCU. The return value includes both RF and wired interface adapters.
+// ListInterfaces enumerates the CCU's interfaces: every entry of its
+// interface list (OpenCCU-Base
+// src/webui/www/api/methods/interface/listinterfaces.tcl:18-29).
 //
 // Wire: Interface.listInterfaces (no params).
 func (c *Client) ListInterfaces(ctx context.Context) ([]InterfaceEntry, error) {

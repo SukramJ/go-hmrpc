@@ -74,7 +74,7 @@ is `src/hs485d/XmlRpcMethods.cpp`. Witnesses are files under
 | `SetLinkInfo` | `setLinkInfo(sender, receiver, name, description)` | — | rfd :458, hs485d :367 | — |
 | `AddLink`, `AddLinkWithInfo` | `addLink(sender, receiver[, name, description])` | — | rfd :431, :438-443, hs485d :341 | — |
 | `RemoveLink` | `removeLink(sender, receiver)` | — | rfd :504, hs485d :411 | — |
-| `ActivateLinkParamset` | `activateLinkParamset(address, peer, long_press)` | — | rfd :567, hs485d :473 | — |
+| `ActivateLinkParamset` | `activateLinkParamset(address, peer, long_press)` | — | rfd :567 (hs485d does not register it, :668) | — |
 | `SetTeam` | `setTeam(channel, team)` | — | rfd :840 | — |
 | `GetInstallMode` | `getInstallMode()` | `int` (seconds left) | rfd :663 | `*/getInstallMode` |
 | `SetInstallMode`, `…WithMode`, `…ForSerial` | `setInstallMode(on, seconds[, mode \| serial])` | — | rfd :610, :617, :625-638 | — |
