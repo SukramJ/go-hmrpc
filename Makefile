@@ -146,9 +146,9 @@ conformance-live: ## read-only conformance run against a live CCU: HMRPC_LIVE_CC
 	HMRPC_LIVE_CCU="$(HMRPC_LIVE_CCU)" HMRPC_LIVE_CRED="$(HMRPC_LIVE_CRED)" $(GO) test -count=1 -v -run TestConformanceLive ./hmrpctest
 
 .PHONY: ccu-live
-ccu-live: ## induced-failure run of ccu.Connection against a TEST CCU (changes its state!): HMRPC_LIVE_CCU=<host> HMRPC_LIVE_SSH=root@<host> [HMRPC_LIVE_CRED=<file>]
+ccu-live: ## induced-failure run of ccu.Connection against a TEST CCU (changes its state!): HMRPC_LIVE_CCU=<host> HMRPC_LIVE_SSH=root@<host> [HMRPC_LIVE_CRED=<file>] [HMRPC_LIVE_HANG=10m]
 	@test -n "$(HMRPC_LIVE_CCU)" -a -n "$(HMRPC_LIVE_SSH)" || { echo "set HMRPC_LIVE_CCU and HMRPC_LIVE_SSH"; exit 2; }
-	HMRPC_LIVE_CCU="$(HMRPC_LIVE_CCU)" HMRPC_LIVE_SSH="$(HMRPC_LIVE_SSH)" HMRPC_LIVE_CRED="$(HMRPC_LIVE_CRED)" $(GO) test -count=1 -v -timeout 60m -run 'TestConnectionLive' ./ccu
+	HMRPC_LIVE_CCU="$(HMRPC_LIVE_CCU)" HMRPC_LIVE_SSH="$(HMRPC_LIVE_SSH)" HMRPC_LIVE_CRED="$(HMRPC_LIVE_CRED)" HMRPC_LIVE_HANG="$(HMRPC_LIVE_HANG)" $(GO) test -count=1 -v -timeout 120m -run 'TestConnectionLive' ./ccu
 
 .PHONY: homegear-live
 homegear-live: ## ccu.Connection against a Homegear instance (registers a callback only): HMRPC_LIVE_HOMEGEAR=<host>
