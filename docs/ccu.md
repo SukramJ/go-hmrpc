@@ -255,8 +255,16 @@ delivered one at a time, in order.
 - **Unit tests** against a fake CCU (`ccu/fake_test.go`): checkrega.cgi,
   JSON-RPC and XML-RPC processes that keep registrations, answer `ping` with
   a PONG to every registered client, and can go down, forget registrations,
-  answer only with foreign PONGs or fall silent. Every guard has its bite
-  proof: removing the line it guards turns its test red.
+  answer only with foreign PONGs or fall silent. Each fake process follows a
+  profile of rfd, HmIP-RF, VirtualDevices or CUxD: the shape of its `ping`
+  answer, the PONG's address and whether events come inside
+  `system.multicall`, whether `system.listMethods` and `listDevices` come
+  before or after it answers `init` (`newDevices` and `setReadyConfig` are
+  not reproduced), and whether a second URL under one id replaces the first.
+  `TestFakeProfilesMatchTheGoldenCorpus` drives each fake process and
+  compares what it does with what the process did in the golden corpus.
+  Every guard has its bite proof: removing the line it guards turns its test
+  red.
 - **The live run** (`make ccu-live`, `ccu/live_test.go`,
   `ccu/live_variants_test.go`) against a test CCU on which any action is
   allowed. It induces failures over SSH and asserts the state sequence on
