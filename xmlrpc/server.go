@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 
 	hmrpc "sukramj.dev/go-hmrpc"
 	"sukramj.dev/go-hmrpc/value"
@@ -104,6 +105,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/xml; charset=ISO-8859-1")
+	// The length is always sent: net/http would switch an answer of more
+	// than about 2 KiB to chunked encoding, and rfd's and hs485d's client
+	// drops an answer without Content-length (OpenCCU-Base
+	// src/libXmlRpc/src/XmlRpcClient.cpp:507-510), so a listDevices answer
+	// of a few devices with their channels would count as failed and the process would
+	// announce nothing (src/libhsscomm/HSSManager.cpp:282).
+	w.Header().Set("Content-Length", strconv.Itoa(body.Len()))
 	w.WriteHeader(http.StatusOK)
 	if _, err := w.Write(body.Bytes()); err != nil {
 		s.logger.Debug("xmlrpc: write response", slog.String("remote", r.RemoteAddr), slog.Any("err", err))

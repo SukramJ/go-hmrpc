@@ -353,3 +353,35 @@ func TestServerDropsTheConnectionWhenTheHandlerAsksTo(t *testing.T) {
 		t.Fatalf("Call answered fault %v; want no answer", f)
 	}
 }
+
+// TestServerSendsContentLengthOnALargeAnswer pins the length header on an
+// answer large enough for net/http to chunk it otherwise: rfd's and
+// hs485d's client drops an answer without Content-length, so a long
+// listDevices answer would count as a failed call.
+func TestServerSendsContentLengthOnALargeAnswer(t *testing.T) {
+	p := newPair(t)
+	big := make(value.Array, 0, 200)
+	for i := range 200 {
+		big = append(big, value.Struct{Members: []value.Member{
+			{Name: "ADDRESS", Value: value.String(fmt.Sprintf("ABC%07d", i))}, {Name: "VERSION", Value: value.Int(1)},
+		}})
+	}
+	p.mux.Handle("listDevices", func(context.Context, []value.Value) (value.Value, error) { return big, nil })
+	resp, err := http.Post(p.srv.URL, "text/xml", strings.NewReader(
+		`<?xml version="1.0"?><methodCall><methodName>listDevices</methodName><params><param><value>id</value></param></params></methodCall>`,
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(body) < 8<<10 {
+		t.Fatalf("answer of %d bytes is too small to be chunked", len(body))
+	}
+	if resp.ContentLength != int64(len(body)) || len(resp.TransferEncoding) != 0 {
+		t.Fatalf("Content-Length %d, Transfer-Encoding %v, body %d bytes", resp.ContentLength, resp.TransferEncoding, len(body))
+	}
+}

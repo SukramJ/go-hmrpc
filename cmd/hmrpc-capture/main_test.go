@@ -375,7 +375,7 @@ func TestLimitPerMethodKeepsTheFirstOfEach(t *testing.T) {
 		in = append(in, &Exchange{Method: "event"})
 	}
 	in = append(in, &Exchange{Method: "newDevices"})
-	out := limitPerMethod(in)
+	out := limitPerMethod("", in)
 	if len(out) != perMethodLimit+1 || out[0].Name != "event" || out[1].Name != "event_2" || out[len(out)-1].Name != "newDevices" {
 		names := make([]string, len(out))
 		for i, e := range out {
