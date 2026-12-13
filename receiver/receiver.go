@@ -121,6 +121,8 @@ type Receiver struct {
 	xmlrpcRequests   atomic.Int64
 	xmlrpcUnroutable atomic.Int64
 	binrpcCalls      atomic.Int64
+	// batches numbers the requests served, for [hmrpc.Batch].
+	batches          atomic.Uint64
 	binrpcUnroutable atomic.Int64
 	requestLimit     int64
 }
@@ -467,3 +469,6 @@ func (r *Receiver) Stats() Stats {
 	}
 	return s
 }
+
+// nextBatch returns the batch id of the next request.
+func (r *Receiver) nextBatch() uint64 { return r.batches.Add(1) }
