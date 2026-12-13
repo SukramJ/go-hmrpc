@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	hmrpc "sukramj.dev/go-hmrpc"
 	"sukramj.dev/go-hmrpc/xmlrpc"
 )
 
@@ -36,6 +37,8 @@ func (x xmlrpcRouter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	r.xmlrpcRequests.Add(1)
+	// One receipt per request, before its multicall is unrolled.
+	req = req.WithContext(hmrpc.StampReceipt(req.Context(), r.nextBatch))
 	rt := r.resolveXMLRPC(p)
 	if rt == nil {
 		r.xmlrpcUnroutable.Add(1)

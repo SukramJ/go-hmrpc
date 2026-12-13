@@ -16,6 +16,13 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `hmrpc.ReceivedAt` and `hmrpc.Batch` read, from a callback's context,
+  when the request carrying it arrived and which request it came in: every
+  sub-call of one `system.multicall` shares both. The receiver stamps them
+  for XML-RPC and BIN-RPC, `hmrpc.Mux` for a request that arrives without
+  one, and an openccu-lite connection passes on the box's `TS` and `Batch`.
+  `hmrpc.WithReceipt` and `hmrpc.StampReceipt` set them on another receive
+  path (#49).
 - `make ccu-live` carries VirtualDevices as a third interface through every
   phase, logs what the connection sees during an HMIPServer restart, and
   runs `TestConnectionLiveHangingReceiver`: a callback receiver that

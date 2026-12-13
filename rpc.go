@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"sukramj.dev/go-hmrpc/value"
 )
@@ -54,11 +55,14 @@ const FaultMethodNotFound FaultCode = -32601
 // Mux is a [Handler] that dispatches by method name. A new Mux serves the
 // introspection methods system.listMethods, system.methodHelp and
 // system.methodSignature, and system.multicall, which runs each sub-call
-// through the Mux itself. Safe for concurrent use.
+// through the Mux itself. A request that arrives without a receipt
+// ([WithReceipt]) is stamped with one before it is dispatched, so the
+// sub-calls of a system.multicall share it. Safe for concurrent use.
 type Mux struct {
 	mu       sync.RWMutex
 	methods  map[string]MethodFunc
 	fallback Handler
+	batches  atomic.Uint64
 }
 
 // NewMux returns a Mux with the system methods registered.
@@ -111,6 +115,7 @@ func (m *Mux) Methods() []string {
 
 // ServeRPC implements [Handler].
 func (m *Mux) ServeRPC(ctx context.Context, method string, params []value.Value) (value.Value, error) {
+	ctx = StampReceipt(ctx, m.nextBatch)
 	m.mu.RLock()
 	fn, ok := m.methods[method]
 	fallback := m.fallback
@@ -124,6 +129,8 @@ func (m *Mux) ServeRPC(ctx context.Context, method string, params []value.Value)
 		return nil, &Fault{Code: FaultMethodNotFound, Message: "method not found: " + method}
 	}
 }
+
+func (m *Mux) nextBatch() uint64 { return m.batches.Add(1) }
 
 func (m *Mux) listMethods(context.Context, []value.Value) (value.Value, error) {
 	names := m.Methods()

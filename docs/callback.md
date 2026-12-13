@@ -37,6 +37,28 @@ application's.
 
 A call with the wrong number of parameters is answered with fault -1.
 
+## Receive time and batch
+
+A handler reads when the request carrying its call arrived and which
+request it was from the call's context: `hmrpc.ReceivedAt(ctx)` and
+`hmrpc.Batch(ctx)`. rfd and hs485d send the events queued for a client as
+one `system.multicall` (OpenCCU-Base
+`src/libhsscomm/HSSXmlRpcEventDispatcher.cpp:39-70`,
+`src/libelvutils/Actor.cpp:62-76`), which reaches the handler as one call
+per sub-call; every sub-call of one request carries the same time and
+batch id, so a consumer can stamp the values that came together with one
+time.
+
+| Path | Receive time | Batch |
+| --- | --- | --- |
+| `receiver` (XML-RPC and BIN-RPC) | when the request was taken, before it is unrolled | per receiver, counting up from 1 |
+| `hmrpc.Mux` served directly, without a receipt on the context | when `ServeRPC` was entered for the request | per `Mux` |
+| openccu-lite (`ccu` with `SystemLite`) | the event's `TS`, the box's receive time, also for events replayed after a reconnect | the event's `Batch` |
+| anywhere else | `ok == false` | `ok == false` |
+
+A zero time or batch reads as absent (`ok == false`); a context stamped so is not stamped again. `hmrpc.WithReceipt` stamps one, for a
+test or another receive path.
+
 ## ReGaHss as a callback receiver
 
 ReGaHss, the CCU's own logic layer, serves the callback interface on its

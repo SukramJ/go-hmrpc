@@ -8,6 +8,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	hmrpc "sukramj.dev/go-hmrpc"
 	"sukramj.dev/go-hmrpc/value"
@@ -267,5 +268,62 @@ func TestMuxMulticallDropsTheBatchWhenASubCallDrops(t *testing.T) {
 		[]value.Value{value.Array{call("ok"), call("gone"), call("ok")}})
 	if !errors.Is(err, hmrpc.ErrDropConnection) {
 		t.Fatalf("multicall = %v; want hmrpc.ErrDropConnection", err)
+	}
+}
+
+// A Mux served without a receipt stamps one per request: the sub-calls of a
+// multicall share it, the next request gets another batch id.
+func TestMuxStampsOneReceiptPerRequest(t *testing.T) {
+	m := hmrpc.NewMux()
+	type seen struct {
+		at    time.Time
+		batch uint64
+	}
+	var got []seen
+	m.Handle("event", func(ctx context.Context, _ []value.Value) (value.Value, error) {
+		at, ok1 := hmrpc.ReceivedAt(ctx)
+		b, ok2 := hmrpc.Batch(ctx)
+		if !ok1 || !ok2 {
+			t.Fatalf("no receipt in a served call")
+		}
+		got = append(got, seen{at, b})
+		return nil, nil
+	})
+	batch := value.Array{call("event"), call("event"), call("event")}
+	for range 2 {
+		if _, err := m.ServeRPC(context.Background(), "system.multicall", []value.Value{batch}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(got) != 6 || got[1] != got[0] || got[2] != got[0] || got[4] != got[3] || got[5] != got[3] || got[0].batch == got[3].batch {
+		t.Fatalf("receipts %+v", got)
+	}
+	// A receipt the caller stamped is kept.
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	got = nil
+	if _, err := m.ServeRPC(hmrpc.WithReceipt(context.Background(), at, 42), "event", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got[0] != (seen{at, 42}) {
+		t.Fatalf("stamped receipt replaced: %+v", got[0])
+	}
+}
+
+// Outside a receive path neither is known; a zero time or batch reads as
+// absent.
+func TestReceiptAbsentOutsideAReceivePath(t *testing.T) {
+	ctx := context.Background()
+	if _, ok := hmrpc.ReceivedAt(ctx); ok {
+		t.Error("ReceivedAt ok on a bare context")
+	}
+	if _, ok := hmrpc.Batch(ctx); ok {
+		t.Error("Batch ok on a bare context")
+	}
+	ctx = hmrpc.WithReceipt(ctx, time.Time{}, 0)
+	if _, ok := hmrpc.ReceivedAt(ctx); ok {
+		t.Error("ReceivedAt ok for a zero time")
+	}
+	if _, ok := hmrpc.Batch(ctx); ok {
+		t.Error("Batch ok for a zero batch")
 	}
 }
