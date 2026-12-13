@@ -50,7 +50,9 @@ type Handler interface {
 	// the client already knows. Each entry is a struct carrying ADDRESS and
 	// the integer VERSION; rfd and hs485d announce with newDevices every
 	// device whose address is missing or whose version differs (OpenCCU-Base
-	// src/libhsscomm/HSSManager.cpp:282-299).
+	// src/libhsscomm/HSSManager.cpp:282-306). HmIP-RF and VirtualDevices
+	// announce their whole inventory whatever the answer holds (the probe
+	// rounds of the golden corpus).
 	ListDevices(ctx context.Context, interfaceID string) ([]value.Value, error)
 	// Error reports an error of the interface process; code is negative
 	// like a fault code.
@@ -114,9 +116,8 @@ func NewMux(h Handler) *hmrpc.Mux {
 		}
 		return value.Nil{}, h.ReplaceDevice(ctx, lenientString(p[0]), lenientString(p[1]), lenientString(p[2]))
 	})
-	// The HmIP server sends firmwareUpdateStatusChanged to every registered
-	// client, and counts an unknown-method fault against the client like any
-	// other, so the method has to exist.
+	// firmwareUpdateStatusChanged is served so that a process sending it
+	// gets no unknown-method fault; no capture holds the call.
 	m.Handle("firmwareUpdateStatusChanged", func(ctx context.Context, p []value.Value) (value.Value, error) {
 		if err := arity("firmwareUpdateStatusChanged", p, 3); err != nil {
 			return nil, err
@@ -127,18 +128,16 @@ func NewMux(h Handler) *hmrpc.Mux {
 		}
 		return value.Nil{}, h.FirmwareUpdateStatusChanged(ctx, lenientString(p[0]), lenientString(p[1]), status)
 	})
-	// The HmIP server calls setReadyConfig(interface_id, address) once per
-	// new device with channels after newDevices and ignores the result, but a
-	// fault ends the loop for every device after it. The answer is true, not
-	// nil: the server cannot read a nil followed by another value.
+	// VirtualDevices calls setReadyConfig(interface_id, address) once per
+	// device after newDevices, at every registration, and the golden corpus
+	// holds the answer true it accepted.
 	m.Handle("setReadyConfig", func(_ context.Context, p []value.Value) (value.Value, error) {
 		if err := arity("setReadyConfig", p, 2); err != nil {
 			return nil, err
 		}
 		return value.Bool(true), nil
 	})
-	// error never fails: the interface process expects no answer, and a fault
-	// here would only count against the client.
+	// error never returns a fault; no capture holds the call.
 	m.Handle("error", func(ctx context.Context, p []value.Value) (value.Value, error) {
 		if err := arity("error", p, 3); err != nil {
 			return nil, err

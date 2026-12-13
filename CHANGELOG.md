@@ -6,6 +6,31 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- The XML-RPC server sends `Content-Length` on every answer. An answer of
+  more than about 2 KiB went out chunked, which rfd's and hs485d's client
+  drops: a `listDevices` answer listing a few devices with their channels
+  counted as a failed call, so rfd neither announced the devices the
+  client lacked nor removed those it no longer has.
+
+### Added
+
+- `hmrpc-capture -only cbprobe` records timed callback probes (half-known
+  inventory, two URLs under one interface id, ping and deinit when never
+  registered), and `-only noauth` a call without credentials. The corpus
+  holds both from a test CCU, and `hmrpctest.Exchange.AtMillis` carries a
+  probe exchange's time since its round's first `init`.
+
+### Changed
+
+- The callback documentation states from captures when each process calls
+  back against its `init` answer, that HmIP-RF and VirtualDevices announce
+  their whole inventory whatever `listDevices` returns, how each treats a
+  second URL under the same interface id, and that only VirtualDevices was
+  seen calling `setReadyConfig`; the `firmwareUpdateStatusChanged` and
+  `error` rows are marked not witnessed.
+
 ## [0.2.12] - 2026-12-13
 
 ### Changed

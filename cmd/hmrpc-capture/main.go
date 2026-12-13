@@ -79,7 +79,11 @@ type Exchange struct {
 	Request     string `json:"request"`
 	Response    string `json:"response"`
 	Error       string `json:"error,omitempty"`
-	req, resp   []byte
+	// AtMillis is set by the callback probes only: milliseconds from the
+	// round's first init request to the arrival of a callback request, or
+	// to the arrival of a control call's answer.
+	AtMillis  *int64 `json:"at_ms,omitempty"`
+	req, resp []byte
 }
 
 type recorder struct {
@@ -196,7 +200,7 @@ func main() {
 	cred := flag.String("cred", "", "file with CCU_USER= and CCU_PASS= lines")
 	out := flag.String("out", "hmrpctest/golden", "fixture directory")
 	ca := flag.String("ca", "", "PEM file with the CCU's HTTPS certificate (needed for json)")
-	only := flag.String("only", "xml,json", "comma-separated parts to capture: xml, bin (CUxD), json, callback (registers with init, sends ping, deregisters), cuxdwrite (with callback: switches the virtual CUxD test devices and back), write (switches the sanctioned channel on and off), tls (system.listMethods on the TLS ports and on ReGaHss's XML-RPC port; needs -ca), rega (read-only scripts through /tclrega.exe), or lite alone (an openccu-lite box; -cred names its token file)")
+	only := flag.String("only", "xml,json", "comma-separated parts to capture: xml, bin (CUxD), json, callback (registers with init, sends ping, deregisters), cuxdwrite (with callback: switches the virtual CUxD test devices and back), write (switches the sanctioned channel on and off), tls (system.listMethods on the TLS ports and on ReGaHss's XML-RPC port; needs -ca), rega (read-only scripts through /tclrega.exe), cbprobe (callback probes: half-known inventory, two URLs under one id, ping and deinit unregistered; timed), noauth (system.listMethods without credentials), or lite alone (an openccu-lite box; -cred names its token file)")
 	flag.Parse()
 	if *ca != "" {
 		t, err := caTransport(*ca)
@@ -284,6 +288,19 @@ func capture(host, credFile, outDir, only string) error {
 		if err != nil {
 			return err
 		}
+	}
+	probeTargets := []cbTarget{
+		{"BidCoS-RF", "http://" + host + ":2001/", false, false},
+		{"HmIP-RF", "http://" + host + ":2010/", false, false},
+		{"VirtualDevices", "http://" + host + ":9292/groups", false, false},
+	}
+	if on("cbprobe") {
+		if err := r.callbackProbes(host, probeTargets); err != nil {
+			return err
+		}
+	}
+	if on("noauth") {
+		r.noAuth(probeTargets)
 	}
 	if on("write") {
 		r.writeSwitch("http://" + host + ":2010/")

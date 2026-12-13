@@ -111,6 +111,9 @@ type cbRecorder struct {
 	callback.Unimplemented
 	r    *run
 	last atomic.Int64
+	// known is the listDevices answer: the devices this receiver claims to
+	// know already. Empty unless a probe round sets it.
+	known []value.Value
 }
 
 func (h *cbRecorder) touch() { h.last.Store(time.Now().UnixNano()) }
@@ -144,7 +147,10 @@ func (h *cbRecorder) NewDevices(_ context.Context, _ string, d []value.Value) er
 
 func (h *cbRecorder) ListDevices(context.Context, string) ([]value.Value, error) {
 	h.touch()
-	return []value.Value{}, nil
+	if h.known == nil {
+		return []value.Value{}, nil
+	}
+	return h.known, nil
 }
 
 func (h *cbRecorder) addresses(as []string) error {
@@ -208,7 +214,7 @@ func (r *run) callbackRound(t cbTarget, local, rxProto string) {
 	var stop func() []*Exchange
 	if rxProto == "xmlrpc" {
 		url = fmt.Sprintf("http://%s:%d/", local, port)
-		stop = r.serveXML(ln, h)
+		stop = r.serveXML(ln, h, nil)
 	} else {
 		url = fmt.Sprintf("xmlrpc_bin://%s:%d", local, port)
 		stop = r.serveBin(ln, h)
@@ -242,7 +248,7 @@ func (r *run) callbackRound(t cbTarget, local, rxProto string) {
 	// init with the URL alone removes the registration again.
 	_ = call("deinit", "init", value.String(url))
 	h.waitQuiet(2*time.Second, 5*time.Second)
-	for _, e := range limitPerMethod(stop()) {
+	for _, e := range limitPerMethod("", stop()) {
 		e.Protocol, e.Target = "callback-"+rxProto, target
 		r.out = append(r.out, e)
 		fmt.Fprintf(os.Stderr, "%-16s %-15s %-32s %7d bytes\n", e.Protocol, target, e.Name, len(e.req))
@@ -284,8 +290,8 @@ func (r *run) cuxdWrites(t cbTarget, ctl func(context.Context, string, ...value.
 }
 
 // limitPerMethod keeps the first perMethodLimit exchanges of each method
-// and names them method, method_2, ….
-func limitPerMethod(in []*Exchange) []*Exchange {
+// and names them prefix+method, prefix+method_2, ….
+func limitPerMethod(prefix string, in []*Exchange) []*Exchange {
 	seen := map[string]int{}
 	var out []*Exchange
 	for _, e := range in {
@@ -294,9 +300,9 @@ func limitPerMethod(in []*Exchange) []*Exchange {
 		if n > perMethodLimit {
 			continue
 		}
-		e.Name = e.Method
+		e.Name = prefix + e.Method
 		if n > 1 {
-			e.Name = fmt.Sprintf("%s_%d", e.Method, n)
+			e.Name = fmt.Sprintf("%s%s_%d", prefix, e.Method, n)
 		}
 		out = append(out, e)
 	}
@@ -307,12 +313,17 @@ var methodNameTag = regexp.MustCompile(`<methodName>([^<]*)</methodName>`)
 
 // serveXML serves callbacks over XML-RPC and records each request and
 // answer; stop shuts the server down and returns the exchanges in arrival
-// order.
-func (r *run) serveXML(ln net.Listener, h *cbRecorder) (stop func() []*Exchange) {
+// order. With clock set, each exchange carries the time its request
+// arrived.
+func (r *run) serveXML(ln net.Listener, h *cbRecorder, clock func() *int64) (stop func() []*Exchange) {
 	srv := xmlrpc.NewServer(callback.NewMux(h))
 	var mu sync.Mutex
 	var got []*Exchange
 	hs := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		var at *int64
+		if clock != nil {
+			at = clock()
+		}
 		body, _ := io.ReadAll(io.LimitReader(req.Body, 64<<20))
 		req.Body = io.NopCloser(bytes.NewReader(body))
 		tw := &teeWriter{ResponseWriter: w}
@@ -322,7 +333,7 @@ func (r *run) serveXML(ln net.Listener, h *cbRecorder) (stop func() []*Exchange)
 			method = string(m[1])
 		}
 		mu.Lock()
-		got = append(got, &Exchange{Method: method, Status: tw.status(), ContentType: req.Header.Get("Content-Type"), req: body, resp: tw.buf.Bytes()})
+		got = append(got, &Exchange{Method: method, Status: tw.status(), ContentType: req.Header.Get("Content-Type"), AtMillis: at, req: body, resp: tw.buf.Bytes()})
 		mu.Unlock()
 	})}
 	go func() { _ = hs.Serve(ln) }()

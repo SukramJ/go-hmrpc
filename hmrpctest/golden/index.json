@@ -282,6 +282,61 @@
     "response": "callback-binrpc/VirtualDevices/not_binrpc_3.response"
   },
   {
+    "name": "half_listDevices",
+    "protocol": "callback-xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "listDevices",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "callback-xmlrpc/BidCoS-RF/half_listDevices.request",
+    "response": "callback-xmlrpc/BidCoS-RF/half_listDevices.response",
+    "at_ms": 20
+  },
+  {
+    "name": "half_newDevices",
+    "protocol": "callback-xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "newDevices",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "callback-xmlrpc/BidCoS-RF/half_newDevices.request",
+    "response": "callback-xmlrpc/BidCoS-RF/half_newDevices.response",
+    "at_ms": 34
+  },
+  {
+    "name": "half_system.listMethods",
+    "protocol": "callback-xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "system.listMethods",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "callback-xmlrpc/BidCoS-RF/half_system.listMethods.request",
+    "response": "callback-xmlrpc/BidCoS-RF/half_system.listMethods.response",
+    "at_ms": 8
+  },
+  {
+    "name": "half_system.multicall",
+    "protocol": "callback-xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "system.multicall",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "callback-xmlrpc/BidCoS-RF/half_system.multicall.request",
+    "response": "callback-xmlrpc/BidCoS-RF/half_system.multicall.response",
+    "at_ms": 34
+  },
+  {
+    "name": "half_system.multicall_2",
+    "protocol": "callback-xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "system.multicall",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "callback-xmlrpc/BidCoS-RF/half_system.multicall_2.request",
+    "response": "callback-xmlrpc/BidCoS-RF/half_system.multicall_2.response",
+    "at_ms": 860
+  },
+  {
     "name": "listDevices",
     "protocol": "callback-xmlrpc",
     "target": "BidCoS-RF",
@@ -332,6 +387,160 @@
     "response": "callback-xmlrpc/BidCoS-RF/system.multicall_2.response"
   },
   {
+    "name": "twourls_a_listDevices",
+    "protocol": "callback-xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "listDevices",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "callback-xmlrpc/BidCoS-RF/twourls_a_listDevices.request",
+    "response": "callback-xmlrpc/BidCoS-RF/twourls_a_listDevices.response",
+    "at_ms": 19
+  },
+  {
+    "name": "twourls_a_system.listMethods",
+    "protocol": "callback-xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "system.listMethods",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "callback-xmlrpc/BidCoS-RF/twourls_a_system.listMethods.request",
+    "response": "callback-xmlrpc/BidCoS-RF/twourls_a_system.listMethods.response",
+    "at_ms": 9
+  },
+  {
+    "name": "twourls_a_system.multicall",
+    "protocol": "callback-xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "system.multicall",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "callback-xmlrpc/BidCoS-RF/twourls_a_system.multicall.request",
+    "response": "callback-xmlrpc/BidCoS-RF/twourls_a_system.multicall.response",
+    "at_ms": 34
+  },
+  {
+    "name": "twourls_a_system.multicall_2",
+    "protocol": "callback-xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "system.multicall",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "callback-xmlrpc/BidCoS-RF/twourls_a_system.multicall_2.request",
+    "response": "callback-xmlrpc/BidCoS-RF/twourls_a_system.multicall_2.response",
+    "at_ms": 5355
+  },
+  {
+    "name": "twourls_a_system.multicall_3",
+    "protocol": "callback-xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "system.multicall",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "callback-xmlrpc/BidCoS-RF/twourls_a_system.multicall_3.request",
+    "response": "callback-xmlrpc/BidCoS-RF/twourls_a_system.multicall_3.response",
+    "at_ms": 7780
+  },
+  {
+    "name": "twourls_a_system.multicall_4",
+    "protocol": "callback-xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "system.multicall",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "callback-xmlrpc/BidCoS-RF/twourls_a_system.multicall_4.request",
+    "response": "callback-xmlrpc/BidCoS-RF/twourls_a_system.multicall_4.response",
+    "at_ms": 10919
+  },
+  {
+    "name": "twourls_b_listDevices",
+    "protocol": "callback-xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "listDevices",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "callback-xmlrpc/BidCoS-RF/twourls_b_listDevices.request",
+    "response": "callback-xmlrpc/BidCoS-RF/twourls_b_listDevices.response",
+    "at_ms": 3063
+  },
+  {
+    "name": "twourls_b_system.listMethods",
+    "protocol": "callback-xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "system.listMethods",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "callback-xmlrpc/BidCoS-RF/twourls_b_system.listMethods.request",
+    "response": "callback-xmlrpc/BidCoS-RF/twourls_b_system.listMethods.response",
+    "at_ms": 3053
+  },
+  {
+    "name": "twourls_b_system.multicall",
+    "protocol": "callback-xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "system.multicall",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "callback-xmlrpc/BidCoS-RF/twourls_b_system.multicall.request",
+    "response": "callback-xmlrpc/BidCoS-RF/twourls_b_system.multicall.response",
+    "at_ms": 3080
+  },
+  {
+    "name": "twourls_b_system.multicall_2",
+    "protocol": "callback-xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "system.multicall",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "callback-xmlrpc/BidCoS-RF/twourls_b_system.multicall_2.request",
+    "response": "callback-xmlrpc/BidCoS-RF/twourls_b_system.multicall_2.response",
+    "at_ms": 5355
+  },
+  {
+    "name": "twourls_b_system.multicall_3",
+    "protocol": "callback-xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "system.multicall",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "callback-xmlrpc/BidCoS-RF/twourls_b_system.multicall_3.request",
+    "response": "callback-xmlrpc/BidCoS-RF/twourls_b_system.multicall_3.response",
+    "at_ms": 7781
+  },
+  {
+    "name": "twourls_b_system.multicall_4",
+    "protocol": "callback-xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "system.multicall",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "callback-xmlrpc/BidCoS-RF/twourls_b_system.multicall_4.request",
+    "response": "callback-xmlrpc/BidCoS-RF/twourls_b_system.multicall_4.response",
+    "at_ms": 10919
+  },
+  {
+    "name": "twourls_b_system.multicall_5",
+    "protocol": "callback-xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "system.multicall",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "callback-xmlrpc/BidCoS-RF/twourls_b_system.multicall_5.request",
+    "response": "callback-xmlrpc/BidCoS-RF/twourls_b_system.multicall_5.response",
+    "at_ms": 18968
+  },
+  {
+    "name": "twourls_b_system.multicall_6",
+    "protocol": "callback-xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "system.multicall",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "callback-xmlrpc/BidCoS-RF/twourls_b_system.multicall_6.request",
+    "response": "callback-xmlrpc/BidCoS-RF/twourls_b_system.multicall_6.response",
+    "at_ms": 22779
+  },
+  {
     "name": "event",
     "protocol": "callback-xmlrpc",
     "target": "HmIP-RF",
@@ -339,6 +548,46 @@
     "status": 200,
     "request": "callback-xmlrpc/HmIP-RF/event.request",
     "response": "callback-xmlrpc/HmIP-RF/event.response"
+  },
+  {
+    "name": "half_event",
+    "protocol": "callback-xmlrpc",
+    "target": "HmIP-RF",
+    "method": "event",
+    "status": 200,
+    "request": "callback-xmlrpc/HmIP-RF/half_event.request",
+    "response": "callback-xmlrpc/HmIP-RF/half_event.response",
+    "at_ms": 3506
+  },
+  {
+    "name": "half_event_2",
+    "protocol": "callback-xmlrpc",
+    "target": "HmIP-RF",
+    "method": "event",
+    "status": 200,
+    "request": "callback-xmlrpc/HmIP-RF/half_event_2.request",
+    "response": "callback-xmlrpc/HmIP-RF/half_event_2.response",
+    "at_ms": 4176
+  },
+  {
+    "name": "half_listDevices",
+    "protocol": "callback-xmlrpc",
+    "target": "HmIP-RF",
+    "method": "listDevices",
+    "status": 200,
+    "request": "callback-xmlrpc/HmIP-RF/half_listDevices.request",
+    "response": "callback-xmlrpc/HmIP-RF/half_listDevices.response",
+    "at_ms": 14
+  },
+  {
+    "name": "half_newDevices",
+    "protocol": "callback-xmlrpc",
+    "target": "HmIP-RF",
+    "method": "newDevices",
+    "status": 200,
+    "request": "callback-xmlrpc/HmIP-RF/half_newDevices.request.gz",
+    "response": "callback-xmlrpc/HmIP-RF/half_newDevices.response",
+    "at_ms": 31
   },
   {
     "name": "listDevices",
@@ -359,6 +608,76 @@
     "response": "callback-xmlrpc/HmIP-RF/newDevices.response"
   },
   {
+    "name": "twourls_a_listDevices",
+    "protocol": "callback-xmlrpc",
+    "target": "HmIP-RF",
+    "method": "listDevices",
+    "status": 200,
+    "request": "callback-xmlrpc/HmIP-RF/twourls_a_listDevices.request",
+    "response": "callback-xmlrpc/HmIP-RF/twourls_a_listDevices.response",
+    "at_ms": 27
+  },
+  {
+    "name": "twourls_a_newDevices",
+    "protocol": "callback-xmlrpc",
+    "target": "HmIP-RF",
+    "method": "newDevices",
+    "status": 200,
+    "request": "callback-xmlrpc/HmIP-RF/twourls_a_newDevices.request.gz",
+    "response": "callback-xmlrpc/HmIP-RF/twourls_a_newDevices.response",
+    "at_ms": 60
+  },
+  {
+    "name": "twourls_b_event",
+    "protocol": "callback-xmlrpc",
+    "target": "HmIP-RF",
+    "method": "event",
+    "status": 200,
+    "request": "callback-xmlrpc/HmIP-RF/twourls_b_event.request",
+    "response": "callback-xmlrpc/HmIP-RF/twourls_b_event.response",
+    "at_ms": 6456
+  },
+  {
+    "name": "twourls_b_event_2",
+    "protocol": "callback-xmlrpc",
+    "target": "HmIP-RF",
+    "method": "event",
+    "status": 200,
+    "request": "callback-xmlrpc/HmIP-RF/twourls_b_event_2.request",
+    "response": "callback-xmlrpc/HmIP-RF/twourls_b_event_2.response",
+    "at_ms": 7910
+  },
+  {
+    "name": "twourls_b_event_3",
+    "protocol": "callback-xmlrpc",
+    "target": "HmIP-RF",
+    "method": "event",
+    "status": 200,
+    "request": "callback-xmlrpc/HmIP-RF/twourls_b_event_3.request",
+    "response": "callback-xmlrpc/HmIP-RF/twourls_b_event_3.response",
+    "at_ms": 16116
+  },
+  {
+    "name": "twourls_b_listDevices",
+    "protocol": "callback-xmlrpc",
+    "target": "HmIP-RF",
+    "method": "listDevices",
+    "status": 200,
+    "request": "callback-xmlrpc/HmIP-RF/twourls_b_listDevices.request",
+    "response": "callback-xmlrpc/HmIP-RF/twourls_b_listDevices.response",
+    "at_ms": 3239
+  },
+  {
+    "name": "twourls_b_newDevices",
+    "protocol": "callback-xmlrpc",
+    "target": "HmIP-RF",
+    "method": "newDevices",
+    "status": 200,
+    "request": "callback-xmlrpc/HmIP-RF/twourls_b_newDevices.request.gz",
+    "response": "callback-xmlrpc/HmIP-RF/twourls_b_newDevices.response",
+    "at_ms": 3250
+  },
+  {
     "name": "event",
     "protocol": "callback-xmlrpc",
     "target": "VirtualDevices",
@@ -375,6 +694,56 @@
     "status": 200,
     "request": "callback-xmlrpc/VirtualDevices/event_2.request",
     "response": "callback-xmlrpc/VirtualDevices/event_2.response"
+  },
+  {
+    "name": "half_event",
+    "protocol": "callback-xmlrpc",
+    "target": "VirtualDevices",
+    "method": "event",
+    "status": 200,
+    "request": "callback-xmlrpc/VirtualDevices/half_event.request",
+    "response": "callback-xmlrpc/VirtualDevices/half_event.response",
+    "at_ms": 83
+  },
+  {
+    "name": "half_listDevices",
+    "protocol": "callback-xmlrpc",
+    "target": "VirtualDevices",
+    "method": "listDevices",
+    "status": 200,
+    "request": "callback-xmlrpc/VirtualDevices/half_listDevices.request",
+    "response": "callback-xmlrpc/VirtualDevices/half_listDevices.response",
+    "at_ms": 15
+  },
+  {
+    "name": "half_newDevices",
+    "protocol": "callback-xmlrpc",
+    "target": "VirtualDevices",
+    "method": "newDevices",
+    "status": 200,
+    "request": "callback-xmlrpc/VirtualDevices/half_newDevices.request",
+    "response": "callback-xmlrpc/VirtualDevices/half_newDevices.response",
+    "at_ms": 25
+  },
+  {
+    "name": "half_setReadyConfig",
+    "protocol": "callback-xmlrpc",
+    "target": "VirtualDevices",
+    "method": "setReadyConfig",
+    "status": 200,
+    "request": "callback-xmlrpc/VirtualDevices/half_setReadyConfig.request",
+    "response": "callback-xmlrpc/VirtualDevices/half_setReadyConfig.response",
+    "at_ms": 39
+  },
+  {
+    "name": "half_setReadyConfig_2",
+    "protocol": "callback-xmlrpc",
+    "target": "VirtualDevices",
+    "method": "setReadyConfig",
+    "status": 200,
+    "request": "callback-xmlrpc/VirtualDevices/half_setReadyConfig_2.request",
+    "response": "callback-xmlrpc/VirtualDevices/half_setReadyConfig_2.response",
+    "at_ms": 45
   },
   {
     "name": "listDevices",
@@ -411,6 +780,136 @@
     "status": 200,
     "request": "callback-xmlrpc/VirtualDevices/setReadyConfig_2.request",
     "response": "callback-xmlrpc/VirtualDevices/setReadyConfig_2.response"
+  },
+  {
+    "name": "twourls_a_listDevices",
+    "protocol": "callback-xmlrpc",
+    "target": "VirtualDevices",
+    "method": "listDevices",
+    "status": 200,
+    "request": "callback-xmlrpc/VirtualDevices/twourls_a_listDevices.request",
+    "response": "callback-xmlrpc/VirtualDevices/twourls_a_listDevices.response",
+    "at_ms": 19
+  },
+  {
+    "name": "twourls_a_newDevices",
+    "protocol": "callback-xmlrpc",
+    "target": "VirtualDevices",
+    "method": "newDevices",
+    "status": 200,
+    "request": "callback-xmlrpc/VirtualDevices/twourls_a_newDevices.request",
+    "response": "callback-xmlrpc/VirtualDevices/twourls_a_newDevices.response",
+    "at_ms": 29
+  },
+  {
+    "name": "twourls_a_setReadyConfig",
+    "protocol": "callback-xmlrpc",
+    "target": "VirtualDevices",
+    "method": "setReadyConfig",
+    "status": 200,
+    "request": "callback-xmlrpc/VirtualDevices/twourls_a_setReadyConfig.request",
+    "response": "callback-xmlrpc/VirtualDevices/twourls_a_setReadyConfig.response",
+    "at_ms": 40
+  },
+  {
+    "name": "twourls_a_setReadyConfig_2",
+    "protocol": "callback-xmlrpc",
+    "target": "VirtualDevices",
+    "method": "setReadyConfig",
+    "status": 200,
+    "request": "callback-xmlrpc/VirtualDevices/twourls_a_setReadyConfig_2.request",
+    "response": "callback-xmlrpc/VirtualDevices/twourls_a_setReadyConfig_2.response",
+    "at_ms": 45
+  },
+  {
+    "name": "twourls_b_event",
+    "protocol": "callback-xmlrpc",
+    "target": "VirtualDevices",
+    "method": "event",
+    "status": 200,
+    "request": "callback-xmlrpc/VirtualDevices/twourls_b_event.request",
+    "response": "callback-xmlrpc/VirtualDevices/twourls_b_event.response",
+    "at_ms": 6132
+  },
+  {
+    "name": "twourls_b_event_2",
+    "protocol": "callback-xmlrpc",
+    "target": "VirtualDevices",
+    "method": "event",
+    "status": 200,
+    "request": "callback-xmlrpc/VirtualDevices/twourls_b_event_2.request",
+    "response": "callback-xmlrpc/VirtualDevices/twourls_b_event_2.response",
+    "at_ms": 7790
+  },
+  {
+    "name": "twourls_b_event_3",
+    "protocol": "callback-xmlrpc",
+    "target": "VirtualDevices",
+    "method": "event",
+    "status": 200,
+    "request": "callback-xmlrpc/VirtualDevices/twourls_b_event_3.request",
+    "response": "callback-xmlrpc/VirtualDevices/twourls_b_event_3.response",
+    "at_ms": 15985
+  },
+  {
+    "name": "twourls_b_event_4",
+    "protocol": "callback-xmlrpc",
+    "target": "VirtualDevices",
+    "method": "event",
+    "status": 200,
+    "request": "callback-xmlrpc/VirtualDevices/twourls_b_event_4.request",
+    "response": "callback-xmlrpc/VirtualDevices/twourls_b_event_4.response",
+    "at_ms": 19780
+  },
+  {
+    "name": "twourls_b_event_5",
+    "protocol": "callback-xmlrpc",
+    "target": "VirtualDevices",
+    "method": "event",
+    "status": 200,
+    "request": "callback-xmlrpc/VirtualDevices/twourls_b_event_5.request",
+    "response": "callback-xmlrpc/VirtualDevices/twourls_b_event_5.response",
+    "at_ms": 22859
+  },
+  {
+    "name": "twourls_b_listDevices",
+    "protocol": "callback-xmlrpc",
+    "target": "VirtualDevices",
+    "method": "listDevices",
+    "status": 200,
+    "request": "callback-xmlrpc/VirtualDevices/twourls_b_listDevices.request",
+    "response": "callback-xmlrpc/VirtualDevices/twourls_b_listDevices.response",
+    "at_ms": 3076
+  },
+  {
+    "name": "twourls_b_newDevices",
+    "protocol": "callback-xmlrpc",
+    "target": "VirtualDevices",
+    "method": "newDevices",
+    "status": 200,
+    "request": "callback-xmlrpc/VirtualDevices/twourls_b_newDevices.request",
+    "response": "callback-xmlrpc/VirtualDevices/twourls_b_newDevices.response",
+    "at_ms": 3085
+  },
+  {
+    "name": "twourls_b_setReadyConfig",
+    "protocol": "callback-xmlrpc",
+    "target": "VirtualDevices",
+    "method": "setReadyConfig",
+    "status": 200,
+    "request": "callback-xmlrpc/VirtualDevices/twourls_b_setReadyConfig.request",
+    "response": "callback-xmlrpc/VirtualDevices/twourls_b_setReadyConfig.response",
+    "at_ms": 3097
+  },
+  {
+    "name": "twourls_b_setReadyConfig_2",
+    "protocol": "callback-xmlrpc",
+    "target": "VirtualDevices",
+    "method": "setReadyConfig",
+    "status": 200,
+    "request": "callback-xmlrpc/VirtualDevices/twourls_b_setReadyConfig_2.request",
+    "response": "callback-xmlrpc/VirtualDevices/twourls_b_setReadyConfig_2.response",
+    "at_ms": 3102
   },
   {
     "name": "CCU.getVersion",
@@ -1000,6 +1499,28 @@
     "response": "xmlrpc/BidCoS-RF/getVersion.response"
   },
   {
+    "name": "half_deinit",
+    "protocol": "xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "init",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "xmlrpc/BidCoS-RF/half_deinit.request",
+    "response": "xmlrpc/BidCoS-RF/half_deinit.response",
+    "at_ms": 6065
+  },
+  {
+    "name": "half_init",
+    "protocol": "xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "init",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "xmlrpc/BidCoS-RF/half_init.request",
+    "response": "xmlrpc/BidCoS-RF/half_init.response",
+    "at_ms": 28
+  },
+  {
     "name": "init_binrpc",
     "protocol": "xmlrpc",
     "target": "BidCoS-RF",
@@ -1040,6 +1561,17 @@
     "response": "xmlrpc/BidCoS-RF/listDevices.response"
   },
   {
+    "name": "noauth_system.listMethods",
+    "protocol": "xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "system.listMethods",
+    "status": 401,
+    "content_type": "text/html",
+    "request": "xmlrpc/BidCoS-RF/noauth_system.listMethods.request",
+    "response": "xmlrpc/BidCoS-RF/noauth_system.listMethods.response",
+    "error": "authentication failed"
+  },
+  {
     "name": "ping_binrpc",
     "protocol": "xmlrpc",
     "target": "BidCoS-RF",
@@ -1078,6 +1610,94 @@
     "content_type": "text/xml; charset=iso-8859-1",
     "request": "xmlrpc/BidCoS-RF/system.listMethods_tls.request",
     "response": "xmlrpc/BidCoS-RF/system.listMethods_tls.response"
+  },
+  {
+    "name": "twourls_deinit_a",
+    "protocol": "xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "init",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "xmlrpc/BidCoS-RF/twourls_deinit_a.request",
+    "response": "xmlrpc/BidCoS-RF/twourls_deinit_a.response",
+    "at_ms": 15946
+  },
+  {
+    "name": "twourls_deinit_b",
+    "protocol": "xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "init",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "xmlrpc/BidCoS-RF/twourls_deinit_b.request",
+    "response": "xmlrpc/BidCoS-RF/twourls_deinit_b.response",
+    "at_ms": 27811
+  },
+  {
+    "name": "twourls_init_a",
+    "protocol": "xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "init",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "xmlrpc/BidCoS-RF/twourls_init_a.request",
+    "response": "xmlrpc/BidCoS-RF/twourls_init_a.response",
+    "at_ms": 29
+  },
+  {
+    "name": "twourls_init_b",
+    "protocol": "xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "init",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "xmlrpc/BidCoS-RF/twourls_init_b.request",
+    "response": "xmlrpc/BidCoS-RF/twourls_init_b.response",
+    "at_ms": 3074
+  },
+  {
+    "name": "twourls_ping",
+    "protocol": "xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "ping",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "xmlrpc/BidCoS-RF/twourls_ping.request",
+    "response": "xmlrpc/BidCoS-RF/twourls_ping.response",
+    "at_ms": 10916
+  },
+  {
+    "name": "twourls_ping_after_deinit_a",
+    "protocol": "xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "ping",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "xmlrpc/BidCoS-RF/twourls_ping_after_deinit_a.request",
+    "response": "xmlrpc/BidCoS-RF/twourls_ping_after_deinit_a.response",
+    "at_ms": 18966
+  },
+  {
+    "name": "unregistered_deinit",
+    "protocol": "xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "init",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "xmlrpc/BidCoS-RF/unregistered_deinit.request",
+    "response": "xmlrpc/BidCoS-RF/unregistered_deinit.response",
+    "at_ms": 12
+  },
+  {
+    "name": "unregistered_ping",
+    "protocol": "xmlrpc",
+    "target": "BidCoS-RF",
+    "method": "ping",
+    "status": 200,
+    "content_type": "text/xml; charset=iso-8859-1",
+    "request": "xmlrpc/BidCoS-RF/unregistered_ping.request",
+    "response": "xmlrpc/BidCoS-RF/unregistered_ping.response",
+    "at_ms": 7
   },
   {
     "name": "deinit_binrpc",
@@ -1208,6 +1828,26 @@
     "response": "xmlrpc/HmIP-RF/getVersion.response"
   },
   {
+    "name": "half_deinit",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "init",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/half_deinit.request",
+    "response": "xmlrpc/HmIP-RF/half_deinit.response",
+    "at_ms": 9257
+  },
+  {
+    "name": "half_init",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "init",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/half_init.request",
+    "response": "xmlrpc/HmIP-RF/half_init.response",
+    "at_ms": 5
+  },
+  {
     "name": "init_binrpc",
     "protocol": "xmlrpc",
     "target": "HmIP-RF",
@@ -1233,6 +1873,17 @@
     "status": 200,
     "request": "xmlrpc/HmIP-RF/listDevices.request",
     "response": "xmlrpc/HmIP-RF/listDevices.response.gz"
+  },
+  {
+    "name": "noauth_system.listMethods",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "system.listMethods",
+    "status": 401,
+    "content_type": "text/html",
+    "request": "xmlrpc/HmIP-RF/noauth_system.listMethods.request",
+    "response": "xmlrpc/HmIP-RF/noauth_system.listMethods.response",
+    "error": "authentication failed"
   },
   {
     "name": "ping_binrpc",
@@ -1288,6 +1939,86 @@
     "status": 200,
     "request": "xmlrpc/HmIP-RF/system.multicall_valid.request",
     "response": "xmlrpc/HmIP-RF/system.multicall_valid.response"
+  },
+  {
+    "name": "twourls_deinit_a",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "init",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/twourls_deinit_a.request",
+    "response": "xmlrpc/HmIP-RF/twourls_deinit_a.response",
+    "at_ms": 13092
+  },
+  {
+    "name": "twourls_deinit_b",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "init",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/twourls_deinit_b.request",
+    "response": "xmlrpc/HmIP-RF/twourls_deinit_b.response",
+    "at_ms": 21148
+  },
+  {
+    "name": "twourls_init_a",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "init",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/twourls_init_a.request",
+    "response": "xmlrpc/HmIP-RF/twourls_init_a.response",
+    "at_ms": 13
+  },
+  {
+    "name": "twourls_init_b",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "init",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/twourls_init_b.request",
+    "response": "xmlrpc/HmIP-RF/twourls_init_b.response",
+    "at_ms": 3233
+  },
+  {
+    "name": "twourls_ping",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "ping",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/twourls_ping.request",
+    "response": "xmlrpc/HmIP-RF/twourls_ping.response",
+    "at_ms": 6453
+  },
+  {
+    "name": "twourls_ping_after_deinit_a",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "ping",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/twourls_ping_after_deinit_a.request",
+    "response": "xmlrpc/HmIP-RF/twourls_ping_after_deinit_a.response",
+    "at_ms": 16116
+  },
+  {
+    "name": "unregistered_deinit",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "init",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/unregistered_deinit.request",
+    "response": "xmlrpc/HmIP-RF/unregistered_deinit.response",
+    "at_ms": 23
+  },
+  {
+    "name": "unregistered_ping",
+    "protocol": "xmlrpc",
+    "target": "HmIP-RF",
+    "method": "ping",
+    "status": 200,
+    "request": "xmlrpc/HmIP-RF/unregistered_ping.request",
+    "response": "xmlrpc/HmIP-RF/unregistered_ping.response",
+    "at_ms": 11
   },
   {
     "name": "write_getValue_before",
@@ -1485,6 +2216,26 @@
     "response": "xmlrpc/VirtualDevices/getVersion.response"
   },
   {
+    "name": "half_deinit",
+    "protocol": "xmlrpc",
+    "target": "VirtualDevices",
+    "method": "init",
+    "status": 200,
+    "request": "xmlrpc/VirtualDevices/half_deinit.request",
+    "response": "xmlrpc/VirtualDevices/half_deinit.response",
+    "at_ms": 5286
+  },
+  {
+    "name": "half_init",
+    "protocol": "xmlrpc",
+    "target": "VirtualDevices",
+    "method": "init",
+    "status": 200,
+    "request": "xmlrpc/VirtualDevices/half_init.request",
+    "response": "xmlrpc/VirtualDevices/half_init.response",
+    "at_ms": 52
+  },
+  {
     "name": "init_binrpc",
     "protocol": "xmlrpc",
     "target": "VirtualDevices",
@@ -1510,6 +2261,17 @@
     "status": 200,
     "request": "xmlrpc/VirtualDevices/listDevices.request",
     "response": "xmlrpc/VirtualDevices/listDevices.response"
+  },
+  {
+    "name": "noauth_system.listMethods",
+    "protocol": "xmlrpc",
+    "target": "VirtualDevices",
+    "method": "system.listMethods",
+    "status": 401,
+    "content_type": "text/html",
+    "request": "xmlrpc/VirtualDevices/noauth_system.listMethods.request",
+    "response": "xmlrpc/VirtualDevices/noauth_system.listMethods.response",
+    "error": "authentication failed"
   },
   {
     "name": "ping_binrpc",
@@ -1564,5 +2326,85 @@
     "status": 200,
     "request": "xmlrpc/VirtualDevices/system.multicall_valid.request",
     "response": "xmlrpc/VirtualDevices/system.multicall_valid.response"
+  },
+  {
+    "name": "twourls_deinit_a",
+    "protocol": "xmlrpc",
+    "target": "VirtualDevices",
+    "method": "init",
+    "status": 200,
+    "request": "xmlrpc/VirtualDevices/twourls_deinit_a.request",
+    "response": "xmlrpc/VirtualDevices/twourls_deinit_a.response",
+    "at_ms": 12965
+  },
+  {
+    "name": "twourls_deinit_b",
+    "protocol": "xmlrpc",
+    "target": "VirtualDevices",
+    "method": "init",
+    "status": 200,
+    "request": "xmlrpc/VirtualDevices/twourls_deinit_b.request",
+    "response": "xmlrpc/VirtualDevices/twourls_deinit_b.response",
+    "at_ms": 28045
+  },
+  {
+    "name": "twourls_init_a",
+    "protocol": "xmlrpc",
+    "target": "VirtualDevices",
+    "method": "init",
+    "status": 200,
+    "request": "xmlrpc/VirtualDevices/twourls_init_a.request",
+    "response": "xmlrpc/VirtualDevices/twourls_init_a.response",
+    "at_ms": 50
+  },
+  {
+    "name": "twourls_init_b",
+    "protocol": "xmlrpc",
+    "target": "VirtualDevices",
+    "method": "init",
+    "status": 200,
+    "request": "xmlrpc/VirtualDevices/twourls_init_b.request",
+    "response": "xmlrpc/VirtualDevices/twourls_init_b.response",
+    "at_ms": 3107
+  },
+  {
+    "name": "twourls_ping",
+    "protocol": "xmlrpc",
+    "target": "VirtualDevices",
+    "method": "ping",
+    "status": 200,
+    "request": "xmlrpc/VirtualDevices/twourls_ping.request",
+    "response": "xmlrpc/VirtualDevices/twourls_ping.response",
+    "at_ms": 6129
+  },
+  {
+    "name": "twourls_ping_after_deinit_a",
+    "protocol": "xmlrpc",
+    "target": "VirtualDevices",
+    "method": "ping",
+    "status": 200,
+    "request": "xmlrpc/VirtualDevices/twourls_ping_after_deinit_a.request",
+    "response": "xmlrpc/VirtualDevices/twourls_ping_after_deinit_a.response",
+    "at_ms": 15983
+  },
+  {
+    "name": "unregistered_deinit",
+    "protocol": "xmlrpc",
+    "target": "VirtualDevices",
+    "method": "init",
+    "status": 200,
+    "request": "xmlrpc/VirtualDevices/unregistered_deinit.request",
+    "response": "xmlrpc/VirtualDevices/unregistered_deinit.response",
+    "at_ms": 14
+  },
+  {
+    "name": "unregistered_ping",
+    "protocol": "xmlrpc",
+    "target": "VirtualDevices",
+    "method": "ping",
+    "status": 200,
+    "request": "xmlrpc/VirtualDevices/unregistered_ping.request",
+    "response": "xmlrpc/VirtualDevices/unregistered_ping.response",
+    "at_ms": 7
   }
 ]
