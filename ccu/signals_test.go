@@ -253,12 +253,12 @@ func TestNegativeDurationWithoutAnOffMeaningIsRefused(t *testing.T) {
 }
 
 // initLostReply starts a connection whose process holds init past the
-// call timeout, with or without calling the new client back first.
-func initLostReply(t *testing.T, callsBack bool) (*Connection, *fakeProc, *watch) {
+// call timeout: VirtualDevices calls the new client back before it
+// answers, HmIP-RF only after (fakeProfiles).
+func initLostReply(t *testing.T, name string) (*Connection, *fakeProc, *watch) {
 	t.Helper()
-	f := newFakeCCU(t, "VirtualDevices")
-	p := f.proc("VirtualDevices")
-	p.callbackInInit.Store(callsBack)
+	f := newFakeCCU(t, name)
+	p := f.proc(name)
 	p.initDelay.Store(int64(400 * time.Millisecond))
 	w := &watch{}
 	cfg := testConfig(t, f, newReceiver(t), callback.Unimplemented{}, w)
@@ -267,7 +267,7 @@ func initLostReply(t *testing.T, callsBack bool) (*Connection, *fakeProc, *watch
 }
 
 func TestInitReplyLostAfterACallbackCountsAsRegistered(t *testing.T) {
-	c, _, w := initLostReply(t, true)
+	c, _, w := initLostReply(t, "VirtualDevices")
 	eventually(t, "connected", stateIs(c, "VirtualDevices", StateConnected))
 	want := []State{StateWaitingForCCU, StateRegistering, StateConnected}
 	if got := w.states("VirtualDevices"); !slices.Equal(got, want) {
@@ -281,12 +281,12 @@ func TestInitReplyLostAfterACallbackCountsAsRegistered(t *testing.T) {
 // The negative control: the same lost reply without a callback is a
 // failed registration.
 func TestInitReplyLostWithoutACallbackFailsTheRegistration(t *testing.T) {
-	c, p, w := initLostReply(t, false)
+	c, p, w := initLostReply(t, "HmIP-RF")
 	eventually(t, "recovery", func() bool { return len(eventsOf[RecoveryStarted](w)) > 0 })
 	rs := eventsOf[RecoveryStarted](w)[0]
 	if rs.Cause != CauseRegistrationFailed || !errors.Is(rs.Err, hmrpc.ErrReplyLost) {
 		t.Fatalf("RecoveryStarted = %+v", rs)
 	}
 	p.initDelay.Store(0)
-	eventually(t, "connected after recovery", stateIs(c, "VirtualDevices", StateConnected))
+	eventually(t, "connected after recovery", stateIs(c, "HmIP-RF", StateConnected))
 }

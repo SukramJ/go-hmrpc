@@ -6,6 +6,16 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- The fake CCU of the `ccu` tests follows each process as the golden
+  corpus shows it: rfd and CUxD answer `ping` with `[true]` and send
+  events inside `system.multicall`, HmIP-RF puts its PONG on `CENTRAL:0`,
+  rfd and VirtualDevices call a new client back before they answer `init`
+  and HmIP-RF after, and HmIP-RF and VirtualDevices keep only the latest
+  URL under one id. `TestFakeProfilesMatchTheGoldenCorpus` drives the fake
+  and compares it with the corpus.
+
 ## [0.2.13] - 2026-12-13
 
 ### Fixed

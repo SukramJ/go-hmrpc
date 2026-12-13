@@ -29,8 +29,10 @@ import (
 
 // fakeCCU is a CCU with a WebUI side (checkrega.cgi, JSON-RPC) and one
 // XML-RPC server per interface process. Each process keeps its
-// registrations like a real one: init(url, id) registers, init(url)
-// unregisters, ping answers with a PONG event to every registered client.
+// registrations: init(url, id) registers, init(url) unregisters, ping
+// answers with a PONG event to every registered client. What each process
+// does on the wire where the connection depends on it is its fakeProfile,
+// which TestFakeProfilesMatchTheGoldenCorpus checks against the captures.
 type fakeCCU struct {
 	t     *testing.T
 	web   *httptest.Server
@@ -43,23 +45,95 @@ type fakeCCU struct {
 	procs  map[string]*fakeProc
 }
 
+// fakeProfile is how one interface process behaves on the wire where the
+// connection depends on it. Every field is read from the golden corpus by
+// TestFakeProfilesMatchTheGoldenCorpus, which drives the fake and compares.
+type fakeProfile struct {
+	// pingArray answers ping with [true] instead of true.
+	pingArray bool
+	// pongAddress is the address of the PONG event.
+	pongAddress string
+	// multicall sends every event, the PONG included, inside a
+	// system.multicall instead of as a bare event call.
+	multicall bool
+	// beforeInit and afterInit are the calls to a new client before and
+	// after the process answers its init.
+	beforeInit, afterInit []string
+	// latestURLOnly makes an init under an id already registered with
+	// another URL replace that registration instead of adding one.
+	latestURLOnly bool
+}
+
+// fakeProfiles are the fake's processes. listDevices is answered by the
+// client's handler; newDevices and setReadyConfig, which name the
+// process's own devices, are left out because the fake has none.
+var fakeProfiles = map[string]fakeProfile{
+	"BidCos-RF": {
+		pingArray: true, pongAddress: "CENTRAL", multicall: true,
+		beforeInit: []string{"system.listMethods", "listDevices"},
+	},
+	"HmIP-RF": {
+		pongAddress: "CENTRAL:0",
+		afterInit:   []string{"listDevices"}, latestURLOnly: true,
+	},
+	"VirtualDevices": {
+		pongAddress: "CENTRAL",
+		beforeInit:  []string{"listDevices"}, latestURLOnly: true,
+	},
+	// CUxD's corpus holds no callback in answer to init. What a second
+	// URL under one id does is not witnessed either; keeping both is the
+	// fake's choice (unwitnessed in fake_profile_test.go).
+	"CUxD": {pingArray: true, pongAddress: "CENTRAL", multicall: true},
+	// Without a corpus target: Homegear is witnessed by its live run only
+	// (docs/ccu.md, "Wire facts"), Zeta is a second BIN-RPC process a
+	// routing test invents. Their ping answer shape and event envelope are
+	// not witnessed; the values here are the fake's choice, not Homegear's
+	// behaviour. Homegear's listDevices after init (docs/ccu.md, live run)
+	// is not reproduced.
+	"Homegear": {pongAddress: "CENTRAL"},
+	"Zeta":     {pongAddress: "CENTRAL"},
+}
+
+// unprofiledTargets are the fakeProfiles without a corpus target; every
+// other profile must have one (TestFakeProfilesMatchTheGoldenCorpus).
+var unprofiledTargets = []string{"Homegear", "Zeta"}
+
+// corpusTarget maps a fake process to its target in the golden corpus.
+var corpusTarget = map[string]string{
+	"BidCos-RF": "BidCoS-RF", "HmIP-RF": "HmIP-RF", "VirtualDevices": "VirtualDevices", "CUxD": "CUxD",
+}
+
+func profileOf(t *testing.T, name string) fakeProfile {
+	t.Helper()
+	prof, ok := fakeProfiles[name]
+	if !ok {
+		t.Fatalf("fake process %q has no profile", name)
+	}
+	return prof
+}
+
 type fakeProc struct {
 	name string
+	prof fakeProfile
 	srv  *httptest.Server
 	// binAddr is set for a BIN-RPC process instead of srv.
 	binAddr string
-	down    atomic.Bool
-	// silent drops every PONG, as a process does that lost the
-	// registration but still answers ping.
+	// down answers every XML-RPC call with HTTP 503, as lighttpd does on
+	// a CCU while the process behind it is down (docs/ccu.md, "Wire
+	// facts"), and every BIN-RPC call with a fault.
+	down atomic.Bool
+	// silent drops every PONG: rfd answers ping without looking at the
+	// registrations, so a client it no longer holds gets none
+	// (docs/ccu.md, "Wire facts").
 	silent atomic.Bool
 	// foreignPong makes every PONG carry another client's id.
 	foreignPong atomic.Bool
-	// initDelay holds every init(url, id) this long before it registers.
+	// initDelay holds every init(url, id) this long before it answers;
+	// a process that calls back before answering registers first.
 	initDelay atomic.Int64
-	// callbackInInit registers at once and calls the new client back
-	// before the initDelay, as a process does that asks a new client for
-	// its devices before it answers init.
-	callbackInInit atomic.Bool
+	// initAnswered is when the last init(url, id) answered, in Unix
+	// nanoseconds: the line between calls before and after it.
+	initAnswered atomic.Int64
 	// hangup closes every connection without an answer once the request
 	// was read: the reply is lost.
 	hangup atomic.Bool
@@ -76,7 +150,7 @@ func newFakeCCU(t *testing.T, procs ...string) *fakeCCU {
 	f.web = httptest.NewServer(http.HandlerFunc(f.serveWeb))
 	t.Cleanup(f.web.Close)
 	for _, name := range procs {
-		p := &fakeProc{name: name, regs: map[string]string{}}
+		p := &fakeProc{name: name, prof: profileOf(t, name), regs: map[string]string{}}
 		mux := hmrpc.NewMux()
 		mux.Handle("init", p.init)
 		mux.Handle("ping", p.ping)
@@ -104,11 +178,10 @@ func newFakeCCU(t *testing.T, procs ...string) *fakeCCU {
 func (f *fakeCCU) proc(name string) *fakeProc { return f.procs[name] }
 
 // addBINProc adds a BIN-RPC interface process, as CUxD is: it keeps
-// registrations and answers ping with a PONG like the others, and calls
-// back over BIN-RPC.
+// registrations, answers ping with a PONG, and calls back over BIN-RPC.
 func (f *fakeCCU) addBINProc(t *testing.T, name string) *fakeProc {
 	t.Helper()
-	p := &fakeProc{name: name, regs: map[string]string{}}
+	p := &fakeProc{name: name, prof: profileOf(t, name), regs: map[string]string{}}
 	mux := hmrpc.NewMux()
 	mux.Handle("init", p.init)
 	mux.Handle("ping", p.ping)
@@ -225,8 +298,8 @@ func (p *fakeProc) registrations() map[string]string {
 	return out
 }
 
-// forget drops every registration without telling the client, as a
-// restarted process does.
+// forget drops every registration without telling the client: a process
+// that no longer holds it, however it lost it.
 func (p *fakeProc) forget() {
 	p.mu.Lock()
 	clear(p.regs)
@@ -244,32 +317,81 @@ func (p *fakeProc) init(_ context.Context, params []value.Value) (value.Value, e
 	}
 	id, _ := params[1].(value.String)
 	p.record("init " + string(u) + " " + string(id))
-	if p.callbackInInit.Load() {
-		p.mu.Lock()
-		p.regs[string(u)] = string(id)
-		p.mu.Unlock()
-		if c, err := callbackClient(string(u)); err == nil {
-			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-			_, _ = c.Call(ctx, "event", id, value.String("0001:1"), value.String("STATE"), value.Bool(true))
-			cancel()
-		}
+	if len(p.prof.beforeInit) > 0 {
+		p.register(string(u), string(id))
+		p.callBack(string(u), string(id), p.prof.beforeInit)
 	}
 	if d := p.initDelay.Load(); d > 0 {
 		time.Sleep(time.Duration(d))
 	}
-	p.mu.Lock()
-	p.regs[string(u)] = string(id)
-	p.mu.Unlock()
+	p.register(string(u), string(id))
+	p.initAnswered.Store(time.Now().UnixNano())
+	if len(p.prof.afterInit) > 0 {
+		go p.callBack(string(u), string(id), p.prof.afterInit)
+	}
 	return value.String(""), nil
 }
 
-// ping answers like an interface process: the PONG goes to every
-// registered client, carrying the pinger's id as value.
+// register keeps u under id; with latestURLOnly it replaces any other URL
+// registered under id.
+func (p *fakeProc) register(u, id string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.prof.latestURLOnly {
+		for other, oid := range p.regs {
+			if oid == id && other != u {
+				delete(p.regs, other)
+			}
+		}
+	}
+	p.regs[u] = id
+}
+
+// callBack sends a new client the calls of its registration, each with
+// the interface id as its only argument; a failure is ignored.
+func (p *fakeProc) callBack(u, id string, methods []string) {
+	c, err := callbackClient(u)
+	if err != nil {
+		return
+	}
+	for _, m := range methods {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		_, _ = c.Call(ctx, m, value.String(id))
+		cancel()
+	}
+}
+
+// deliver sends one event to the client at u, bare or inside a
+// system.multicall as the profile says.
+func (p *fakeProc) deliver(ctx context.Context, u, id, address, parameter string, v value.Value) error {
+	c, err := callbackClient(u)
+	if err != nil {
+		return err
+	}
+	args := []value.Value{value.String(id), value.String(address), value.String(parameter), v}
+	if !p.prof.multicall {
+		_, err = c.Call(ctx, "event", args...)
+		return err
+	}
+	res, err := hmrpc.Multicall(ctx, c, []hmrpc.MulticallCall{{Method: "event", Params: args}})
+	if err == nil && len(res) == 1 && res[0].Err != nil {
+		err = res[0].Err
+	}
+	return err
+}
+
+// ping sends the PONG to every registered client, carrying the pinger's
+// id as value (docs/callback.md, "Wire facts"), and answers with the
+// profile's shape.
 func (p *fakeProc) ping(_ context.Context, params []value.Value) (value.Value, error) {
 	caller, _ := params[0].(value.String)
 	p.record("ping " + string(caller))
+	answer := value.Value(value.Bool(true))
+	if p.prof.pingArray {
+		answer = value.Array{value.Bool(true)}
+	}
 	if p.silent.Load() {
-		return value.Bool(true), nil
+		return answer, nil
 	}
 	pongValue := string(caller)
 	if p.foreignPong.Load() {
@@ -277,27 +399,19 @@ func (p *fakeProc) ping(_ context.Context, params []value.Value) (value.Value, e
 	}
 	for u, id := range p.registrations() {
 		go func() {
-			c, err := callbackClient(u)
-			if err != nil {
-				return
-			}
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
-			_, _ = c.Call(ctx, "event", value.String(id), value.String("CENTRAL"), value.String("PONG"), value.String(pongValue))
+			_ = p.deliver(ctx, u, id, p.prof.pongAddress, "PONG", value.String(pongValue))
 		}()
 	}
-	return value.Bool(true), nil
+	return answer, nil
 }
 
 // sendEvent delivers a device event to every registered client.
 func (p *fakeProc) sendEvent(t *testing.T, address, parameter string, v value.Value) {
 	t.Helper()
 	for u, id := range p.registrations() {
-		c, err := callbackClient(u)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := c.Call(context.Background(), "event", value.String(id), value.String(address), value.String(parameter), v); err != nil {
+		if err := p.deliver(context.Background(), u, id, address, parameter, v); err != nil {
 			t.Fatalf("event to %s: %v", u, err)
 		}
 	}
