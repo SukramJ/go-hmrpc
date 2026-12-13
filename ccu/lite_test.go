@@ -814,3 +814,42 @@ func (r *readdedRecorder) ReaddedDevice(context.Context, string, []string) error
 	r.readded.Add(1)
 	return nil
 }
+
+// receiptRecorder records the receipt every event arrives with.
+type receiptRecorder struct {
+	callback.Unimplemented
+	mu    sync.Mutex
+	at    []time.Time
+	batch []uint64
+}
+
+func (r *receiptRecorder) Event(ctx context.Context, _, _, _ string, _ value.Value) error {
+	at, _ := hmrpc.ReceivedAt(ctx)
+	b, _ := hmrpc.Batch(ctx)
+	r.mu.Lock()
+	r.at, r.batch = append(r.at, at), append(r.batch, b)
+	r.mu.Unlock()
+	return nil
+}
+
+// A lite event carries the box's receive time and batch, not the time the
+// stream was read.
+func TestLiteEventCarriesTheBoxReceipt(t *testing.T) {
+	b := newFakeBox(t)
+	b.types["0001:1"] = map[string]string{"LEVEL": "FLOAT", "STATE": "BOOL"}
+	rec := &receiptRecorder{}
+	c := startConn(t, liteConfig(t, b, rec, nil, "HmIP-RF"))
+	b.frames <- b.hello(map[string]string{"HmIP-RF": "up"})
+	eventually(t, "connected", stateIs(c, "HmIP-RF", StateConnected))
+	b.send("event", `{"interface":"HmIP-RF","address":"0001:1","key":"LEVEL","value":1,"ts":"2026-01-02T03:04:05.5Z","batch":17}`)
+	b.send("event", `{"interface":"HmIP-RF","address":"0001:1","key":"STATE","value":true,"ts":"2026-01-02T03:04:05.5Z","batch":17}`)
+	eventually(t, "events", func() bool { rec.mu.Lock(); defer rec.mu.Unlock(); return len(rec.at) == 2 })
+	want := time.Date(2026, 1, 2, 3, 4, 5, 5e8, time.UTC)
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	for i := range rec.at {
+		if !rec.at[i].Equal(want) || rec.batch[i] != 17 {
+			t.Fatalf("event %d: received %v batch %d, want %v batch 17", i, rec.at[i], rec.batch[i], want)
+		}
+	}
+}

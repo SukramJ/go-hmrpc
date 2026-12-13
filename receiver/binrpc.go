@@ -38,6 +38,9 @@ func newBINRPCRouter(r *Receiver) *binrpcRouter {
 // not as its own first argument. CUxD reports its events this way
 // (hmrpctest/golden/callback-binrpc/CUxD).
 func (b *binrpcRouter) ServeRPC(ctx context.Context, method string, params []value.Value) (value.Value, error) {
+	// One receipt per request; the sub-calls of a multicall come back
+	// through here with it already stamped.
+	ctx = hmrpc.StampReceipt(ctx, b.r.nextBatch)
 	if method == "system.multicall" {
 		return b.multicall(ctx, params)
 	}

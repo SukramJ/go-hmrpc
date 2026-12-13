@@ -284,6 +284,9 @@ func (c *Connection) liteEvent(ctx context.Context, e *occulited.Event) {
 			slog.String("parameter", e.Key), slog.Any("err", err))
 		return
 	}
+	// The box's receive time and multicall, so the events of one multicall
+	// share them however late they are read from the stream.
+	ctx = hmrpc.WithReceipt(ctx, e.TS, e.Batch)
 	if err := c.cfg.Handler.Event(ctx, ic.id, e.Address, e.Key, v); err != nil {
 		c.log.Debug("handler refused event", slog.String("interface", ic.name), slog.Any("err", err))
 	}
