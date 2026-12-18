@@ -322,15 +322,29 @@ func (k UnaskedKind) String() string {
 //
 // [UnaskedNotOwed] counts pings, not time: each keep-alive ping owes one
 // PONG, and each own PONG pays one off, so the PONGs of pings that went
-// unanswered for a while (an interface process queues them behind its
+// unanswered for a while (rfd and hs485d queue them behind the client's
 // event backlog, see [SupervisionPolicy.MissedPongs]) are not reported
-// when they arrive late. A PONG the process dropped stays owed; it makes
-// up for one unasked PONG later, so the report errs towards silence. Pings
-// are counted whether or not the PONG check is on. Only the keep-alive
+// when they arrive late. A ping whose PONG never comes (the ping call
+// failed, the process dropped the PONG, or dropped it with the
+// registration) stays owed, and each such ping silences one later unasked
+// PONG, so the report errs towards silence. Pings are counted whether or
+// not the PONG check is on. Only the keep-alive
 // pings count: a ping the consumer sends itself through
 // [Connection.Interface] or [Connection.Caller] under
 // [Connection.InterfaceID] is, to the connection, another client pinging
 // under its id, and its PONG is reported as [UnaskedNotOwed].
+//
+// The count lives in the [Connection]: a new one under the same stable
+// interface id starts with nothing owed, so PONGs of an earlier run's pings
+// that the process still has queued count as another client's and are
+// reported as [UnaskedNotOwed]. This is possible, not witnessed for
+// HMIPServer. A PONG counts as own whenever its value is one of this
+// connection's interface ids, whatever registration it was delivered
+// under; a process that delivered one PONG to two of this connection's
+// registrations would have the second copy reported as [UnaskedNotOwed].
+// No fixture shows such a delivery (in every own PONG of the golden corpus
+// the callback's interface id equals the value), so [UnaskedNotOwed] alone
+// is no proof of a second registration under the same id.
 //
 // An openccu-lite connection sends no ping and drops the PONGs on its
 // event stream; it reports none.

@@ -143,7 +143,17 @@ or `removed` (occulited `internal/rpcsub/rpcsub.go:433-479` at
    the connection's own id when every ping it sent has had its PONG
    (`UnaskedNotOwed`, which a second client pinging under the same id
    produces). Pings are counted whether or not the PONG check is on, and a
-   PONG that arrives late still pays off its ping.
+   PONG that arrives late still pays off its ping. A ping whose PONG never
+   comes (the ping failed, the process dropped the PONG or the
+   registration) stays owed and silences one later unasked PONG. A new
+   `Connection` under the same id starts with nothing owed, so PONGs of an
+   earlier run's pings still queued at the process can be reported as
+   `UnaskedNotOwed` (possible, not witnessed for HMIPServer). A PONG counts
+   as own whenever its value is one of the connection's ids, whatever
+   registration it reached; a process delivering one PONG to two of the
+   connection's registrations would have the second reported as
+   `UnaskedNotOwed`, a case no fixture shows. `UnaskedNotOwed` alone is
+   therefore no proof of a second registration under the same id.
 
    A negative `CheckInterval` turns all of this off, the interface list
    probe below included; a dropped registration then goes unnoticed until

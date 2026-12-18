@@ -97,8 +97,9 @@ socket without sending. An IPv6 host is bracketed in the URL.
 - **Refused peers.** `Config.OnPeerRefused`, when set, is called once per
   refused connection with a `RefusedPeer`: the peer's address and port
   (unmapped), the listener (`ListenerXMLRPC`, `ListenerBINRPC`) and the
-  time. It runs on the accepting goroutine and must not block. The
-  receiver neither rate-limits nor deduplicates: a retrying peer or a port
+  time. It runs on the accepting goroutine and must not block. The two
+  listeners call it from their own goroutines, so it must be safe for
+  concurrent use. The receiver neither rate-limits nor deduplicates: a retrying peer or a port
   scan produces one call per connection, and counting and judging them is
   the consumer's.
 - **Connection cap.** `Config.MaxConnections` caps each listener. Accept
