@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"strconv"
 	"sync"
+	"time"
 )
 
 // ErrNoPortInRange is returned by [New] when no port of a [PortRange] could
@@ -104,14 +105,78 @@ func peerAllowed(allow func() []netip.Prefix, remote net.Addr) bool {
 	return false
 }
 
+// ListenerKind names one of the two callback listeners.
+type ListenerKind uint8
+
+// The listener kinds.
+const (
+	// ListenerXMLRPC is the XML-RPC over HTTP listener ([Config.XMLRPC]).
+	ListenerXMLRPC ListenerKind = iota + 1
+	// ListenerBINRPC is the BIN-RPC over TCP listener ([Config.BINRPC]).
+	ListenerBINRPC
+)
+
+// String returns the kind's lower-case name, as the receiver's log lines
+// spell the listener.
+func (k ListenerKind) String() string {
+	switch k {
+	case ListenerXMLRPC:
+		return "xmlrpc"
+	case ListenerBINRPC:
+		return "binrpc"
+	default:
+		return "unknown"
+	}
+}
+
+// RefusedPeer describes a connection [Config.PeerAllowlist] refused, as
+// reported to [Config.OnPeerRefused].
+type RefusedPeer struct {
+	// Remote is the peer's address and port, its address unmapped from
+	// IPv4-in-IPv6 as the allow-list compares it. The zero value when the
+	// remote address is not an IP address and port.
+	Remote netip.AddrPort
+	// Listener is the listener that accepted the connection.
+	Listener ListenerKind
+	// Time is when the connection was refused.
+	Time time.Time
+}
+
+// refusedFunc returns what a listener of kind calls for a refused peer:
+// observe, when set, with the peer described. The result is never nil.
+func refusedFunc(observe func(RefusedPeer), kind ListenerKind) func(net.Addr) {
+	if observe == nil {
+		return func(net.Addr) {}
+	}
+	return func(remote net.Addr) {
+		observe(RefusedPeer{Remote: remoteAddrPort(remote), Listener: kind, Time: time.Now()})
+	}
+}
+
+// remoteAddrPort reads a peer's address and port, unmapped; the zero value
+// when remote is not an IP address and port.
+func remoteAddrPort(remote net.Addr) netip.AddrPort {
+	if a, ok := remote.(*net.TCPAddr); ok {
+		ap := a.AddrPort()
+		return netip.AddrPortFrom(ap.Addr().Unmap(), ap.Port())
+	}
+	ap, err := netip.ParseAddrPort(remote.String())
+	if err != nil {
+		return netip.AddrPort{}
+	}
+	return netip.AddrPortFrom(ap.Addr().Unmap(), ap.Port())
+}
+
 // peerFilterListener closes connections from peers outside the allow-list
 // inside Accept, before the HTTP server reads a byte. The XML-RPC listener
 // needs it because http.Server consumes Accept itself; the BIN-RPC server
 // has its own hook (binrpc.WithPeerFilter).
 type peerFilterListener struct {
 	net.Listener
-	allow  func() []netip.Prefix
-	logger *slog.Logger
+	allow func() []netip.Prefix
+	// refused is called for every connection closed for allow; never nil.
+	refused func(net.Addr)
+	logger  *slog.Logger
 }
 
 func (l *peerFilterListener) Accept() (net.Conn, error) {
@@ -126,6 +191,7 @@ func (l *peerFilterListener) Accept() (net.Conn, error) {
 		l.logger.Debug("receiver: xmlrpc peer not in allow-list, closing",
 			slog.String("remote", c.RemoteAddr().String()))
 		_ = c.Close()
+		l.refused(c.RemoteAddr())
 	}
 }
 

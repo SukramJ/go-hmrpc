@@ -275,13 +275,76 @@ type PongMissed struct {
 // it is above zero, the PONG may answer an earlier ping (an interface
 // process queues a PONG behind its event backlog, see
 // [SupervisionPolicy.MissedPongs]), and RTT is then only a lower bound.
-// Another client's PONG, and a PONG for which no ping is owed, are not
-// reported.
+// Another client's PONG, and a PONG for which no ping is owed, are
+// reported as [PongUnasked] instead.
 type PongReceived struct {
 	Base
 	Interface string
 	RTT       time.Duration
 	Missed    int
+}
+
+// UnaskedKind says why a PONG counts as unasked.
+type UnaskedKind uint8
+
+// The kinds of unasked PONG.
+const (
+	// UnaskedForeignID: the PONG carries an interface id this connection
+	// did not announce, the answer to another client's ping. The process
+	// sends every client's PONG to every registered client, so any other
+	// client of the same process produces it (docs/callback.md, "Wire
+	// facts"); it is not by itself a second registration under this
+	// connection's id.
+	UnaskedForeignID UnaskedKind = iota + 1
+	// UnaskedNotOwed: the PONG carries this connection's own interface id,
+	// but every keep-alive ping this connection sent for it has had its
+	// PONG already. Another client pinging under the same id produces it.
+	UnaskedNotOwed
+)
+
+// String returns the kind's lower-case name.
+func (k UnaskedKind) String() string {
+	switch k {
+	case UnaskedForeignID:
+		return "foreign_id"
+	case UnaskedNotOwed:
+		return "not_owed"
+	default:
+		return "unknown"
+	}
+}
+
+// PongUnasked reports a PONG this connection did not ask for. It is
+// reported on the goroutine that delivers the callback, once per PONG, and
+// the PONG still does not reach [Config.Handler]; it neither answers a ping
+// nor counts as a missed one, but stamps the freshness of the interface it
+// was addressed to like every callback.
+//
+// [UnaskedNotOwed] counts pings, not time: each keep-alive ping owes one
+// PONG, and each own PONG pays one off, so the PONGs of pings that went
+// unanswered for a while (an interface process queues them behind its
+// event backlog, see [SupervisionPolicy.MissedPongs]) are not reported
+// when they arrive late. A PONG the process dropped stays owed; it makes
+// up for one unasked PONG later, so the report errs towards silence. Pings
+// are counted whether or not the PONG check is on. Only the keep-alive
+// pings count: a ping the consumer sends itself through
+// [Connection.Interface] or [Connection.Caller] under
+// [Connection.InterfaceID] is, to the connection, another client pinging
+// under its id, and its PONG is reported as [UnaskedNotOwed].
+//
+// An openccu-lite connection sends no ping and drops the PONGs on its
+// event stream; it reports none.
+type PongUnasked struct {
+	Base
+	// Interface is the [Interface.Name] of the interface whose
+	// registration the PONG was delivered to, found by the interface id the
+	// callback names; empty when that id is not one this connection
+	// announced (a registration left by an earlier run).
+	Interface string
+	// ID is the interface id the PONG carries: the id of the client whose
+	// ping it answers.
+	ID   string
+	Kind UnaskedKind
 }
 
 // RecoveryStarted reports the start of recovery for a lost interface.

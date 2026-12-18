@@ -65,9 +65,17 @@ type iface struct {
 	// stream goroutine of an openccu-lite connection touches it.
 	types        map[string]map[string]string
 	awaitingPong bool
-	lastPingAt   time.Time
-	missed       int
-	firstMissAt  time.Time
+	// pingsOwed counts the keep-alive pings sent whose PONG has not
+	// arrived, whether or not the PONG check is on; an own PONG when it is
+	// zero is reported as [PongUnasked]. It is not reset on registration:
+	// a process can deliver the PONGs of earlier pings late and in bulk
+	// (VirtualDevices delivered 122 queued PONGs once a hanging receiver
+	// answered again, docs/ccu.md, "Wire facts"), and a registration in
+	// between does not say which of them are still coming.
+	pingsOwed   int
+	lastPingAt  time.Time
+	missed      int
+	firstMissAt time.Time
 }
 
 // loss is why an interface left, or never reached, [StateConnected]. The
@@ -238,6 +246,7 @@ func (ic *iface) check(ctx context.Context) loss {
 
 	ic.mu.Lock()
 	ic.awaitingPong = pong
+	ic.pingsOwed++
 	ic.lastPingAt = now
 	ic.mu.Unlock()
 	pctx, cancel := context.WithTimeout(ctx, ic.c.pol.CallTimeout)
@@ -253,17 +262,25 @@ func (ic *iface) check(ctx context.Context) loss {
 	return loss{}
 }
 
-// pong records this interface's own PONG and reports it when a ping was
-// owed.
+// pong records this interface's own PONG. It reports it as
+// [PongReceived] when the PONG check awaits one, and as [PongUnasked]
+// when no ping sent is still owed its PONG.
 func (ic *iface) pong() {
 	now := time.Now()
 	ic.mu.Lock()
-	owed, missed, rtt := ic.awaitingPong, ic.missed, now.Sub(ic.lastPingAt)
+	awaited, missed, rtt := ic.awaitingPong, ic.missed, now.Sub(ic.lastPingAt)
+	unasked := ic.pingsOwed == 0
+	if !unasked {
+		ic.pingsOwed--
+	}
 	ic.awaitingPong = false
 	ic.missed = 0
 	ic.mu.Unlock()
-	if owed {
+	switch {
+	case awaited:
 		ic.c.emit(PongReceived{Base: ic.c.base(), Interface: ic.name, RTT: rtt, Missed: missed})
+	case unasked:
+		ic.c.emit(PongUnasked{Base: ic.c.base(), Interface: ic.name, ID: ic.id, Kind: UnaskedNotOwed})
 	}
 }
 

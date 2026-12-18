@@ -65,6 +65,20 @@ type Config struct {
 	// on the accept path and must not block. Nil, or a func reporting no
 	// prefixes, admits every peer.
 	PeerAllowlist func() []netip.Prefix
+	// OnPeerRefused, when set, is called once for every connection
+	// PeerAllowlist refuses, on either listener, with the peer, the
+	// listener and the time of the refusal. It runs on the listener's
+	// accepting goroutine and must not block: no connection is accepted on
+	// that listener until it returns. The refused connection is closed
+	// without a byte read either way.
+	//
+	// The receiver does not rate-limit or deduplicate the calls: a peer
+	// that retries, or a scan of the callback port, produces one call per
+	// connection. Counting, deduplicating and deciding when a refusal is
+	// worth a report are the consumer's, which sees every refusal this
+	// way; a limit here would hide the count it judges by. A consumer that
+	// does more than count hands the value to a goroutine of its own.
+	OnPeerRefused func(RefusedPeer)
 	// MaxConnections caps the connections each listener serves at once;
 	// zero or less means no cap.
 	MaxConnections int
@@ -168,7 +182,12 @@ func New(cfg Config) (*Receiver, error) {
 		// refused peer never holds a slot.
 		wrapped := ln
 		if cfg.PeerAllowlist != nil {
-			wrapped = &peerFilterListener{Listener: wrapped, allow: cfg.PeerAllowlist, logger: r.logger}
+			wrapped = &peerFilterListener{
+				Listener: wrapped,
+				allow:    cfg.PeerAllowlist,
+				refused:  refusedFunc(cfg.OnPeerRefused, ListenerXMLRPC),
+				logger:   r.logger,
+			}
 		}
 		if cfg.MaxConnections > 0 {
 			wrapped = newLimitListener(wrapped, cfg.MaxConnections)
@@ -200,7 +219,14 @@ func New(cfg Config) (*Receiver, error) {
 			binrpc.WithServerIOTimeout(cfg.BINRPCIOTimeout),
 		}
 		if allow := cfg.PeerAllowlist; allow != nil {
-			opts = append(opts, binrpc.WithPeerFilter(func(a net.Addr) bool { return peerAllowed(allow, a) }))
+			refused := refusedFunc(cfg.OnPeerRefused, ListenerBINRPC)
+			opts = append(opts, binrpc.WithPeerFilter(func(a net.Addr) bool {
+				if peerAllowed(allow, a) {
+					return true
+				}
+				refused(a)
+				return false
+			}))
 		}
 		r.binSrv = binrpc.NewServer(newBINRPCRouter(r), opts...)
 	}

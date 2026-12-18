@@ -138,6 +138,13 @@ or `removed` (occulited `internal/rpcsub/rpcsub.go:433-479` at
      PONG that answers it is reported as `PongReceived` with the time since
      the ping.
 
+   A PONG the connection did not ask for is reported as `PongUnasked`:
+   one carrying another client's id (`UnaskedForeignID`), and one carrying
+   the connection's own id when every ping it sent has had its PONG
+   (`UnaskedNotOwed`, which a second client pinging under the same id
+   produces). Pings are counted whether or not the PONG check is on, and a
+   PONG that arrives late still pays off its ping.
+
    A negative `CheckInterval` turns all of this off, the interface list
    probe below included; a dropped registration then goes unnoticed until
    `Reconnect`.
@@ -217,7 +224,7 @@ unchanged. They are operating choices, not CCU facts.
 ## Events
 
 `StateChanged`, `ReadinessChanged`, `ConnectionLost`, `PongMissed`,
-`PongReceived`, `RecoveryStarted`, `RecoveryStageChanged`,
+`PongReceived`, `PongUnasked`, `RecoveryStarted`, `RecoveryStageChanged`,
 `RecoveryAttempted`, `RecoveryCompleted`, `RecoveryFailed`,
 `CircuitChanged`, `CallCoalesced`, `RetryExhausted`,
 `ReGaLivenessChanged`, `HookFailed`, `InterfaceAppeared`,
