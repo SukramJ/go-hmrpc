@@ -20,8 +20,12 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   another client's id (`UnaskedForeignID`, dropped silently before), or
   the connection's own id when no ping is owed its PONG
   (`UnaskedNotOwed`), which a second client pinging under the same id
-  produces. Pings are counted apart from the PONG check, so the late PONGs
-  of missed pings and the PONGs with the check off are not reported (#54).
+  produces, but not only that: PONGs of an earlier run's pings still queued
+  at the process can produce it too, so it alone is no proof of a second
+  registration. Pings are counted apart from the PONG check, so the late
+  PONGs of missed pings and the PONGs with the check off are not reported;
+  a ping whose PONG never comes stays owed and silences one later unasked
+  PONG (#54).
 
 ### Changed
 

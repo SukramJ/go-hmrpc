@@ -69,8 +69,9 @@ type Config struct {
 	// PeerAllowlist refuses, on either listener, with the peer, the
 	// listener and the time of the refusal. It runs on the listener's
 	// accepting goroutine and must not block: no connection is accepted on
-	// that listener until it returns. The refused connection is closed
-	// without a byte read either way.
+	// that listener until it returns. The two listeners call it from their
+	// own goroutines, so it must be safe for concurrent use. The refused
+	// connection is closed without a byte read either way.
 	//
 	// The receiver does not rate-limit or deduplicate the calls: a peer
 	// that retries, or a scan of the callback port, produces one call per
