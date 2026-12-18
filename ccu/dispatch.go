@@ -44,11 +44,19 @@ func (d dispatch) Event(ctx context.Context, id, address, parameter string, v va
 	d.stamp(id)
 	if isPong(address, parameter) {
 		// Every client's PONG reaches every client; only the one carrying
-		// this connection's own id answers its ping.
+		// this connection's own id answers its ping. Any other is reported,
+		// with the interface whose registration it was delivered to.
 		if s, ok := v.(value.String); ok {
-			if ic, ok := d.c.set.Load().byID[string(s)]; ok {
+			set := d.c.set.Load()
+			if ic, ok := set.byID[string(s)]; ok {
 				ic.pong()
+				return nil
 			}
+			var name string
+			if ic, ok := set.byID[id]; ok {
+				name = ic.name
+			}
+			d.c.emit(PongUnasked{Base: d.c.base(), Interface: name, ID: string(s), Kind: UnaskedForeignID})
 		}
 		return nil
 	}

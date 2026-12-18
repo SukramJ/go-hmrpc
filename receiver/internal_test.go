@@ -39,6 +39,34 @@ func TestPeerAllowed(t *testing.T) {
 	}
 }
 
+func TestRemoteAddrPortIsUnmapped(t *testing.T) {
+	for _, tc := range []struct {
+		remote net.Addr
+		want   netip.AddrPort
+	}{
+		{fakeAddr("192.168.1.20:4000"), netip.MustParseAddrPort("192.168.1.20:4000")},
+		{fakeAddr("[::ffff:192.168.1.20]:4000"), netip.MustParseAddrPort("192.168.1.20:4000")},
+		{fakeAddr("[fe80::1]:4000"), netip.MustParseAddrPort("[fe80::1]:4000")},
+		{&net.TCPAddr{IP: net.ParseIP("::ffff:10.0.0.1"), Port: 2001}, netip.MustParseAddrPort("10.0.0.1:2001")},
+		{fakeAddr("no-port"), netip.AddrPort{}},
+		{fakeAddr("host.example:1"), netip.AddrPort{}},
+	} {
+		if got := remoteAddrPort(tc.remote); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.remote, got, tc.want)
+		}
+	}
+	// Without an observer the refusal hook is a no-op, never nil.
+	refusedFunc(nil, ListenerXMLRPC)(fakeAddr("192.0.2.1:1"))
+}
+
+func TestListenerKindString(t *testing.T) {
+	for k, want := range map[ListenerKind]string{ListenerXMLRPC: "xmlrpc", ListenerBINRPC: "binrpc", 0: "unknown"} {
+		if got := k.String(); got != want {
+			t.Errorf("%d: %q, want %q", k, got, want)
+		}
+	}
+}
+
 func TestAddrPortOfANonTCPListener(t *testing.T) {
 	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "unix", t.TempDir()+"/s")
 	if err != nil {

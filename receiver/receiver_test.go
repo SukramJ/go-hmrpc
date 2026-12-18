@@ -517,6 +517,114 @@ func TestPeerAllowlistIsReadPerConnection(t *testing.T) {
 	}
 }
 
+// TestOnPeerRefusedReportsEveryRefusalOnBothListeners opens refused
+// connections to each listener: each is reported once, with the listener
+// and the peer's own address; an admitted call afterwards reports nothing.
+func TestOnPeerRefusedReportsEveryRefusalOnBothListeners(t *testing.T) {
+	var (
+		mu      sync.Mutex
+		refused []receiver.RefusedPeer
+	)
+	var allowLoopback atomic.Bool
+	allow := func() []netip.Prefix {
+		if allowLoopback.Load() {
+			return []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
+		}
+		return []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}
+	}
+	r := start(t, receiver.Config{
+		XMLRPC: local(), BINRPC: local(), PeerAllowlist: allow,
+		OnPeerRefused: func(p receiver.RefusedPeer) {
+			mu.Lock()
+			refused = append(refused, p)
+			mu.Unlock()
+		},
+	})
+	reported := func() []receiver.RefusedPeer {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(refused)
+	}
+	// dial opens a connection and waits until the receiver has closed it.
+	dial := func(addr netip.AddrPort) netip.AddrPort {
+		t.Helper()
+		var d net.Dialer
+		c, err := d.DialContext(context.Background(), "tcp", addr.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = c.Close() }()
+		_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+		if n, err := c.Read(make([]byte, 1)); n != 0 || !errors.Is(err, io.EOF) {
+			t.Fatalf("refused connection read %d bytes, err %v; want EOF", n, err)
+		}
+		return c.LocalAddr().(*net.TCPAddr).AddrPort()
+	}
+	before := time.Now()
+	want := []receiver.RefusedPeer{
+		{Remote: dial(r.XMLRPCAddr()), Listener: receiver.ListenerXMLRPC},
+		{Remote: dial(r.BINRPCAddr()), Listener: receiver.ListenerBINRPC},
+		{Remote: dial(r.XMLRPCAddr()), Listener: receiver.ListenerXMLRPC},
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for len(reported()) < len(want) && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	got := reported()
+	if len(got) != len(want) {
+		t.Fatalf("reported %d refusals, want %d: %+v", len(got), len(want), got)
+	}
+	for i, g := range got {
+		if g.Remote != want[i].Remote || g.Listener != want[i].Listener {
+			t.Errorf("refusal %d = %v on %s, want %v on %s", i, g.Remote, g.Listener, want[i].Remote, want[i].Listener)
+		}
+		if g.Time.Before(before) || g.Time.After(time.Now()) {
+			t.Errorf("refusal %d at %v, outside the test", i, g.Time)
+		}
+	}
+
+	// Admitted peers are not reported.
+	allowLoopback.Store(true)
+	if err := r.RegisterBINRPC("ccu1-CUxD", newRec()); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Register("ccu1", newRec()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := event(ctx, xmlClient(t, r, "ccu1"), "ccu1-HmIP-RF", "A:1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := event(ctx, binClient(t, r), "ccu1-CUxD", "A:1"); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(reported()); n != len(want) {
+		t.Fatalf("admitted peers reported: %d refusals, want %d", n, len(want))
+	}
+}
+
+// TestRefusedPeerWithoutObserverIsStillRefused is the control of the test
+// above: without OnPeerRefused the refusal works as before.
+func TestRefusedPeerWithoutObserverIsStillRefused(t *testing.T) {
+	allow := func() []netip.Prefix { return []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")} }
+	r := start(t, receiver.Config{XMLRPC: local(), BINRPC: local(), PeerAllowlist: allow})
+	if err := r.Register("ccu1", newRec()); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.RegisterBINRPC("ccu1-CUxD", newRec()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := event(ctx, xmlClient(t, r, "ccu1"), "ccu1-HmIP-RF", "A:1"); err == nil {
+		t.Error("xmlrpc: refused peer was served")
+	}
+	if err := event(ctx, binClient(t, r), "ccu1-CUxD", "A:1"); err == nil {
+		t.Error("binrpc: refused peer was served")
+	}
+}
+
 // TestMaxConnectionsCapsTheXMLRPCListener holds the only slot with an idle
 // connection: a call must wait until it is closed.
 func TestMaxConnectionsCapsTheXMLRPCListener(t *testing.T) {
