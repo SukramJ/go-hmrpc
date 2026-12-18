@@ -6,6 +6,23 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `receiver.Config.OnPeerRefused` is called for every connection
+  `PeerAllowlist` refuses, on the XML-RPC and the BIN-RPC listener, with a
+  `receiver.RefusedPeer`: the peer's address and port, the listener
+  (`receiver.ListenerKind`) and the time. Before, a refusal left only a
+  debug log line. It runs on the accepting goroutine and must not block;
+  the receiver does not rate-limit it, so the consumer sees every
+  refusal (#54).
+- `ccu.PongUnasked` reports a PONG the connection did not ask for, with the
+  interface it reached, the id it carries and its `ccu.UnaskedKind`:
+  another client's id (`UnaskedForeignID`, dropped silently before), or
+  the connection's own id when no ping is owed its PONG
+  (`UnaskedNotOwed`), which a second client pinging under the same id
+  produces. Pings are counted apart from the PONG check, so the late PONGs
+  of missed pings and the PONGs with the check off are not reported (#54).
+
 ### Changed
 
 - The fake CCU of the `ccu` tests follows each process as the golden
