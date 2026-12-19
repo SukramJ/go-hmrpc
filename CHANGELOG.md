@@ -6,6 +6,8 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.14] - 2026-12-19
+
 ### Added
 
 - `receiver.Config.OnPeerRefused` is called for every connection
