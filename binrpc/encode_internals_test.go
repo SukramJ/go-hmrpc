@@ -194,7 +194,7 @@ func TestWriteValueDateTimeBeforeTheEpochUnsupported(t *testing.T) {
 }
 
 func TestWriteValueNilValue(t *testing.T) {
-	// NilValue must encode without error (it maps to empty string in BIN-RPC).
+	// value.Nil must encode without error (it maps to empty string in BIN-RPC).
 	if err := writeValue(&zeroWriter{}, value.Nil{}); err != nil {
 		t.Errorf("writeValue(NilValue): unexpected error: %v", err)
 	}
@@ -259,7 +259,7 @@ func TestReadNValuesZeroCount(t *testing.T) {
 
 // --- WriteResponse: a longer string ---
 
-func TestWriteResponseLargePayloadNearMaxSize(t *testing.T) {
+func TestWriteResponseLongerString(t *testing.T) {
 	// A 1 KiB string, well under MaxMessageSize.
 	bigStr := make([]byte, 1024)
 	var buf bytes.Buffer

@@ -18,9 +18,9 @@ import (
 	"time"
 )
 
-// The system API, /api/system/v1: the calls this client offers. Answers keep
-// their whole document in Raw next to the typed members (see the package
-// doc for why only some members are typed).
+// The system API, /api/system/v1: the calls this client offers. Status,
+// Time, SystemUpdate and BackupTargets keep the whole answer in Raw next to
+// the typed members (see the package doc for why only some are typed).
 
 const systemBase = "/api/system/v1"
 
@@ -448,8 +448,9 @@ type GroupTypes struct {
 	Types []GroupType `json:"types"`
 }
 
-// GroupType is one group type with the members it can take: Assignable
-// are free, Leftover belong to a group of the type already.
+// GroupType is one group type: a new group of it could take the devices in
+// Assignable; those in Leftover the box offers for no group
+// (line 1055 of occulited's system API page at 492a141).
 type GroupType struct {
 	ID         string        `json:"id"`
 	Label      string        `json:"label"`

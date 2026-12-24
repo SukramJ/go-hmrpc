@@ -58,7 +58,7 @@ is `src/hs485d/XmlRpcMethods.cpp`. Witnesses are files under
 | `RefreshDeployedDeviceFirmwareList` | `refreshDeployedDeviceFirmwareList()` | — | rfd :1210 | — |
 | `ClearConfigCache` | `clearConfigCache(address)` | — | rfd :524, hs485d :430 | — |
 | `RestoreConfigToDevice` | `restoreConfigToDevice(address)` | — | rfd :543, hs485d :448 | — |
-| `AddVirtualDeviceInstance` | `addVirtualDeviceInstance(sysinfo)` | `bool` | rfd :1140-1151 | — |
+| `AddVirtualDeviceInstance` | `addVirtualDeviceInstance(sysinfo)` | `bool` | rfd :1140-1152 | — |
 | `SearchDevices` | `searchDevices()` | `int` | hs485d :65-81 | — |
 | `GetParamsetDescription` | `getParamsetDescription(address, key)` | `ParamsetDescription` | rfd :180, hs485d :115 | `*/getParamsetDescription_*` |
 | `GetParamsetID` | `getParamsetId(address, type)` | `string` | rfd :705, hs485d :135 | — |
@@ -90,8 +90,8 @@ is `src/hs485d/XmlRpcMethods.cpp`. Witnesses are files under
 | `Get/Has/Set/DeleteVolatileMetadata` | `…VolatileMetadata(data_id[, value])` | `value.Value` / `bool` / — / — | rfd :1022, :1037, :1051, :1068 | — |
 | `GetVersion` | `getVersion()` | `string` | rfd :1083 | `xmlrpc/*/getVersion` |
 | `GetLogLevel`, `SetLogLevel` | `logLevel([level])` | `int` | rfd :819, hs485d :566 | — |
-| `ListMethods` | `system.listMethods()` | `[]string` | `src/libXmlRpc/src/XmlRpcServer.cpp:218` | `*/system.listMethods` |
-| `MethodHelp` | `system.methodHelp(method)` | `string` | `src/libXmlRpc/src/XmlRpcServer.cpp:219` | — |
+| `ListMethods` | `system.listMethods()` | `[]string` | `src/libXmlRpc/src/XmlRpcServer.cpp:229-232` | `*/system.listMethods` |
+| `MethodHelp` | `system.methodHelp(method)` | `string` | `src/libXmlRpc/src/XmlRpcServer.cpp:244-254` | — |
 
 Request bytes: every typed call that has a golden capture is encoded and
 compared with the captured request (`proc/golden_test.go`), over XML-RPC

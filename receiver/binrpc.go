@@ -13,9 +13,9 @@ import (
 	"sukramj.dev/go-hmrpc/value"
 )
 
-// introspection answers the system methods that carry no interface id. The
-// callback method set is the same for every handler, so a mux over a
-// handler that does nothing lists what every route serves.
+// introspectionMethods are the system methods that carry no interface id.
+// The callback method set is the same for every handler, so a mux over a
+// handler that does nothing answers them for every route.
 var introspectionMethods = map[string]bool{
 	"system.listMethods":     true,
 	"system.methodHelp":      true,
@@ -70,8 +70,7 @@ func (b *binrpcRouter) ServeRPC(ctx context.Context, method string, params []val
 // multicall serves a system.multicall envelope: each sub-call is routed on
 // its own, and the answer holds per sub-call a one-element array with its
 // result or a fault struct, so one failed sub-call does not discard the
-// batch. A void result is answered true, not nil, as [hmrpc.Mux] does: the
-// HmIP-RF process cannot read a nil followed by a further element. A
+// batch. A void result is answered true, not nil, as [hmrpc.Mux] does. A
 // malformed envelope or entry faults the whole batch.
 func (b *binrpcRouter) multicall(ctx context.Context, params []value.Value) (value.Value, error) {
 	if len(params) != 1 {

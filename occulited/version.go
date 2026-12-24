@@ -196,7 +196,8 @@ type Detection struct {
 	// Majors are the API majors a lite box announces (defaults filled).
 	Majors map[string]int
 	// TLSFingerprint is the fingerprint of the certificate the server
-	// presented over HTTPS ("" over plain HTTP).
+	// presented over HTTPS; "" over plain HTTP and for
+	// [DetectLiteNotReady].
 	TLSFingerprint string
 	// RetryAfter is the Retry-After of a box that is starting.
 	RetryAfter time.Duration

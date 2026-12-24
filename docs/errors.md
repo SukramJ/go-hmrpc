@@ -1,7 +1,7 @@
 # Errors
 
-Every error a client or server of go-hmrpc returns wraps one of the
-sentinels of the root package and carries a `*hmrpc.ContextError` with the
+The error of a call a go-hmrpc client sent wraps one of the sentinels of
+the root package and carries a `*hmrpc.ContextError` with the
 call's protocol, method, host and interface. Match with `errors.Is` /
 `errors.As`; read the call with `hmrpc.ErrorContext`.
 
@@ -41,7 +41,7 @@ HomeMatic XML-RPC fault catalogue. They arrive as `*hmrpc.Fault`.
 | -7 | `FaultUpdateNotPossible` | no firmware update possible in the current state; BidCos-RF also answers it to an `addDevice` whose pairing failed (OpenCCU-Base `src/rfd/RFManager.cpp:1010-1011`) | no |
 | -8 | `FaultDutyCycle` | not enough duty cycle left; BidCos-RF raises it on a firmware update (OpenCCU-Base `src/rfd/RFDevice.cpp:1492`) | yes |
 | -9 | `FaultDeviceOutOfRange` | temporary radio problem, per the catalogue; BidCos-RF raises it when a device leaves the first frame of a firmware update unanswered (OpenCCU-Base `src/rfd/RFDevice.cpp:1547`) | yes |
-| -10 | `FaultTransmissionPending` | HmIP-RF stored the command as pending configuration for an unreachable device | yes |
+| -10 | `FaultTransmissionPending` | HmIP-RF accepted the command and delivers it when the device next makes contact | yes |
 
 "Transient" is `FaultCode.Transient()`: the catalogue describes the
 condition as one that can pass. It is not a retry policy. `-1` in
@@ -53,8 +53,9 @@ repeats a call.
 `-1` whose message is an interface process's "unknown method" string is
 not transient. BidCos-RF sends `<method>: unknown method name`, CUxD
 `<method>: unknown.method name` (golden corpus: `fault_unknown_method` on
-BidCoS-RF, `system.multicall` on CUxD). Every other `-1` stays transient,
-because a device that did not answer is reported the same way. An
+BidCoS-RF, `system.multicall` on CUxD). Every other `-1` counts as transient,
+a permanent one included, because a device that did not answer is reported
+the same way. An
 unknown paramset is not a `-1` on a CCU: BidCos-RF answers `-3`, HmIP-RF
 an empty struct, VirtualDevices `-321`, a code outside the catalogue
 (golden `fault_unknown_paramset`).

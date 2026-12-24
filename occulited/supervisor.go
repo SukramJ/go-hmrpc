@@ -41,8 +41,8 @@ type Backoff struct {
 	// TooManyStreams is the delay after 429 too-many-streams when the
 	// answer carries no Retry-After.
 	TooManyStreams time.Duration
-	// Starting is the delay after 503 (occulited starting, or down) when
-	// the answer carries no Retry-After.
+	// Starting is the delay after any 503 when the answer carries no
+	// Retry-After.
 	Starting time.Duration
 }
 

@@ -7,7 +7,7 @@
 // and ReGa scripts.
 //
 // The [Client] keeps a WebUI session: it logs in with Session.login, renews
-// the session before it idles out, logs in again when the CCU reports the
+// it before a call when it is older than 90 s, logs in again when the CCU reports the
 // session stale, hands a session it abandons back to the CCU (whose session
 // pool is small and shared with the WebUI), and backs off after rejected
 // logins. A call carries the session as the _session_id_ parameter.
@@ -17,6 +17,6 @@
 // typed methods cover the namespaces in daily use, and [Client.RunScript]
 // runs a ReGa script with safe parameter substitution ([Substitute]).
 //
-// Every error wraps a sentinel of package hmrpc and carries an
-// [hmrpc.ContextError]; an error object of the API arrives as an [*Error].
+// The error of a request carries an [hmrpc.ContextError] and, except for an
+// answer that does not decode, wraps a sentinel of package hmrpc; an error object of the API arrives as an [*Error].
 package jsonrpc

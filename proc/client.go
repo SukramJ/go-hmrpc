@@ -94,8 +94,9 @@ func (p *Client) Deinit(ctx context.Context, url string) error {
 	return p.exec(ctx, "init", value.String(url))
 }
 
-// Ping asks the process to send a PONG event naming callerID to the
-// registered callback server (rfd :1226, hs485d :634). rfd answers
+// Ping asks the process for a PONG event that carries callerID. The event goes
+// to every registered callback server (rfd :1226, hs485d :634,
+// src/libhsscomm/HSSManager.cpp:543-547). rfd answers
 // an array holding true (rfd :1237,
 // hmrpctest/golden/xmlrpc/BidCoS-RF/ping_xmlrpc.response), HmIP-RF a bare
 // boolean (hmrpctest/golden/xmlrpc/HmIP-RF/ping_xmlrpc.response); both are
@@ -252,7 +253,7 @@ func (p *Client) RestoreConfigToDevice(ctx context.Context, address string) erro
 }
 
 // AddVirtualDeviceInstance passes a sysinfo frame, one integer per byte, and
-// returns rfd's success flag (rfd :1140-1151).
+// returns rfd's success flag (rfd :1140-1152).
 func (p *Client) AddVirtualDeviceInstance(ctx context.Context, sysinfo []byte) (bool, error) {
 	a := make(value.Array, len(sysinfo))
 	for i, b := range sysinfo {
@@ -682,7 +683,7 @@ func (p *Client) SetLogLevel(ctx context.Context, level int32) (int, error) {
 }
 
 // ListMethods returns the method names the process serves
-// (src/libXmlRpc/src/XmlRpcServer.cpp:218, :262-285).
+// (src/libXmlRpc/src/XmlRpcServer.cpp:229-232).
 func (p *Client) ListMethods(ctx context.Context) ([]string, error) {
 	v, err := p.call(ctx, "system.listMethods")
 	if err != nil {
@@ -692,7 +693,7 @@ func (p *Client) ListMethods(ctx context.Context) ([]string, error) {
 }
 
 // MethodHelp returns the help text of a method
-// (src/libXmlRpc/src/XmlRpcServer.cpp:219, :262-285).
+// (src/libXmlRpc/src/XmlRpcServer.cpp:244-254).
 func (p *Client) MethodHelp(ctx context.Context, method string) (string, error) {
 	return p.callString(ctx, "system.methodHelp", value.String(method))
 }

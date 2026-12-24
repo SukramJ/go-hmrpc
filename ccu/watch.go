@@ -28,7 +28,8 @@ const (
 	// StateFailed: recovery gave up after its maximum number of attempts;
 	// one more attempt follows every heartbeat interval.
 	StateFailed
-	// StateStopped: the connection was closed.
+	// StateStopped: the connection was closed, or
+	// [Connection.RemoveInterface] took the interface off it.
 	StateStopped
 )
 
@@ -132,7 +133,8 @@ const (
 	// [StateStopped]).
 	CauseNone Cause = iota
 	// CauseRegistrationFailed: the first registration failed. The error
-	// is the one init returned, or [ErrNoCallbackHost].
+	// is the one init returned, or [ErrNoCallbackHost]; on an openccu-lite
+	// connection, that of the first inventory exchange.
 	CauseRegistrationFailed
 	// CausePingFailed: the keep-alive ping returned an error, which is
 	// carried along.
@@ -452,7 +454,7 @@ type ReGaLivenessChanged struct {
 
 // HookFailed reports a hook that returned an error. A failing
 // BeforeRegister does not stop the registration; a failing AfterReconnect
-// fails the recovery attempt.
+// is retried ([Hooks]).
 type HookFailed struct {
 	Base
 	Hook      string

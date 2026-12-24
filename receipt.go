@@ -61,9 +61,9 @@ func hasReceipt(ctx context.Context) bool {
 	return ok
 }
 
-// StampReceipt returns ctx with a receipt of now and the next id of
-// counter, unless ctx already carries one. Servers call it once per
-// request, before unrolling a system.multicall.
+// StampReceipt returns ctx with a receipt of now and the id next returns,
+// unless ctx already carries one. Servers call it once per request, before
+// unrolling a system.multicall.
 func StampReceipt(ctx context.Context, next func() uint64) context.Context {
 	if hasReceipt(ctx) {
 		return ctx

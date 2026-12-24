@@ -27,8 +27,9 @@ type xmlrpcRouter struct{ r *Receiver }
 // ServeHTTP routes /RPC2/<name> to the route registered under name. The
 // bare root / is routed to the only route when exactly one is registered:
 // a CCU can be told a callback URL without a path, and with one route there
-// is no doubt where it belongs; with several it is refused. Any other path
-// goes to [Config.Fallback], or is answered 404.
+// is no doubt where it belongs; otherwise it is answered 404, as is a name
+// under /RPC2/ that is not registered. Any other path goes to
+// [Config.Fallback], or is answered 404.
 func (x xmlrpcRouter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	r := x.r
 	p := req.URL.Path

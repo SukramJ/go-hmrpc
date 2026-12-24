@@ -13,16 +13,17 @@ import (
 	"time"
 )
 
-// The ValueChange methods deliver the value changes of system variables (or
-// of other ReGaHss objects) by long polling: a subscribed client calls
-// [Client.PollValueChanges] in a loop, and each poll waits on the CCU until a
-// value changes or the client's maximum wait ends.
+// With the ValueChange methods a caller keeps up with system variables without
+// reading them all again and again: it registers once
+// ([Client.SubscribeValueChanges]) and then keeps one [Client.PollValueChanges]
+// open at a time, which returns with the changes or empty.
 //
 // They are in OpenCCU-Base since 29a8db15 (src/webui/www/api/methods.conf:637-663)
 // and released since 3.89.15. The method catalogue is generated from an older
 // revision ([CatalogueRevision]) and does not list them; a CCU that lacks them
-// answers [CodeMethodNotFound]. The CCU documents them in
-// the ValueChange page of src/webui/www/api; the code is methods/valuechange/*.tcl.
+// answers [CodeMethodNotFound]. They are
+// described on the page ValueChange of src/webui/www/api, their scripts are
+// methods/valuechange/*.tcl beside it; both are cited below at 29a8db15.
 const (
 	MethodValueChangeSubscribe   = "ValueChange.subscribe"
 	MethodValueChangePoll        = "ValueChange.poll"
@@ -32,15 +33,15 @@ const (
 
 // Error codes of the ValueChange methods.
 const (
-	// CodeUnknownClient: the client is not registered (any more), or another
-	// session registered it (methods/valuechange/common.tcl:96, :105, :156).
-	// The client subscribes again and reads all values.
+	// CodeUnknownClient: this session holds no such client
+	// (methods/valuechange/common.tcl:96, :105, :156). The subscription is
+	// lost: a new one is needed, and changes since the last poll are missed.
 	CodeUnknownClient = 404
-	// CodeInvalidArgument: an argument is malformed, e.g. ids with
-	// something other than IDs or "sysvars" (common.tcl:32, :37, :53).
+	// CodeInvalidArgument: the script could not read ids, maxWait or
+	// minWait (common.tcl:32, :37, :53).
 	CodeInvalidArgument = 406
-	// CodeNoFreeClient: every client of ReGaHss is in use, 16 across all
-	// sessions (subscribe.tcl:45; the count is the CCU documentation's).
+	// CodeNoFreeClient: ReGaHss gave out no client (subscribe.tcl:44-46). It
+	// has 16 for all sessions together (page ValueChange, lines 31-32).
 	CodeNoFreeClient = 409
 )
 
@@ -67,16 +68,18 @@ var valueChangePollGrace = 10 * time.Second
 
 // ValueChangeOptions configures [Client.SubscribeValueChanges].
 type ValueChangeOptions struct {
-	// IDs are the ReGaHss object IDs to subscribe, or "sysvars" for every
-	// system variable, also those created later. Empty subscribes
-	// "sysvars", the CCU's default.
+	// IDs selects what to watch. Empty is right for system variables: the
+	// CCU then takes "sysvars", which covers the present and the future ones
+	// (subscribe.tcl:8-10, :26). Any other ReGaHss object is named by its ID.
 	IDs []string
-	// MaxWait is the longest a poll waits for a change. Zero leaves the
-	// CCU's default, 30 s; the CCU clamps anything above 60 s. A client that
-	// does not poll for about twice its MaxWait is dropped by the CCU.
+	// MaxWait bounds an idle poll. Zero sends nothing, which means 30 s on
+	// the CCU; more than 60 s counts as 60 s (common.tcl:18-19, :56). It also
+	// sets how long the client may pause between polls: ReGaHss drops one
+	// that stays away for twice this time (common.tcl:69-71).
 	MaxWait time.Duration
-	// MinWait is how long a poll keeps collecting after the first change
-	// before it answers. Zero answers at once; the CCU clamps it to MaxWait.
+	// MinWait trades latency for fewer answers: a poll that finds a change
+	// still does not answer before MinWait has passed (subscribe.tcl:13-15).
+	// Zero answers at the first change; the CCU cuts it to MaxWait (:31).
 	MinWait time.Duration
 }
 
@@ -93,34 +96,33 @@ type ValueChangeSubscription struct {
 
 // ValueChange is one change of one object.
 type ValueChange struct {
-	// ID is the ReGaHss object ID, as SysVar.getAll reports it.
+	// ID is the object's ReGaHss ID; [Client.GetAllSystemVariables] maps the
+	// ID of a system variable to its name.
 	ID string `json:"id"`
-	// Time is the CCU's local time of the change, "YYYY-MM-DD hh:mm:ss"
-	// without a zone; empty in an answer of [Client.ValueChangeValues].
+	// Time has the form "YYYY-MM-DD hh:mm:ss" on the CCU's own clock and
+	// names no zone (poll.tcl:15). [Client.ValueChangeValues] leaves it empty.
 	Time string `json:"time,omitempty"`
-	// Value is the value as the CCU typed it from the object's value type
-	// (common.tcl:129-143): a logic value as a JSON bool, a number or the
-	// index into a value list as a JSON number, anything else as a string.
-	// What the value means is the object's: for an alarm variable it is
-	// Value(), not its alarm state.
+	// Value is a JSON bool, number or string, chosen by the script from the
+	// object's value type (common.tcl:129-143). A value list delivers the
+	// index of its entry, not the text (page ValueChange, lines 59-60).
 	Value json.RawMessage `json:"value"`
 }
 
 // ValueChanges is the answer of a poll or of [Client.ValueChangeValues].
 type ValueChanges struct {
-	// Changes are the changes in the order they happened. A value written
-	// twice is two changes.
+	// Changes holds the oldest change first (poll.tcl:13).
 	Changes []ValueChange `json:"changes"`
-	// Lost counts the changes the CCU dropped because the client's buffer
-	// was full; the client reads all values again when it is not zero. A
-	// poll that failed may have consumed changes without counting them
-	// here, so after any failed poll the client reads all values too.
+	// Lost is not zero when the client's buffer on the CCU overflowed
+	// between two polls (poll.tcl:17-18); [Client.ValueChangeValues] then
+	// restores the current state. A poll whose answer was lost may have taken
+	// changes with it that Lost does not count, so a failed poll calls for
+	// the same.
 	Lost int `json:"lost"`
 }
 
 // SubscribeValueChanges registers a client for the value changes of
 // opts.IDs. The call is never sent twice: a second registration would hold
-// one of the CCU's few clients until it expires.
+// one of ReGaHss's 16 clients until it expires.
 func (c *Client) SubscribeValueChanges(ctx context.Context, opts ValueChangeOptions) (ValueChangeSubscription, error) {
 	params := Params{}
 	if len(opts.IDs) > 0 {
@@ -147,13 +149,17 @@ func (c *Client) SubscribeValueChanges(ctx context.Context, opts ValueChangeOpti
 	return ValueChangeSubscription{Client: id, MaxWait: maxWait}, nil
 }
 
-// PollValueChanges waits for the changes of sub's objects and returns every
-// change since the last poll; it answers with no changes after sub.MaxWait.
+// PollValueChanges returns what changed since the last poll of sub, waiting
+// for a change when there is none yet. An empty answer after sub.MaxWait is
+// the normal end of a quiet poll, not an error.
 //
 // A poll waits on the CCU by design, so it is a [LongPoll]: it takes none of
-// the client's in-flight slots, and an observer sees it marked. Its
-// deadline is sub.MaxWait plus a margin, or ctx's when that is earlier. It
-// is never sent twice: a poll hands its changes over and drops them, so a
+// the client's in-flight slots, and an observer sees it marked. It is given
+// up after sub.MaxWait plus a margin, at ctx's deadline, or at the timeout of
+// the HTTP client, whichever comes first; the default client's
+// [DefaultTimeout] is no longer than the CCU's default wait, so a caller
+// passes an HTTP client with a longer one or a shorter MaxWait. A poll is
+// never sent twice: a poll hands its changes over and drops them, so a
 // resent one would find them gone.
 func (c *Client) PollValueChanges(ctx context.Context, sub ValueChangeSubscription) (ValueChanges, error) {
 	ctx, cancel := context.WithTimeout(ctx, sub.MaxWait+valueChangePollGrace)
@@ -165,9 +171,11 @@ func (c *Client) PollValueChanges(ctx context.Context, sub ValueChangeSubscripti
 	return out, nil
 }
 
-// ValueChangeValues returns the current values of sub's objects, in no
-// particular order and without [ValueChange.Time]. It does not keep the
-// client alive: only a poll does.
+// ValueChangeValues returns the current values of the system variables sub
+// watches, in no particular order and without [ValueChange.Time]. It names no
+// IDs, for which the CCU takes "sysvars" (getvalues.tcl:20-23), so it does not
+// ask for other subscribed objects. Only a poll keeps the client alive, this
+// call does not (common.tcl:70-71).
 func (c *Client) ValueChangeValues(ctx context.Context, sub ValueChangeSubscription) (ValueChanges, error) {
 	var out ValueChanges
 	if err := c.Call(ctx, MethodValueChangeGetValues, Params{"client": sub.Client}, &out, RepeatAfterLostReply()); err != nil {
@@ -178,7 +186,10 @@ func (c *Client) ValueChangeValues(ctx context.Context, sub ValueChangeSubscript
 
 // UnsubscribeValueChanges unregisters sub's client and ends a poll waiting
 // on it, which then answers [ErrValueChangeUnknownClient]. It reports false
-// when the CCU had already dropped the client.
+// when ReGaHss had dropped the client but the CCU's record of its owner still
+// stood (unsubscribe.tcl:16-25); once a call has been answered
+// [ErrValueChangeUnknownClient] the record is gone, and this one is too
+// (common.tcl:104-105, :153-156).
 func (c *Client) UnsubscribeValueChanges(ctx context.Context, sub ValueChangeSubscription) (bool, error) {
 	var out bool
 	if err := c.Call(ctx, MethodValueChangeUnsubscribe, Params{"client": sub.Client}, &out); err != nil {

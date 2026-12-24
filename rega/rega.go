@@ -5,7 +5,8 @@
 // (port 8181, TLS 48181), which needs HTTP Basic credentials where the CCU
 // enforces authentication and no JSON-RPC session.
 //
-// The endpoint answers every script with HTTP 200: the script's output,
+// The endpoint answers a script it was allowed to run with HTTP 200, whether
+// or not the script succeeded: the script's output,
 // then an <xml> trailer that lists every top-level variable with its final
 // value. A script ReGa cannot parse and a script that stops at a runtime
 // error both look like ordinary answers. [Client.Run] tells them apart by

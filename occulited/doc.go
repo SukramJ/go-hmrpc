@@ -38,19 +38,22 @@
 //
 // # Errors
 //
-// Every error of a call carries an [hmrpc.Context] with protocol
-// [hmrpc.Occulited], the HTTP path as the method and the box's host. The
-// box's refusals match the module's sentinels: a stopped or starting
-// service matches [hmrpc.ErrNoConnection], 401 [hmrpc.ErrAuthFailure], a
-// 403 naming a scope unwraps to [*ScopeMissingError] (which matches
+// An error of the HTTP exchange (transport, refusal, a body that does not
+// decode) carries an [hmrpc.Context] with protocol [hmrpc.Occulited], the
+// HTTP path as the method and the box's host. An error found before the
+// request or in the decoded answer ([ErrPairingFingerprintMismatch],
+// [ErrNoParamsetRoute], [*MajorError]) carries none. The box's refusals
+// match the module's sentinels: a stopped or starting service matches
+// [hmrpc.ErrNoConnection], 401 [hmrpc.ErrAuthFailure], a 403 naming a scope
+// unwraps to [*ScopeMissingError] (which matches
 // [hmrpc.ErrPermissionDenied]).
 //
 // # Typing
 //
 // Only the members whose type the contract states (or that a consumer
-// branches on) are typed. Everything else stays available as the raw
-// JSON of the answer, so a box that grows or reshapes a member the client
-// does not read never fails a call. Values of datapoints stay JSON as the
+// branches on) are typed. A type with a Raw member keeps the whole answer
+// there. A box that grows or reshapes a member the client does not read
+// fails no call. Values of datapoints stay JSON as the
 // stream sent them ([json.RawMessage]); a consumer types them from the
 // paramset description.
 //

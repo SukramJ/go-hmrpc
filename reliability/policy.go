@@ -132,8 +132,7 @@ type Policy struct {
 
 // Default operating values. They are the values openccu-loom runs with,
 // carried over so a consumer migrating from it behaves as before. They are
-// choices about how hard to press a CCU, not facts about the CCU: no
-// firmware source states how long any of these conditions lasts.
+// choices about how hard to press a CCU, not facts about the CCU.
 const (
 	// DefaultFailureThreshold: five consecutive wire failures open the
 	// breaker.
@@ -194,7 +193,7 @@ func DefaultControlMethods() []string {
 // Reads and writes each get one call in flight with a queue of four; the
 // control class gets eight in flight, so a burst of registrations during a
 // reconnect does not stall device traffic. The burst guard and the
-// inter-command delay are off, as in openccu-loom's own defaults: pacing
+// inter-command delay are off, as openccu-loom ran them: pacing
 // radio traffic is a change that needs measuring against a real CCU first.
 // Coalescing of identical reads is on.
 func DefaultPolicy() Policy {

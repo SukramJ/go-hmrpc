@@ -1590,7 +1590,9 @@ func TestListInterfaces(t *testing.T) {
 // the latter three yields entries whose every string field is empty.
 //
 // A consumer that keys its interfaces by address would see empty, duplicate
-// keys. The test above uses a type/address/url payload no CCU sends.
+// keys. The test above uses type, address and url, which the CCU's script does
+// not write (OpenCCU-Base
+// src/webui/www/api/methods/interface/listinterfaces.tcl:18-29).
 func TestListInterfacesRealFirmwareShape(t *testing.T) {
 	t.Parallel()
 	srv := newTestServer(t, map[string]func(envelope) any{

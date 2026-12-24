@@ -6,10 +6,10 @@
 // openccu-lite box.
 //
 // Every fixture is the peer's bytes as they came off the wire, with the
-// identifying strings (addresses, serials, names, the host, the session id)
-// replaced by pseudonyms of the same length and character classes, so
-// lengths and charsets stay valid; credentials are replaced outright. The
-// corpus is written by cmd/hmrpc-capture, which issues read calls only,
+// identifying strings (addresses, serials, names, the host, the session id;
+// not numbers or strings below three characters) replaced by pseudonyms of
+// the same length and character classes, so lengths and charsets stay valid;
+// credentials are replaced outright. The corpus is written by cmd/hmrpc-capture, which issues read calls only,
 // except one guarded setValue on and off on a switch channel sanctioned
 // for live tests (the write_* exchanges of HmIP-RF) and, on a CCU set aside
 // for testing, init and ping to record the callbacks the interface
@@ -49,8 +49,8 @@ type Exchange struct {
 	Method string `json:"method"`
 	// Status is the HTTP status of the answer; 0 for BIN-RPC.
 	Status int `json:"status,omitempty"`
-	// ContentType is the answer's Content-Type header, empty when the
-	// server sent none.
+	// ContentType is the answer's Content-Type header, or for a callback the
+	// request's, empty when the peer sent none.
 	ContentType string `json:"content_type,omitempty"`
 	// Error classifies the call's outcome as the capturing client saw it:
 	// "fault <code>", "json-rpc error <code>", a sentinel's text, or empty
@@ -66,7 +66,7 @@ type Exchange struct {
 	ResponsePath string `json:"response"`
 }
 
-// Exchanges returns the index of the golden corpus, in capture order.
+// Exchanges returns the index of the golden corpus, sorted by request path.
 func Exchanges() ([]Exchange, error) { return exchanges(Golden()) }
 
 func exchanges(fsys fs.FS) ([]Exchange, error) {

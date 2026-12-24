@@ -8,12 +8,15 @@
 // methods, and the faults it records come from reads of things that do not
 // exist. Parts named with -only go further: callback and cbprobe register
 // with init and send ping, cuxdwrite and write switch fixed test channels.
+// The other parts (lite, noauth, tls, rega) read only as well.
 //
 //	go run ./cmd/hmrpc-capture -host 192.0.2.1 -cred ../ccu.cred -out hmrpctest/golden
 //
-// The credential file holds CCU_USER=… and CCU_PASS=… lines. The run aborts
-// without writing anything when any original identifying string (address,
-// name, credential, session id, host) survives in any fixture byte.
+// The credential file holds CCU_USER=… and CCU_PASS=… lines, for -only lite
+// the box's token alone. The run aborts without writing anything when a string
+// it replaced (address, name, credential, session id, host) survives in any
+// fixture byte. Strings below three characters, numbers and protocol words are
+// kept, and how many is printed.
 package main
 
 import (
@@ -66,7 +69,8 @@ var readMethods = map[string]bool{
 // call, not the run.
 const callTimeout = time.Minute
 
-// readScript is the only ReGa script the tool runs; it writes a constant.
+// readScript is the script the json part sends through ReGa.runScript; it
+// writes a constant. The rega part has its own, regaScripts.
 const readScript = `Write("ok");`
 
 // Exchange is one recorded call.
@@ -136,8 +140,9 @@ var transport http.RoundTripper = &http.Transport{TLSClientConfig: &tls.Config{M
 
 // caTransport trusts exactly the certificates in the PEM file at path. A
 // CCU creates a self-signed certificate that names its own address (OpenCCU
-// buildroot-external/overlay/base/etc/init.d/S50lighttpd:30-34), so passing that certificate is enough for the standard chain
-// and host-name verification to succeed, and for nothing else to.
+// buildroot-external/overlay/base/etc/init.d/S50lighttpd:26-34 at 9d58fa6d), so
+// passing that certificate is enough for the standard chain and host-name
+// verification to succeed, and for nothing else to.
 func caTransport(path string) (http.RoundTripper, error) {
 	pem, err := os.ReadFile(path) //nolint:gosec // the operator names the file on the command line
 	if err != nil {
@@ -262,10 +267,10 @@ func capture(host, credFile, outDir, only string) error {
 		r.xml("VirtualDevices", "http://"+host+":9292/groups")
 	}
 	if on("bin") {
-		// The only BIN-RPC listener a CCU exposes to the LAN is CUxD's. On
+		// CUxD's is the BIN-RPC listener the test CCU offers to the LAN. On
 		// OpenCCU port 2001 is lighttpd proxying XML-RPC over HTTP to rfd
 		// on port 32001 (OpenCCU
-		// buildroot-external/overlay/base/etc/lighttpd/conf.d/webui_remoteapi.conf:118-126),
+		// buildroot-external/overlay/base/etc/lighttpd/conf.d/webui_remoteapi.conf:118-126 at 9d58fa6d),
 		// so a BIN-RPC frame sent there never gets an answer; 32001 itself
 		// did not accept a connection from the LAN on the test CCU.
 		r.bin("CUxD", net.JoinHostPort(host, "8701"))
@@ -373,9 +378,9 @@ func readCred(path string) (user, pass string, err error) {
 	return user, pass, sc.Err()
 }
 
-// The one write the tool may send: STATE of the switch channel the
+// The one write of the write part: STATE of the switch channel the
 // developer sanctioned for live tests, switched on and then, always,
-// explicitly off.
+// explicitly off. The callback part has its own, cuxdWrites.
 const (
 	writeAddress   = "00021BE9957782:4"
 	writeParameter = "STATE"
@@ -389,7 +394,7 @@ func guardWrite(method, address, parameter string, v value.Value) {
 }
 
 // writeSwitch records setValue on and off on the sanctioned channel. The
-// final off is sent even when the on failed, and it is the last write.
+// final off is sent even when the on failed.
 func (r *run) writeSwitch(url string) {
 	c, err := xmlrpc.NewClient(url, xmlrpc.WithHTTPClient(&http.Client{Transport: &r.rec, Timeout: time.Minute}),
 		xmlrpc.WithBasicAuth(r.user, r.pass), xmlrpc.WithInterface("HmIP-RF"))

@@ -468,8 +468,8 @@ type Stats struct {
 	// ids, sorted. Both empty means no connection would lose its callbacks
 	// if the receiver stopped.
 	XMLRPCRoutes, BINRPCRoutes []string
-	// XMLRPCRequests counts XML-RPC requests on a callback path,
-	// XMLRPCUnroutable those no route took.
+	// XMLRPCRequests counts the XML-RPC listener's requests that did not go
+	// to [Config.Fallback], XMLRPCUnroutable those no route took.
 	XMLRPCRequests, XMLRPCUnroutable int64
 	// BINRPCCalls counts BIN-RPC calls that need a route, each sub-call of
 	// a system.multicall on its own; BINRPCUnroutable those no route took.

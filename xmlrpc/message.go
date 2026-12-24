@@ -25,8 +25,8 @@ type MethodCall struct {
 	Params []value.Value
 }
 
-// MethodResponse is the server-side reply envelope. Exactly one of
-// Params / Fault is populated on a correctly-formed response.
+// MethodResponse is the server-side reply envelope. At most one
+// of Params and Fault is set; a void response has neither.
 type MethodResponse struct {
 	Params []value.Value
 	Fault  *hmrpc.Fault

@@ -23,7 +23,7 @@ const upnpPath = "/upnp/basic_dev.cgi"
 // /upnp/basic_dev.cgi: manufacturer and model name are "openccu-lite",
 // SerialNumber is the HomematicIP radio module's SGTIN, else the board
 // serial, else the host name, and FriendlyName is "openccu-lite - " and the
-// host name (occulited internal/ssdp/ssdp.go).
+// host name (occulited internal/ssdp/ssdp.go:270-275 at 492a141).
 type UPnPDevice struct {
 	DeviceType       string `xml:"deviceType"`
 	FriendlyName     string `xml:"friendlyName"`

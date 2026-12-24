@@ -39,13 +39,13 @@ URL announced in `init`, and that character set survives a URL verbatim, so
 the announced URL and the matched route are the same string; it also keeps
 `/RPC2/..`, `/RPC2/%2e%2e` and an encoded slash (`/RPC2/a%2fb`) away from
 every route. The bare root `/` goes to the only route when exactly one is
-registered and is refused when there are several. Every other path is
+registered and is answered 404 otherwise. A path outside `/` and `/RPC2/` is
 served by `Config.Fallback`, or answered 404. An unroutable callback is
 answered 404 and logged at warn: a callback nobody takes must not look like
 a quiet channel.
 
-**BIN-RPC** is routed by the interface id, the first argument of every
-callback (the id the client passed to `init`):
+**BIN-RPC** is routed by the interface id, the first argument of a
+callback that is not a `system.*` method (the id the client passed to `init`):
 
 | Call | Routing |
 | --- | --- |
@@ -147,9 +147,10 @@ on one connection to routes keyed by their interface ids.
 
 ## Coming from openccu-loom
 
-The receiver is Loom's `internal/central/rpcserver` with the protocol part
-already in `xmlrpc`, `binrpc` and `callback`; [MIGRATION.md](../MIGRATION.md)
-maps each item. Where it differs:
+The receiver took the place of Loom's `internal/central/rpcserver`, whose
+protocol part is in `xmlrpc`, `binrpc` and `callback`;
+[MIGRATION.md](../MIGRATION.md) maps each item. Where it differs from that
+package as it stood before the move:
 
 | Loom | Receiver |
 | --- | --- |

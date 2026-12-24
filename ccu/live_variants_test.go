@@ -167,7 +167,8 @@ func (r *listDevicesRecorder) ListDevices(context.Context, string) ([]value.Valu
 
 // A Homegear instance (HMRPC_LIVE_HOMEGEAR=<host>, `make homegear-live`):
 // registered without readiness, JSON-RPC or ReGa, kept by its PONG, and
-// registered again on request. It registers a callback and nothing else.
+// registered again on request. It changes nothing on the instance but its
+// own callback registration.
 func TestConnectionLiveHomegear(t *testing.T) {
 	host := os.Getenv("HMRPC_LIVE_HOMEGEAR")
 	if host == "" {

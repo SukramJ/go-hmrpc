@@ -61,8 +61,9 @@ const (
 	// member counts are bounded by remaining()/min so a crafted count can
 	// neither truncate past the guard on 32-bit builds and panic make(), nor
 	// drive make() to pre-allocate a slice far larger than the payload can
-	// ever fill (each value.Member / value.Value slot is 16-32 bytes, so an
-	// unbounded count amplifies allocation four- to eightfold). The bound
+	// ever fill (on a 64-bit build a value.Value slot is 16 bytes and a
+	// value.Member slot 32, so a slice stays within four times the payload).
+	// The bound
 	// never rejects a legitimate message: a payload holding N elements
 	// always carries at least min*N bytes.
 	minValueWireBytes  = 4

@@ -10,14 +10,10 @@ import (
 	"time"
 )
 
-// TestLoginBackoffDoesNotSerializeConcurrentCalls reproduces the defect
-// where an active login backoff stalled every JSON-RPC call on the
-// central, not just the login: Call always routes through loginOrRenew,
-// which serializes on sessionLoginMu before calling Login, and Login used
-// to sleep out the backoff while holding that lock. A caller arriving
-// during the backoff must fail fast on the pending login instead of
-// queueing behind that sleep — the schedule between actual login attempts
-// stays the same, only who waits for it changes.
+// TestLoginBackoffDoesNotSerializeConcurrentCalls pins that a caller
+// arriving during a login backoff fails at once. Call without a fresh session
+// goes through loginOrRenew, which holds sessionLoginMu across Login: a
+// Login that slept out the backoff there would hold up every such caller.
 func TestLoginBackoffDoesNotSerializeConcurrentCalls(t *testing.T) {
 	t.Parallel()
 	srv := newTestServer(t, map[string]func(envelope) any{

@@ -56,8 +56,10 @@ sends must be the captured one.
 
 ## Errors
 
-Every error of a call carries an `hmrpc.Context` with protocol
-`hmrpc.Occulited`, the HTTP path as the method and the box's host. A
+An error of the HTTP exchange carries an `hmrpc.Context` with protocol
+`hmrpc.Occulited`, the HTTP path as the method and the box's host; an error
+found in the decoded answer (`ErrNoParamsetRoute`, `*MajorError`,
+`ErrPairingFingerprintMismatch`) does not. A
 non-success answer is an `*APIError` (`Status`, `Code`, `Message`, `Scope`,
 `Detail`, `RetryAfter`).
 

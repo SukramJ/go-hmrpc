@@ -128,9 +128,8 @@ func TestSubscribeValueChangesRefusesAnAnswerWithoutClient(t *testing.T) {
 	}
 }
 
-// The answer shapes are the CCU's: the poll answer is the example of
-// OpenCCU-Base src/webui/www/api, page ValueChange, lines 46-55 at
-// 29a8db15.
+// The poll answer follows the example in OpenCCU-Base
+// src/webui/www/api, page ValueChange, lines 46-55 at 29a8db15.
 func TestPollAndGetValuesDecodeTheAnswer(t *testing.T) {
 	srv := newTestServer(t, map[string]func(envelope) any{
 		MethodValueChangePoll: func(env envelope) any {

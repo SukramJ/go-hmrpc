@@ -34,8 +34,8 @@ func waitFor(t *testing.T, d time.Duration, cond func() bool) bool {
 	return cond()
 }
 
-// expectClosed reports whether the server closes conn within two seconds
-// without sending anything.
+// expectClosed fails the test unless the server closes conn within two
+// seconds without sending anything.
 func expectClosed(t *testing.T, conn net.Conn) {
 	t.Helper()
 	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))

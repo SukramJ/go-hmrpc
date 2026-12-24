@@ -292,12 +292,10 @@ func TestReadResponseIntTruncated(t *testing.T) {
 	}
 }
 
-// --- readNValues: count exceeds remaining (negative count path) ---
+// --- readNValues: array count exceeds remaining ---
 
-func TestReadResponseArrayNegativeCount(t *testing.T) {
-	// readNValues checks n < 0, but since count is uint32 it can't be negative
-	// from the wire directly. We test the "count > remaining" path instead.
-	// With count=0x10000000 and payload of only a few bytes, remaining is tiny.
+func TestReadResponseArrayCountExceedsRemaining(t *testing.T) {
+	// The payload ends after the count, so no element can follow.
 	payload := []byte{
 		0x00, 0x00, 0x01, 0x00, // typeArray
 		0x10, 0x00, 0x00, 0x00, // count = 0x10000000 (too large for remaining)
@@ -311,18 +309,15 @@ func TestReadResponseArrayNegativeCount(t *testing.T) {
 	}
 }
 
-// --- readN: negative length ---
+// --- readN: length exceeds the payload ---
 
-func TestReadNNegativeLengthFails(t *testing.T) {
-	// readRawString reads a u32 length then calls readN. If the length
-	// field is 0xFFFFFFFF the cast to int may be negative on 32-bit, but on
-	// 64-bit it's a huge positive. We test the "truncated" path instead.
+func TestReadResponseStringLengthExceedsPayload(t *testing.T) {
+	// The length converts to a negative int on a 32-bit build and to a
+	// huge positive one on a 64-bit build; readN refuses both.
 	payload := []byte{
 		0x00, 0x00, 0x00, 0x03, // typeString
 		0xFF, 0xFF, 0xFF, 0xFF, // length = 4294967295 (huge)
 	}
-	// Payload size is only 8 bytes but the string claims 4 GB.
-	// readN will fail with truncated error.
 	frame := make([]byte, 0, 8+len(payload))
 	frame = append(frame, 'B', 'i', 'n', msgTypeResponse, 0x00, 0x00, 0x00, byte(len(payload)))
 	frame = append(frame, payload...)
@@ -337,7 +332,7 @@ func TestReadNNegativeLengthFails(t *testing.T) {
 func TestReadResponseFaultMissingFaultCode(t *testing.T) {
 	// Build a fault frame whose struct payload is missing the faultCode member.
 	// We encode a fault-typed frame (0xFF) that contains a struct with only
-	// faultString — no faultCode — so StructField fails.
+	// faultString, so value.Field finds no faultCode.
 	var buf bytes.Buffer
 	// Hand-craft a fault frame with struct that only has faultString.
 	badFault := value.Struct{Members: []value.Member{
@@ -354,20 +349,18 @@ func TestReadResponseFaultMissingFaultCode(t *testing.T) {
 	frame = append(frame, byte(pSize>>24), byte(pSize>>16), byte(pSize>>8), byte(pSize))
 	frame = append(frame, payload.Bytes()...)
 	_, err := ReadResponse(bytes.NewReader(frame))
-	// StructField should fail because faultCode is absent.
+	// value.Field fails because faultCode is absent.
 	if err == nil {
 		buf.Reset()
 		t.Error("expected error for fault missing faultCode member")
 	}
 }
 
-// --- readNValues: count exceeds remaining ---
+// --- readNValues: parameter count exceeds remaining ---
 
-func TestReadRequestNegativeParamCount(t *testing.T) {
-	// Frame: marker + request type + payload that encodes
-	// method "m" + param-count wrapping to a huge positive number.
-	// We craft a payload where after the method, the count field encodes
-	// a value that exceeds remaining bytes.
+func TestReadRequestParamCountExceedsRemaining(t *testing.T) {
+	// The parameter count after the method name exceeds the bytes left,
+	// of which there are none.
 	//
 	// Method "m" = length(1=00000001) + 'm' = 5 bytes.
 	// Then param count = 0x7FFFFFFF (huge positive) = 4 bytes.

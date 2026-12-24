@@ -206,12 +206,8 @@ func TestReadResponseRejectsUnknownMsgType(t *testing.T) {
 	}
 }
 
-func TestReadRequestTrailingBytesFail(t *testing.T) {
-	// Valid frame with 1 extra byte declared in header, but only 4 bytes
-	// of method length field (length=0), ignoring paramCount → trailing
-	// data indicates truncation.
-	// Easier: build a valid frame, then tack on a byte — that breaks
-	// ReadResponse because we check remaining()==0.
+func TestReadResponseTrailingBytesFail(t *testing.T) {
+	// A valid frame with one byte more than its value needs.
 	var buf bytes.Buffer
 	if err := WriteResponse(&buf, value.Int(1)); err != nil {
 		t.Fatal(err)

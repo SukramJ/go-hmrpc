@@ -13,8 +13,8 @@ import (
 	"sukramj.dev/go-hmrpc/xmlrpc"
 )
 
-// TestCapturedFaultsClassifyAsTheWireSays reads every fault the golden
-// corpus holds and pins its classification: a -1 naming an unknown method
+// TestCapturedFaultsClassifyAsTheWireSays reads the listed faults of the
+// golden corpus and pins their classification: a -1 naming an unknown method
 // is permanent, so the retrier leaves it alone, and the codes the catalogue
 // calls permanent stay permanent. The faults are decoded from the
 // captures, not retyped, so a process that words its fault differently

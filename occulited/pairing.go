@@ -40,11 +40,11 @@ const (
 )
 
 // PairingAccess is the access level a client asks for, per area. An empty
-// area is not requested. The box turns the levels into scopes; full access,
-// account administration, the radio keys and the scope power cannot be had
-// this way. It pairs backup
-// only to an address range with its administrator's confirmation, and this
-// client does not ask for that area.
+// area is not requested. The box turns the levels into scopes. A client that
+// needs [ScopePower], [ScopeRadioKeys], [ScopeAuthAdmin] or [ScopeAll] cannot
+// pair for it: its token is made on the box. The box has a fourth area,
+// backup, which this client does not ask for
+// (occulited internal/pairing/pairing.go:99,105 at 492a141).
 type PairingAccess struct {
 	System  string `json:"system,omitempty"`  // read | configure
 	Devices string `json:"devices,omitempty"` // read | operate | configure | administer

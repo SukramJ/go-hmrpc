@@ -52,13 +52,12 @@ type ExhaustedHook func(method string, attempts int, err error)
 // for concurrent use.
 //
 // It repeats only what a repeat can change: a transport failure
-// ([hmrpc.ErrNoConnection]), a fault the catalogue calls transient
-// ([hmrpc.FaultCode.Transient]), a full throttle queue, and, when a
-// [RecoveryWaiter] is set, a breaker rejection. After a lost reply
-// ([hmrpc.ErrReplyLost]) the remote may already have executed the call, so
-// it is sent again only when the method catalogue marks it safe to resend
-// ([hmrpc.MethodInfo.ResendSafe]); a method the catalogue does not know is
-// sent once.
+// ([hmrpc.ErrNoConnection]), a transient fault ([hmrpc.Fault.Transient]), a
+// full throttle queue, and, when a [RecoveryWaiter] is set, a breaker
+// rejection. After a lost reply ([hmrpc.ErrReplyLost]) the remote may
+// already have executed the call, so it is sent again only when the method
+// catalogue marks it safe to resend ([hmrpc.MethodInfo.ResendSafe]); a
+// method the catalogue does not know is sent once.
 type Retrier struct {
 	cfg      RetryConfig
 	recovery RecoveryWaiter

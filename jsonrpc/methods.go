@@ -23,9 +23,10 @@ import (
 const backupDownloadTimeout = 5 * time.Minute
 
 // The methods in this file are typed wrappers around [Client.Call]. Each
-// sends exactly the argument names the method table declares for its method
-// (a test checks every wrapper against [Methods]) and decodes the result
-// into a Go type.
+// sends at least the argument names the method table declares for its method
+// (a test checks the wrappers against [Methods], or against the table's own
+// lines for a method the catalogue does not list) and decodes the result into
+// a Go type.
 
 // DeviceDetail holds a single entry returned by [Client.GetDeviceDetails].
 // Device.listAllDetail answers an array with one object per device
@@ -158,8 +159,10 @@ func (c *Client) InterfaceGetLinks(ctx context.Context, iface, channelAddress st
 	return result, nil
 }
 
-// ExecuteProgram triggers the CCU automation program identified by its
-// ISE-ID. The CCU executes the program asynchronously.
+// ExecuteProgram runs the CCU automation program identified by its ISE-ID.
+// The CCU answers whether the program ran (OpenCCU-Base
+// www/api/methods/program/execute.tcl:12-21); a false is not reported as an
+// error.
 //
 // Wire: Program.execute, params: {id: iseID}.
 func (c *Client) ExecuteProgram(ctx context.Context, iseID string) error {
@@ -211,8 +214,9 @@ func (c *Client) GetAllFunctionsRaw(ctx context.Context) ([]SubsectionEntry, err
 	return result, nil
 }
 
-// IsInterfacePresent reports whether the given interface is currently
-// reachable / registered on the CCU.
+// IsInterfacePresent reports whether the process behind the given interface
+// answers the CCU's system.listMethods now (OpenCCU-Base
+// www/api/methods/interface/ispresent.tcl:12-16).
 //
 // Wire: Interface.isPresent, params: {interface: iface}.
 func (c *Client) IsInterfacePresent(ctx context.Context, iface string) (bool, error) {
@@ -225,8 +229,10 @@ func (c *Client) IsInterfacePresent(ctx context.Context, iface string) (bool, er
 	return result, nil
 }
 
-// SetSystemVariableBool sets a boolean system variable on the CCU. The CCU
-// requires the value as an integer (0/1), not a native bool.
+// SetSystemVariableBool sets a boolean system variable on the CCU. The value
+// goes out as 0 or 1: the CCU's script compares it with these and turns
+// anything else into one of them by a >= comparison (OpenCCU-Base
+// www/api/methods/sysvar/setbool.tcl:16-23).
 //
 // Wire: SysVar.setBool, params: {name, value}.
 func (c *Client) SetSystemVariableBool(ctx context.Context, name string, value bool) error {
@@ -519,16 +525,16 @@ func (c *Client) GetSystemVariable(ctx context.Context, name string) (any, error
 }
 
 // DownloadBackup downloads a fresh CCU config backup from the CCU's
-// cp_security.cgi endpoint. The CCU creates the archive on demand and streams
-// it back. Returns the raw archive bytes (typically a few MB).
+// cp_security.cgi endpoint. The CCU creates the archive on demand. Returns the
+// raw archive bytes.
 //
 // The call requires an active JSON-RPC session because the CCU's CGI uses the
 // session ID for authentication. The CGI finds the ID in the URL only between
 // two @ signs and strips them for the lookup (OpenCCU-Base
 // www/tcl/eq3_old/session.tcl:312, :339), while the JSON-RPC login answers the
 // bare ID. The WebUI's own backup button opens the same URL
-// (www/config/cp_security.cgi:1027), whose action streams the .sbk archive
-// (www/config/backup.tcl:24). A session ID holds letters and digits only, so
+// (www/config/cp_security.cgi:1027), whose action answers with the .sbk archive
+// (www/config/backup.tcl:24-56). A session ID holds letters and digits only, so
 // url.QueryEscape changes nothing unless a backend uses other characters.
 //
 // Wire: GET

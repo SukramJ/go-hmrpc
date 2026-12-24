@@ -257,8 +257,7 @@ func TestServerStaysSilentWithoutALogger(t *testing.T) {
 	}
 }
 
-// system.multicall answers a void sub-call with true: the HmIP server cannot
-// read a <nil> inside a result array when another element follows. The same
+// system.multicall answers a void sub-call with true, never <nil>. The same
 // answer must hold over the XML-RPC wire through Server and Client, and a
 // failing sub-call must come back in line as a fault struct without aborting
 // the batch.

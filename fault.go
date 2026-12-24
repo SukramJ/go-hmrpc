@@ -64,10 +64,10 @@ const (
 	// a firmware update unanswered (OpenCCU-Base src/rfd/RFDevice.cpp:1547).
 	FaultDeviceOutOfRange FaultCode = -9
 
-	// FaultTransmissionPending (-10): the target device is not reachable now
-	// and the command was stored as pending configuration, to be delivered
-	// when the device next contacts the access point. HmIP-RF only. Waiting
-	// does not clear it; the device making contact does.
+	// FaultTransmissionPending (-10): HmIP-RF accepted the command but could
+	// not deliver it yet; it goes out when the device next makes contact,
+	// so sending it again does not speed it up. rfd and hs485d never raise
+	// the code.
 	FaultTransmissionPending FaultCode = -10
 )
 
@@ -78,8 +78,8 @@ const (
 // not transient.
 //
 // This is the protocol's classification, not a retry policy: whether to
-// repeat a call also depends on the method (see the catalogue's lost-reply
-// idempotency) and on the fault message, which a consumer may weigh.
+// repeat a call also depends on the method ([MethodInfo.ResendSafe]) and on
+// the fault message, which a consumer may weigh.
 func (c FaultCode) Transient() bool {
 	switch c {
 	case FaultGeneral, FaultDutyCycle, FaultDeviceOutOfRange, FaultTransmissionPending:
@@ -105,13 +105,14 @@ func (f *Fault) Error() string {
 // request changing: its code is transient ([FaultCode.Transient]) and its
 // message does not name a permanent condition the code hides.
 //
-// The one such condition the interface processes are seen to send under
-// [FaultGeneral] is an unknown method: BidCos-RF answers
+// The message recognised is that of an unknown method, sent under
+// [FaultGeneral]: BidCos-RF answers
 // "<method>: unknown method name" and CUxD "<method>: unknown.method name"
 // (hmrpctest golden fault_unknown_method on BidCoS-RF, system.multicall on
-// CUxD). Repeating such a call cannot succeed. Every other -1 stays
-// transient: the message does not settle it, and a device that did not
-// answer is reported the same way.
+// CUxD). Repeating such a call cannot succeed. Every other -1 counts
+// as transient, since a device that did not answer is reported the same
+// way; that includes permanent ones such as rfd's getValue on a parameter
+// that is not readable (OpenCCU-Base src/rfd/RFChannel.cpp:142-145).
 func (f *Fault) Transient() bool {
 	if f == nil || !f.Code.Transient() {
 		return false

@@ -166,10 +166,10 @@ func (m *Mux) multicall(ctx context.Context, params []value.Value) (value.Value,
 			results = append(results, faultStruct(FaultFrom(err)))
 			continue
 		}
-		// A void sub-call answers true, never nil: the HmIP-RF process
-		// cannot read a <nil/> followed by a further array element in a
-		// multicall answer and fails the whole batch with "Unknown type:
-		// data".
+		// A void sub-call answers true, never nil: on OpenCCU 3.89.14 the
+		// HmIP-RF process failed a batch answered [[nil],[nil]] with
+		// "Unknown type: data", and stopped calling back after three such
+		// failures (openccu-loom 3d820384).
 		if _, isNil := res.(value.Nil); isNil || res == nil {
 			res = value.Bool(true)
 		}

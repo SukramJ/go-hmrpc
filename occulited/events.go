@@ -143,8 +143,9 @@ type InterfaceChange struct {
 }
 
 // FirmwareChange is a firmware message: the firmware update state of the
-// device at Address as its interface last reported it. The box sends at
-// most one per device every ten seconds, the newest state always.
+// device at Address as its interface last reported it. A burst of changes
+// arrives thinned to one message in ten seconds per device; the last state
+// of the burst is not lost.
 type FirmwareChange struct {
 	Interface   string    `json:"interface"`
 	Address     string    `json:"address"`
@@ -525,9 +526,9 @@ type StateQuery struct {
 	Limit int
 }
 
-// StateEntry is one value the box keeps for its chosen datapoint set.
-// Entries with Confirmed false or Source "restored" come from disk after
-// a restart and must not be acted on.
+// StateEntry is one value of the datapoints the box keeps a state for.
+// Confirmed false marks a value from before the box's last restart that
+// nothing has reported since: good enough to show, not to decide on.
 type StateEntry struct {
 	Interface string          `json:"interface"`
 	Address   string          `json:"address"`
@@ -571,9 +572,9 @@ type RPCInterface struct {
 	Protocol string `json:"protocol"`
 	URLPath  string `json:"url_path"`
 	// Addon is the id of the add-on that provides the interface ("logic"
-	// for openccu-lite's Logic add-on). Behind such an interface there is
-	// no radio module, so pairing, firmware updates and duty cycle do not
-	// apply to it. Empty for a radio interface
+	// for openccu-lite's Logic add-on); empty for an interface of the box
+	// itself. A caller skips its radio functions (duty cycle, pairing,
+	// firmware) for an add-on's interface, which has no radio module
 	// (occulited internal/literpc/literpc.go:221-232 at 818ea22).
 	Addon string `json:"addon,omitempty"`
 }

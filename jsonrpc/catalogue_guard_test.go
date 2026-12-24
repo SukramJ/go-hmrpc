@@ -162,7 +162,7 @@ func recordingCCU(t *testing.T) (srv *httptest.Server, recorded func() []wireCal
 }
 
 // Every typed wrapper must send each argument the method table declares for
-// the wire method it calls, and the session only where the table says so. A
+// the wire method it calls, and the session when the client has credentials. A
 // wrapper that forgets an argument is refused with code 402 on a real CCU,
 // which no mock of the wrapper itself would show.
 func TestTypedMethodsSendEveryDeclaredArgument(t *testing.T) {

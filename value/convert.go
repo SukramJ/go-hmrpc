@@ -64,9 +64,9 @@ func AsDouble(v Value) (float64, error) {
 	return float64(d), nil
 }
 
-// AsNumber returns an [Int] or a [Double] as a float64. Interface processes
-// do not agree on the kind of a numeric value (a FLOAT parameter can arrive
-// as an integer), so a caller that wants a number accepts both.
+// AsNumber returns an [Int] or a [Double] as a float64. It is for a caller
+// that wants a number whichever of the two kinds the remote chose to send
+// it in.
 func AsNumber(v Value) (float64, error) {
 	switch x := v.(type) {
 	case Int:
@@ -114,8 +114,8 @@ func AsArray(v Value) (Array, error) {
 	return a, nil
 }
 
-// AsStrings returns an [Array] of [String] values as a string slice, the
-// most common shape on the wire (listMethods, paramset names, addresses).
+// AsStrings returns an [Array] of [String] values as a string slice,
+// the shape of a system.listMethods answer or a list of addresses.
 func AsStrings(v Value) ([]string, error) {
 	arr, err := AsArray(v)
 	if err != nil {
@@ -160,8 +160,8 @@ func kindError(v Value, want Kind) error {
 // Of converts a Go value to a [Value]. It accepts a Value unchanged, nil,
 // bool, every integer type within the int32 range, float32 and float64
 // (finite), string, time.Time, []byte, and slices, arrays and string-keyed
-// maps of those, recursively. Map members are emitted in sorted key order
-// so that the result is deterministic.
+// maps of those, recursively, and pointers to them. Map members are emitted
+// in sorted key order so that the result is deterministic.
 //
 // The parameter is any because Of is the bridge from arbitrary Go data to
 // the closed model; every accepted shape is listed above.

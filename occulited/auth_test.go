@@ -487,7 +487,7 @@ func TestAuthStateOfPropagatesATransportError(t *testing.T) {
 
 // TestAuthStateDecodesTheNonSessionMarkers: an auth-off box and a
 // public-mode box mark their answer; both markers must survive decoding,
-// because the SSO resolver refuses exactly those answers.
+// because neither answer proves that somebody logged in.
 func TestAuthStateDecodesTheNonSessionMarkers(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

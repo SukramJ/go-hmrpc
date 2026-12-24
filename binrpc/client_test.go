@@ -480,8 +480,7 @@ func TestClientReportsEveryCallToTheObserverOnce(t *testing.T) {
 	}
 }
 
-// An unencodable request fails before the wire and before the observer:
-// Start is defined to run after the request is validated.
+// An unencodable request fails before the wire and before the observer.
 func TestClientDoesNotObserveARequestItCannotEncode(t *testing.T) {
 	t.Parallel()
 	obs := &recordingObserver{}

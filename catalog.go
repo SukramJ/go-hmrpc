@@ -84,8 +84,9 @@ type Param struct {
 // cited in Source); a method only the HMIPServer serves has EffectUnknown,
 // ResendSafe false and no Params, since nothing open states them.
 // Processes for rfd and hs485d come from their registrations; for HmIP-RF
-// and VirtualDevices from their system.listMethods answers, captured in
-// the golden corpus.
+// and VirtualDevices from answers captured in the golden corpus: that to
+// system.listMethods and, for the system.multicall VirtualDevices does not
+// list, that to a call of it.
 type MethodInfo struct {
 	Name string
 	// Processes is the set of interface processes that serve the method.

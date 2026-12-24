@@ -38,9 +38,8 @@ func TestReadRequestLyingHeaderEmptyBodyErrors(t *testing.T) {
 	}
 }
 
-// TestReadRequestRoundTripsValidFrame proves the incremental io.CopyN
-// read path still round-trips a normal, correctly-sized request frame —
-// the bounded-read change must not regress the happy path.
+// TestReadRequestRoundTripsValidFrame proves that the incremental io.CopyN
+// read path round-trips a normal, correctly-sized request frame.
 func TestReadRequestRoundTripsValidFrame(t *testing.T) {
 	var buf bytes.Buffer
 	params := []value.Value{
@@ -79,11 +78,9 @@ func TestReadRequestRoundTripsValidFrame(t *testing.T) {
 	}
 }
 
-// TestReadRequestLyingHeaderBoundsAllocation proves the fix: a header
-// claiming the full MaxMessageSize (10 MiB) with an empty body must not
-// drive readFrame to allocate anywhere near that much. Before the fix,
-// make([]byte, size) committed the full declared size up front, so N
-// stalled connections pinned N x 10 MiB. TotalAlloc is a monotonically
+// TestReadRequestLyingHeaderBoundsAllocation proves that a header
+// claiming the full MaxMessageSize (10 MiB) with an empty body does not
+// drive readFrame to allocate anywhere near that much. TotalAlloc is a monotonically
 // increasing process-wide counter, so this stays deterministic without
 // relying on GC timing.
 func TestReadRequestLyingHeaderBoundsAllocation(t *testing.T) {

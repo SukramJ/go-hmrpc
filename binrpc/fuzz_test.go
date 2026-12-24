@@ -44,12 +44,13 @@ func seedFault(f *testing.F, code hmrpc.FaultCode, msg string) []byte {
 	return buf.Bytes()
 }
 
-// FuzzReadRequest fuzzes the BIN-RPC request parser. Seeds cover all
-// supported Value kinds, a multi-param request, and a no-param request.
+// FuzzReadRequest fuzzes the BIN-RPC request parser. Seeds cover
+// int, bool, string, double, struct and array parameters, a multi-param
+// request, and a no-param request.
 // Truncated frames are included so the fuzzer learns to mutate length
 // prefixes. Errors are acceptable; panics are not.
 func FuzzReadRequest(f *testing.F) {
-	// Positive corpus — one entry per Value kind sent as a single param.
+	// Positive corpus — int, bool, string, double, struct and array as parameters.
 	f.Add(seedRequest(f, "system.listMethods", nil))
 	f.Add(seedRequest(f, "echo", []value.Value{value.Int(0)}))
 	f.Add(seedRequest(f, "echo", []value.Value{value.Int(42)}))
@@ -103,11 +104,12 @@ func FuzzReadRequest(f *testing.F) {
 }
 
 // FuzzReadResponse fuzzes the BIN-RPC response/fault parser. Seeds cover
-// all supported Value kinds in a response frame plus fault frames.
+// int, bool, string, double, struct, array and nil in a response frame plus
+// fault frames.
 // Truncated and type-mutated frames are included as negative seeds.
 // Errors are acceptable; panics are not.
 func FuzzReadResponse(f *testing.F) {
-	// Positive corpus — one entry per Value kind in a response frame.
+	// Positive corpus — every kind but date-time and binary in a response frame.
 	f.Add(seedResponse(f, value.Int(0)))
 	f.Add(seedResponse(f, value.Int(42)))
 	f.Add(seedResponse(f, value.Int(-1_000_000)))
@@ -127,7 +129,7 @@ func FuzzReadResponse(f *testing.F) {
 	f.Add(seedResponse(f, value.Array{
 		value.String("a"), value.String("b"), value.Int(99),
 	}))
-	// NilValue encodes as empty string in BIN-RPC.
+	// value.Nil encodes as empty string in BIN-RPC.
 	f.Add(seedResponse(f, value.Nil{}))
 
 	// Fault corpus.

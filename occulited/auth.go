@@ -10,8 +10,9 @@ import (
 	"slices"
 )
 
-// Scopes the box grants. A credential's stored list names only what was
-// granted explicitly; [ExpandScopes] adds what each scope implies.
+// The scopes this client names; the box knows a few more, such as
+// power:halt, which power includes. A credential's stored list names only
+// what was granted explicitly; [ExpandScopes] adds what each scope implies.
 const (
 	ScopeAll          = "*"
 	ScopeMetaRead     = "meta:read"

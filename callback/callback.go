@@ -52,7 +52,7 @@ type Handler interface {
 	// the client already knows. Each entry is a struct carrying ADDRESS and
 	// the integer VERSION; rfd and hs485d announce with newDevices every
 	// device whose address is missing or whose version differs (OpenCCU-Base
-	// src/libhsscomm/HSSManager.cpp:282-306). HmIP-RF and VirtualDevices
+	// src/libhsscomm/HSSManager.cpp:282-308). HmIP-RF and VirtualDevices
 	// announce their whole inventory whatever the answer holds (the probe
 	// rounds of the golden corpus).
 	ListDevices(ctx context.Context, interfaceID string) ([]value.Value, error)

@@ -39,7 +39,7 @@ type fakeCCU struct {
 	// renewResult is what Session.renew answers with. The CCU says true;
 	// false models a backend that refuses the renewal.
 	renewResult bool
-	// loginError, when non-zero, makes Session.login fail with this
+	// loginErrCode, when non-zero, makes Session.login fail with this
 	// JSON-RPC error code instead of returning a session.
 	loginErrCode int
 	loginErrMsg  string

@@ -24,7 +24,7 @@
    "effect": "write",
    "effect_note": "runs the link paramset a channel holds for a peer, short or long press",
    "resend_safe": false,
-   "notes": "Action: each call triggers the link behaviour again. hs485d has the class inside '#if 0' (src/hs485d/XmlRpcMethods.cpp:457-482) and its registration commented out (:668), so hs485d does NOT provide it.",
+   "notes": "Action: each call triggers the link behaviour again. hs485d does not serve it: the class is compiled out (src/hs485d/XmlRpcMethods.cpp:457-482) and its registration commented out (:668).",
    "rfd": {
     "registration": "src/rfd/XmlRpcMethods.cpp:567, :1259",
     "params": [
@@ -149,7 +149,7 @@
    "effect": "write",
    "effect_note": "rotates the system AES key and schedules the key change on every AES device",
    "resend_safe": false,
-   "notes": "Each call advances the key index (aes_key_index_current+1, previous=current; src/rfd/RFManager.cpp:1046-1051), so a resend with the same passphrase still changes key slots; refuses when any device still runs on an old key (:1034-1043).",
+   "notes": "Each call takes the next key index and keeps the one before it as the previous (src/rfd/RFManager.cpp:1046-1051), so a resend with the same passphrase still changes key slots; refuses when any device still runs on an old key (:1034-1043).",
    "rfd": {
     "registration": "src/rfd/XmlRpcMethods.cpp:781, :1267",
     "params": [
@@ -261,7 +261,7 @@
    "effect": "write",
    "effect_note": "has the device find a parameter's value itself",
    "resend_safe": false,
-   "notes": "Sends a frame to the device (src/rfd/RFParamset.cpp:251-266, src/rfd/RFConfigData.cpp:213-218); a parameter that does not support it faults -6 (RFParamset.cpp:261-263). Whether a second call restarts the process on the device is unknown, so it is marked false.",
+   "notes": "Sends a frame to the device (src/rfd/RFParamset.cpp:251-266, src/rfd/RFConfigData.cpp:213-227); a parameter that does not support it faults -6 (src/rfd/RFParamset.cpp:261-263). Whether a second call restarts the process on the device is unknown, so it is marked false.",
    "rfd": {
     "registration": "src/rfd/XmlRpcMethods.cpp:273, :1269",
     "params": [
@@ -338,7 +338,7 @@
    "effect": "write",
    "effect_note": "only when reset=true; clears the remembered key-mismatch serial; read otherwise",
    "resend_safe": true,
-   "notes": "Clearing twice leaves the same state, but the second call returns \"\" — the first response is the only one carrying the serial.",
+   "notes": "Clearing twice leaves the same state, but the second call answers \"\": when the first answer is lost, so is the serial.",
    "rfd": {
     "registration": "src/rfd/XmlRpcMethods.cpp:683, :1271",
     "params": [
@@ -468,7 +468,7 @@
    "name": "getMetadata",
    "effect": "read",
    "resend_safe": true,
-   "notes": "Implementation lives in libhsscomm HSSManager (HSSManager.h:132-139), but only rfd registers the XML-RPC method.",
+   "notes": "Implementation lives in libhsscomm HSSManager (src/libhsscomm/HSSManager.h:132-139), but only rfd registers the XML-RPC method.",
    "rfd": {
     "registration": "src/rfd/XmlRpcMethods.cpp:959, :1278",
     "params": [
@@ -488,7 +488,7 @@
    "name": "getParamset",
    "effect": "read",
    "resend_safe": true,
-   "notes": "The semantics of rfd mode 1 vs 0 were not established from the source read (RFChannel.cpp:146-152 only branches into a different GetValue overload). May cause radio traffic to read from the device; not verified.",
+   "notes": "The semantics of rfd mode 1 vs 0 were not established from the source read (src/rfd/RFChannel.cpp:146-152 only branches into a different GetValue overload). May cause radio traffic to read from the device; not verified.",
    "rfd": {
     "registration": "src/rfd/XmlRpcMethods.cpp:238, :1246",
     "params": [
@@ -688,7 +688,7 @@
    "effect": "write",
    "effect_note": "registers (or with empty interface_id unregisters) a callback client, persists the handler list, and pushes newDevices/deleteDevices/replaceDevice and service events to it",
    "resend_safe": true,
-   "notes": "Shared implementation HSSManager::PlatformInit (src/libhsscomm/HSSManager.cpp:248-356). Handler is created only if the url is not yet registered (:269-273), so a repeat init with the same url does not add a second dispatcher; it does re-run listDevices/newDevices sync (:281-309) and resend service events (:343). Inferred: a repeat init with the same url but a different interface_id keeps the dispatcher created with the first id (:270 constructs it with url,id; no update path seen). rfd passes only two args, so the no_callback flag is unavailable on rfd (src/rfd/XmlRpcMethods.cpp:600). PlatformInit itself calls system.listMethods on the client (:255) to detect replaceDevice support.",
+   "notes": "Shared implementation HSSManager::PlatformInit (src/libhsscomm/HSSManager.cpp:248-356). Handler is created only if the url is not yet registered (:271-275), so a repeat init with the same url does not add a second dispatcher; it does re-run listDevices/newDevices sync (:282-343) and resend service events (:344). Inferred: a repeat init with the same url but a different interface_id keeps the dispatcher created with the first id (:272; no path that updates it was found). rfd passes only two args, so the no_callback flag is unavailable on rfd (src/rfd/XmlRpcMethods.cpp:600). PlatformInit itself calls system.listMethods on the client (:256) to detect replaceDevice support.",
    "rfd": {
     "registration": "src/rfd/XmlRpcMethods.cpp:596, :1260",
     "params": [
@@ -837,7 +837,7 @@
    "effect": "write",
    "effect_note": "emits a PONG event (CENTRAL, PONG, caller_id) to registered callback clients",
    "resend_safe": true,
-   "notes": "No persistent state; each call emits one more PONG event (src/libhsscomm/HSSManager.cpp:543-546). Result is an array [true] — (bool&)result[0] (src/rfd/XmlRpcMethods.cpp:1237), not a bare bool as the doc says (:1220).",
+   "notes": "No persistent state; each call emits one more PONG event (src/libhsscomm/HSSManager.cpp:543-546). The answer is an array holding true (src/rfd/XmlRpcMethods.cpp:1237), where the doc comment names a boolean (:1220).",
    "rfd": {
     "registration": "src/rfd/XmlRpcMethods.cpp:1226, :1294",
     "params": [
@@ -999,7 +999,7 @@
    "effect": "write",
    "effect_note": "stores the usage count and creates (count>0) or removes (total 0) the link between the channel and the central",
    "resend_safe": true,
-   "notes": "ref_counter is stored absolutely per value (value_usage_map[value]=count, src/rfd/RFChannel.cpp:1435; src/hs485d/HS485Channel.cpp:412), and the link is only added if not already linked (RFChannel.cpp:1448; HS485Channel.cpp:423), so a repeat is idempotent. No-op returning true when the channel has no autoregister-central flag (RFChannel.cpp:1434). rfd returns false when config is pending (:1456).",
+   "notes": "ref_counter is stored absolutely per value (src/rfd/RFChannel.cpp:1435; src/hs485d/HS485Channel.cpp:412), and the link is only added if not already linked (src/rfd/RFChannel.cpp:1448; src/hs485d/HS485Channel.cpp:423), so a repeat is idempotent. No-op returning true when the channel has no autoregister-central flag (RFChannel.cpp:1434). rfd returns false when config is pending (:1456).",
    "rfd": {
     "registration": "src/rfd/XmlRpcMethods.cpp:734, :1265",
     "params": [
@@ -1145,7 +1145,7 @@
    "effect": "write",
    "effect_note": "sets the clock of every RF interface",
    "resend_safe": true,
-   "notes": "Absolute set applied to all interfaces (RFManager.cpp:1313-1318).",
+   "notes": "Absolute set applied to all interfaces (src/rfd/RFManager.cpp:1313-1318).",
    "rfd": {
     "registration": "src/rfd/XmlRpcMethods.cpp:1094, :1286",
     "params": [
@@ -1441,7 +1441,7 @@
    "effect": "write",
    "effect_note": "starts a device firmware update",
    "resend_safe": false,
-   "notes": "Not safe: a second call can start another flash cycle. Shapes differ: both doc comments say Array<String> devices (src/rfd/XmlRpcMethods.cpp:1103, src/hs485d/XmlRpcMethods.cpp:510), but rfd reads a single string params[0] and hs485d iterates positional params. rfd with zero params returns an empty-string result (XmlRpcServerConnection.cpp:300-302).",
+   "notes": "Not safe: a second call can start another flash cycle. Shapes differ: both doc comments say Array<String> devices (src/rfd/XmlRpcMethods.cpp:1103, src/hs485d/XmlRpcMethods.cpp:510), but rfd reads a single string params[0] and hs485d iterates positional params. rfd with zero params returns an empty-string result (src/libXmlRpc/src/XmlRpcServerConnection.cpp:300-302).",
    "rfd": {
     "registration": "src/rfd/XmlRpcMethods.cpp:1112, :1287",
     "params": [

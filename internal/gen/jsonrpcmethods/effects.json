@@ -231,7 +231,7 @@
    "effect": "write",
    "resend_safe": false,
    "source": "www/api/methods/ccu/setsnmpenabled.tcl:24-34",
-   "note": "decided by a library outside the pinned revision; not resent"
+   "note": "runs /bin/setSNMPUser.sh or /bin/unsetSNMPUser.sh, which OpenCCU-Base does not hold, and saves the firewall access; not resent"
   },
   {
    "name": "CCU.setSSH",
@@ -266,7 +266,7 @@
    "effect": "write",
    "resend_safe": true,
    "source": "www/api/methods/ccu/setsystemlanguage.tcl:254-262",
-   "note": "renames default objects only from the other language (:49-58), saves, writes the language file"
+   "note": "renames the default objects that still carry the other language's name or the untranslated key (:49-58), saves (:239), writes the language file"
   },
   {
    "name": "CCU.setUserAckInstallWizard",
@@ -707,7 +707,7 @@
    "effect": "write",
    "resend_safe": true,
    "source": "www/api/methods/interface/init.tcl:17",
-   "note": "init registers the callback; same url adds no second handler (rfd HSSManager.cpp:269-273)"
+   "note": "init registers the callback; same url adds no second handler (src/libhsscomm/HSSManager.cpp:271-275)"
   },
   {
    "name": "Interface.isPresent",
@@ -784,7 +784,7 @@
    "effect": "write",
    "resend_safe": true,
    "source": "www/api/methods/interface/reportvalueusage.tcl:19",
-   "note": "reportValueUsage stores refCounter absolutely (rfd RFChannel.cpp:1435)"
+   "note": "reportValueUsage stores refCounter absolutely (src/rfd/RFChannel.cpp:1435)"
   },
   {
    "name": "Interface.restoreConfigToDevice",

@@ -18,7 +18,7 @@ const (
 	// FlagVisible: the device or channel is meant to be shown (OpenCCU-Base
 	// src/rfd/RFDeviceDescription.h:62, src/rfd/RFChannelDescription.h:50).
 	FlagVisible DescriptionFlags = 1 << 0
-	// FlagInternal: the channel serves the CCU itself
+	// FlagInternal: the channel is for internal use only
 	// (src/rfd/RFChannelDescription.h:51); defined for channels only.
 	FlagInternal DescriptionFlags = 1 << 1
 	// FlagDontDelete: the process does not let the device go
@@ -67,9 +67,9 @@ const (
 // getDeviceDescription, listTeams, listReplaceableDevices and addDevice
 // return it and newDevices announces it.
 //
-// rfd writes the device members at OpenCCU-Base src/rfd/RFDevice.cpp:242-261
+// rfd writes the device members at OpenCCU-Base src/rfd/RFDevice.cpp:242-274
 // and the channel members at src/rfd/RFChannel.cpp:978-1003 (TEAM_CHANNELS at
-// src/rfd/RFTeam.cpp:46-53), hs485d at src/hs485d/HS485Device.cpp:308-321 and
+// src/rfd/RFTeam.cpp:46-53), hs485d at src/hs485d/HS485Device.cpp:308-336 and
 // src/hs485d/HS485Channel.cpp:303-317. Both append the free-form fields of the
 // device XML (src/libhsscomm/HSSDescription.cpp:21-27), which only Raw
 // carries. SUBTYPE and FIRMWARE_UPDATE_STATE appear only in the HmIP-RF and
@@ -210,7 +210,8 @@ type ParameterFlags int
 const (
 	// ParameterFlagVisible: obsolete according to the header.
 	ParameterFlagVisible ParameterFlags = 1 << 0
-	// ParameterFlagInternal: the parameter serves the CCU itself.
+	// ParameterFlagInternal: the parameter is for internal use and a user
+	// interface leaves it out.
 	ParameterFlagInternal ParameterFlags = 1 << 1
 	// ParameterFlagTransform: after a write the channel may have another
 	// description.

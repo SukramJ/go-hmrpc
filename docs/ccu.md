@@ -199,13 +199,13 @@ or `removed` (occulited `internal/rpcsub/rpcsub.go:433-479` at
 | Restarting HMIPServer (`/etc/init.d/S62HMServer restart`) takes HmIP-RF and VirtualDevices alike and leaves BidCos-RF; while its backend is down, lighttpd answers on 2010 and 9292 with HTTP 503. In one run both interfaces were lost on a failing ping about 3.5 s after the restart began and recovered 10.1 s (HmIP-RF, three attempts) and 16.5 s (VirtualDevices, four attempts) after the loss, the probe stage failing until then. | `ccu.TestConnectionLiveInducedFailures` (`make ccu-live`), phase "HMIPServer restarted" (its timeline log); OpenCCU `buildroot-external/overlay/base/etc/lighttpd/conf.d/webui_remoteapi.conf:70-102` |
 | With ReGaHss stopped, `checkrega.cgi` still answers HTTP 200, with the body `Error connecting to peer` instead of `OK`; the connection reads it as not ready. | measured on a test CCU with `/etc/init.d/S70ReGaHss stop` (`make ccu-live`, phase "ReGaHss stopped and started") |
 | Interface ports on a CCU: BidCos-RF 2001 / 42001, BidCos-Wired 2000 / 42000, HmIP-RF 2010 / 42010, VirtualDevices 9292 / 49292 under `/groups`. | OpenCCU `buildroot-external/overlay/base/etc/lighttpd/conf.d/webui_remoteapi.conf:72-162`, `etc/config_templates/InterfacesList.xml:10` |
-| CUxD serves BIN-RPC on port 8701, reachable from the LAN. | the golden corpus `hmrpctest/golden/binrpc/CUxD/` was captured there (`cmd/hmrpc-capture/main.go:266`) |
+| CUxD serves BIN-RPC on port 8701, reachable from the LAN. | the golden corpus `hmrpctest/golden/binrpc/CUxD/` was captured there (`cmd/hmrpc-capture/main.go`) |
 | CUxD answers `ping` over BIN-RPC with a PONG event (`CENTRAL`, `PONG`, the pinger's id) sent to a client registered with `xmlrpc_bin://`, so the PONG supervision applies to it unchanged. Right after a registration that follows dropped callbacks, one PONG arrived later than a 5 s check interval in one run of three; the next ones were on time. | `ccu.TestConnectionLiveCUxD` (`make ccu-live`) |
 | Homegear answers `ping` with the same PONG event to a client registered over XML-RPC, although its method reference does not list `ping` ([methods.md](./methods.md), Homegear column). After `init` it asks the client for `listDevices`. | `ccu.TestConnectionLiveHomegear` (`make homegear-live`), phase "baseline" |
 | After `init`, rfd and hs485d ask the client for the devices it knows and announce with `newDevices` every device they have whose address is missing or whose `VERSION` differs, provided the `listDevices` call succeeded. HmIP-RF and VirtualDevices ask for `listDevices` too but announce their whole inventory whatever the answer holds. | OpenCCU-Base `src/libhsscomm/HSSManager.cpp:282-306`; [callback.md](./callback.md), "Wire facts" (measured for rfd, HmIP-RF and VirtualDevices) |
 | The type of a stream value is rebuilt from the `TYPE` of its VALUES parameter description: `BOOL` and `ACTION` a boolean, `INTEGER` an int, `ENUM` the option's integer index, `FLOAT` a double, `STRING` a string, as rfd sends them. A value whose JSON does not fit, or whose description is missing, keeps the kind its JSON has. | OpenCCU-Base `src/libhsscomm/HSSLogicalTypeBoolean.cpp:52`, `HSSLogicalTypeAction.cpp:47-60`, `HSSLogicalTypeInteger.cpp:85-93`, `HSSLogicalTypeOption.cpp:74`, `HSSLogicalTypeFloat.cpp:88`, `HSSLogicalTypeString.cpp:52`; `TestConnectionLiveLite` compares event kinds with `getValue` through the proxy |
 | The lite event stream passes on the PONG events of every client the box serves, its own add-ons' included. | `TestConnectionLiveLite` (PONGs never reach the handler); seen on a test box |
-| Restarting rfd on a lite box does not report BidCos-RF lost, and `AfterReconnect` runs for it. Restarting occulited ends the stream; every interface is lost and recovers. | `TestConnectionLiveLite` (`make lite-live`), phases "rfd restarted" and "occulited restarted" |
+| After a restart of rfd on a lite box, `AfterReconnect` runs for BidCos-RF, and HmIP-RF is not lost. Restarting occulited ends the stream; every interface is lost and recovers. | `TestConnectionLiveLite` (`make lite-live`), phases "rfd restarted" and "occulited restarted" |
 | Homegear's shipped configuration serves XML-RPC on 2001 without TLS and on 2002 with TLS. | Homegear `misc/Config Directory/rpcservers.conf` at `635834908ebc8566231400e5125ab92749f9a592` (RPCServer1, RPCServer2) |
 
 ## Policy
@@ -281,8 +281,6 @@ delivered one at a time, in order.
   not reproduced), and whether a second URL under one id replaces the first.
   `TestFakeProfilesMatchTheGoldenCorpus` drives each fake process and
   compares what it does with what the process did in the golden corpus.
-  Every guard has its bite proof: removing the line it guards turns its test
-  red.
 - **The live run** (`make ccu-live`, `ccu/live_test.go`,
   `ccu/live_variants_test.go`) against a test CCU on which any action is
   allowed. It induces failures over SSH and asserts the state sequence on

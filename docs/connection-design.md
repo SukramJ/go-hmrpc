@@ -63,7 +63,7 @@ consumer" below.
 | --- | --- |
 | `proc` | typed methods of the interface processes on any `hmrpc.Caller`, with the wire structs (`DeviceDescription`, `ParameterDescription`, …); [proc.md](./proc.md) |
 | `rega` | ReGa scripts over `/tclrega.exe` |
-| `reliability` | circuit breaker, retrier, throttle and coalescer as transport-free primitives. Their decisions rest on the catalogue (`ResendSafe`) and on fault codes (`FaultCode.Transient`), not on a second classification. |
+| `reliability` | circuit breaker, retrier, throttle and coalescer as transport-free primitives. Their decisions rest on the catalogue (`ResendSafe`) and on faults (`Fault.Transient`), not on a second classification. |
 | `receiver` | the callback listeners shared by every connection of a process: XML-RPC over HTTP, routed by path `/RPC2/<name>`; BIN-RPC over TCP, routed by `interface_id`. It handles port or port-range binding with the effective port reported back, a peer allow-list, a connection limit and the advertised host. |
 | `ccu` | `ccu.Connection`: one CCU, openccu-lite box or Homegear instance from configuration to supervised operation |
 
@@ -143,8 +143,8 @@ ccu
 ### What the consumer sees
 
 - **`callback.Handler`** gets `event`, `newDevices`, `deleteDevices`,
-  `updateDevice`, `replaceDevice`, `readdedDevice`, `listDevices` and
-  `error`. PONGs never
+  `updateDevice`, `replaceDevice`, `readdedDevice`,
+  `firmwareUpdateStatusChanged`, `listDevices` and `error`. PONGs never
   reach it, and liveness is stamped before dispatch.
 - **`Watcher`** gets typed notifications. Loom maps them onto its own event
   types in an adapter. The full list is in [ccu.md](./ccu.md); among them:
@@ -156,8 +156,8 @@ ccu
   - a keep-alive PONG missed (`PongMissed`);
   - call coalesced;
   - connection lost.
-- **`hmrpc.Observer`** keeps seeing every call; that hook covers metrics and
-  session recording.
+- **`hmrpc.Observer`** sees the calls of the connection's clients; that hook
+  covers metrics and session recording.
 
 ## What stays with the consumer
 
@@ -200,8 +200,7 @@ method safe.
   induced over SSH, and the expected state sequence is asserted:
   - stop and restart rfd, HMIPServer and CUxD;
   - restart ReGaHss (readiness);
-  - drop the callback port with the firewall (freshness and PONG);
-  - reboot (boot order).
+  - drop the callback port with the firewall (freshness and PONG).
 
   These runs are the negative controls: each must show `Reconnecting` →
   `Connected` with events flowing again, and a run with supervision

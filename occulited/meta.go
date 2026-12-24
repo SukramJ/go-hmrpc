@@ -16,9 +16,9 @@ import (
 // The metadata API, /api/meta/v1: names, enum trees (rooms, functions,
 // favourites) and per-namespace metadata of devices and channels,
 // addressed by refs "<interface>.<address>". Reads need meta:read,
-// writes meta:write. Every changing write answers {"revision": N} with
-// ETag N; a write that changes nothing answers 304 with an empty body
-// and the revision only in ETag.
+// writes meta:write. A write reports the store revision in its [Mutation]:
+// taken from the body of a 200 or 201, or from the ETag of the 304 that
+// says nothing changed.
 
 // Snapshot is GET /api/meta/v1/snapshot.
 type Snapshot struct {
@@ -101,18 +101,18 @@ type WriteOptions struct {
 	IfMatch *int
 }
 
-// ObjectWrite is the PUT body: it replaces the object; missing optional
-// members reset.
+// ObjectWrite is the PUT body. It replaces the whole object: enums and
+// metadata the caller leaves out are gone afterwards.
 type ObjectWrite struct {
 	Name  string                     `json:"name"`
 	Enums []string                   `json:"enums,omitempty"`
 	Meta  map[string]json.RawMessage `json:"meta,omitempty"`
 }
 
-// ObjectPatch is the PATCH body: every set member changes, Enums
-// replaces the whole list, Meta merges per namespace (a namespace set to
-// the JSON null is deleted). A PATCH with a name creates a missing
-// object.
+// ObjectPatch is the PATCH body: only what is set is written. Enums is the
+// new list, not an addition to it. Meta is written namespace by namespace:
+// a value replaces the namespace, the JSON null deletes it, the others
+// stay. With a Name the patch also creates an object the store lacks.
 type ObjectPatch struct {
 	Name  *string                    `json:"name,omitempty"`
 	Enums *[]string                  `json:"enums,omitempty"`

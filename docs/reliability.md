@@ -17,7 +17,7 @@ on a classification of its own:
 - the method catalogue ([methods.md](./methods.md), `hmrpc.LookupMethod`):
   `Effect` says whether a method only reads, `ResendSafe` whether it may be
   sent again after its reply was lost;
-- the fault catalogue ([errors.md](./errors.md), `FaultCode.Transient`).
+- the fault catalogue ([errors.md](./errors.md), `Fault.Transient`).
 
 Everything else is an operating choice, collected in `Policy`.
 
@@ -150,7 +150,7 @@ raises -8 when a firmware update does not fit the remaining airtime budget
 (OpenCCU-Base `src/rfd/RFDevice.cpp:1492`); no open source states how long
 that budget takes to recover, so the 40 s is an operating value. -10 clears
 when the device next makes contact, not after a set time. The burst guard
-and the inter-command delay are off, as in openccu-loom's own defaults:
+and the inter-command delay are off, as openccu-loom ran them:
 pacing radio traffic is a change to measure against
 a real CCU before it becomes a default.
 
