@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"sync"
 	"testing"
 	"time"
@@ -326,5 +327,59 @@ func TestObserverSeesThePollAsLongPoll(t *testing.T) {
 	defer obs.mu.Unlock()
 	if len(obs.calls) != 2 || !obs.calls[0].LongPoll || obs.calls[1].LongPoll {
 		t.Errorf("observed %+v, want the poll marked and getValues not", obs.calls)
+	}
+}
+
+// TestPollOutlivesTheHTTPClientTimeout: a quiet poll answers only after the
+// subscription's maximum wait, which may be longer than the timeout meant for
+// ordinary calls.
+func TestPollOutlivesTheHTTPClientTimeout(t *testing.T) {
+	t.Parallel()
+	const timeout = 50 * time.Millisecond
+	srv := newTestServer(t, map[string]func(envelope) any{
+		MethodValueChangePoll: func(envelope) any {
+			time.Sleep(4 * timeout)
+			return okResult(map[string]any{"changes": []any{}, "lost": 0})
+		},
+	})
+	defer srv.Close()
+	hc := &http.Client{Timeout: timeout}
+	c, _ := NewClient(srv.URL, WithHTTPClient(hc))
+	if _, err := c.PollValueChanges(context.Background(), ValueChangeSubscription{Client: "1", MaxWait: time.Second}); err != nil {
+		t.Errorf("poll: %v", err)
+	}
+	if err := c.Call(context.Background(), MethodValueChangePoll, nil, nil, LongPoll()); err == nil {
+		t.Error("a long poll without a deadline is not bounded by the client's timeout")
+	}
+	if hc.Timeout != timeout {
+		t.Errorf("the caller's HTTP client was changed: %v", hc.Timeout)
+	}
+}
+
+// TestValueChangeValuesAsksForTheSubscribedIDs: without ids the CCU answers
+// for "sysvars", whatever the client was registered for.
+func TestValueChangeValuesAsksForTheSubscribedIDs(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		ids  []string
+		want any
+	}{{[]string{"950", "1234"}, "950,1234"}, {nil, nil}} {
+		var got any
+		srv := newTestServer(t, map[string]func(envelope) any{
+			MethodValueChangeSubscribe: func(envelope) any { return okResult(map[string]any{"client": "7"}) },
+			MethodValueChangeGetValues: func(env envelope) any {
+				got = env.Params["ids"]
+				return okResult(map[string]any{"changes": []any{}, "lost": 0})
+			},
+		})
+		c, _ := NewClient(srv.URL)
+		sub, err := c.SubscribeValueChanges(context.Background(), ValueChangeOptions{IDs: tc.ids})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.ValueChangeValues(context.Background(), sub); err != nil || got != tc.want {
+			t.Errorf("ids %v: sent %v, %v", tc.ids, got, err)
+		}
+		srv.Close()
 	}
 }

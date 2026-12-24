@@ -145,12 +145,20 @@ func (c *Client) DownloadSystemUpdate(ctx context.Context) (StagedUpdate, error)
 }
 
 // InstallSystemUpdate arms recovery and reboots into the staged update
-// (POST /system-update/install, scope power). The answer carries no "ok",
-// so [PowerAnswer.OK] stays false on success; Message is set when the box
-// does not reboot by itself. 409 when nothing is staged or another update
+// (POST /system-update/install, scope power). The answer carries no "ok"; the
+// box refuses with an HTTP error, so [PowerAnswer.OK] is true for every answer
+// that does not say otherwise. Message is set when the box does not reboot by
+// itself. 409 when nothing is staged or another update
 // action runs.
 func (c *Client) InstallSystemUpdate(ctx context.Context) (PowerAnswer, error) {
-	return call[PowerAnswer](ctx, c, request{method: http.MethodPost, path: systemBase + "/system-update/install"})
+	ans, err := call[struct {
+		OK      *bool  `json:"ok"`
+		Message string `json:"message"`
+	}](ctx, c, request{method: http.MethodPost, path: systemBase + "/system-update/install"})
+	if err != nil {
+		return PowerAnswer{}, err
+	}
+	return PowerAnswer{OK: ans.OK == nil || *ans.OK, Message: ans.Message}, nil
 }
 
 // PowerAnswer is the answer of the power actions.

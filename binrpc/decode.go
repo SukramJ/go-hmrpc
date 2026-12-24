@@ -211,11 +211,10 @@ func readDouble(r *bytesReader) (value.Value, error) {
 		return nil, err
 	}
 	mant, exp := int32(um), int32(ue) //nolint:gosec // the wire carries two's-complement i32s
-	f := math.Pow(2, float64(exp)) * float64(mant) / mantissaScale
+	f := math.Ldexp(float64(mant)/mantissaScale, int(exp))
 	// A crafted or malfunctioning peer can drive this computation
-	// non-finite (a large exponent overflows to +/-Inf; a zero mantissa
-	// with a large exponent is Inf*0 = NaN). The encoder refuses both; the
-	// decoder does too, so a non-finite value never reaches a caller that
+	// non-finite: a large exponent overflows to +/-Inf. The encoder refuses
+	// such a value; the decoder does too, so a non-finite value never reaches a caller that
 	// would fail to serialise it further on.
 	if math.IsNaN(f) || math.IsInf(f, 0) {
 		return nil, malformed("non-finite double (mantissa=%d exponent=%d)", mant, exp)

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -377,5 +378,37 @@ func TestThrottleConcurrentUseKeepsCapacity(t *testing.T) {
 	wg.Wait()
 	if top > 3 {
 		t.Fatalf("%d in flight, capacity 3", top)
+	}
+}
+
+// TestThrottleBurstHoldsForConcurrentCalls: calls that ask at the same moment
+// must not all take the last free place of the window.
+func TestThrottleBurstHoldsForConcurrentCalls(t *testing.T) {
+	t.Parallel()
+	const calls, threshold = 16, 2
+	for range 200 {
+		th := NewThrottle(ThrottleConfig{MaxInFlight: calls, BurstThreshold: threshold, BurstWindow: time.Hour})
+		ctx, cancel := context.WithCancel(context.Background())
+		start := make(chan struct{})
+		var admitted atomic.Int32
+		var wg sync.WaitGroup
+		for range calls {
+			wg.Go(func() {
+				<-start
+				if th.Acquire(ctx, PriorityLow, "") == nil {
+					admitted.Add(1)
+				}
+			})
+		}
+		close(start)
+		waitFor(t, func() bool { return th.Stats().BurstWaits >= calls-threshold || admitted.Load() > threshold })
+		cancel()
+		wg.Wait()
+		if n := admitted.Load(); n != threshold {
+			t.Fatalf("%d calls admitted in one window, want %d", n, threshold)
+		}
+		if s := th.Stats(); s.InFlight != threshold {
+			t.Fatalf("refused calls kept a permit: %+v", s)
+		}
 	}
 }

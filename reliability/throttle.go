@@ -91,7 +91,7 @@ func (t *Throttle) Acquire(ctx context.Context, prio Priority, addr string) erro
 		t.stats.Critical++
 		t.mu.Unlock()
 	}
-	if err := t.pace(ctx, prio); err != nil {
+	if err := t.pace(ctx, prio, false); err != nil {
 		return err
 	}
 	t.mu.Lock()
@@ -101,9 +101,8 @@ func (t *Throttle) Acquire(ctx context.Context, prio Priority, addr string) erro
 	}
 	if t.inFlight < t.cfg.MaxInFlight && t.waiters.Len() == 0 {
 		t.inFlight++
-		t.admitLocked(prio)
 		t.mu.Unlock()
-		return nil
+		return t.admit(ctx, prio)
 	}
 	if prio != PriorityCritical {
 		t.stats.Queued++
@@ -130,14 +129,7 @@ func (t *Throttle) Acquire(ctx context.Context, prio Priority, addr string) erro
 		// The permit is reserved, but the pacing guards still apply: a
 		// call that queued before any sample was taken must not bypass
 		// them.
-		if err := t.pace(ctx, prio); err != nil {
-			t.Release()
-			return err
-		}
-		t.mu.Lock()
-		t.admitLocked(prio)
-		t.mu.Unlock()
-		return nil
+		return t.admit(ctx, prio)
 	case <-ctx.Done():
 		t.cancel(w)
 		return ctx.Err()
@@ -226,9 +218,21 @@ func (t *Throttle) Stats() ThrottleStats {
 	return s
 }
 
+// admit waits for the pacing guards with a permit in hand and records the
+// admission. When the wait fails, it gives the permit back.
+func (t *Throttle) admit(ctx context.Context, prio Priority) error {
+	if err := t.pace(ctx, prio, true); err != nil {
+		t.Release()
+		return err
+	}
+	return nil
+}
+
 // pace waits until the burst window and the inter-command delay admit a
-// non-critical call.
-func (t *Throttle) pace(ctx context.Context, prio Priority) error {
+// non-critical call. With record it records the admission under the same lock
+// as the check that allowed it, so calls that check at the same moment cannot
+// all take the last free place of the window.
+func (t *Throttle) pace(ctx context.Context, prio Priority, record bool) error {
 	if prio == PriorityCritical {
 		return nil
 	}
@@ -263,6 +267,9 @@ func (t *Throttle) pace(ctx context.Context, prio Priority) error {
 				}
 			}
 		}
+		if wait <= 0 && record {
+			t.admitLocked(now)
+		}
 		t.mu.Unlock()
 		if wait <= 0 {
 			return nil
@@ -283,11 +290,7 @@ func (t *Throttle) pace(ctx context.Context, prio Priority) error {
 // admitLocked records a non-critical admission for the pacing guards.
 // Critical calls are not recorded, so emergency traffic does not slow the
 // calls after it.
-func (t *Throttle) admitLocked(prio Priority) {
-	if prio == PriorityCritical {
-		return
-	}
-	now := time.Now()
+func (t *Throttle) admitLocked(now time.Time) {
 	t.lastAdmit = now
 	if t.cfg.BurstThreshold > 0 {
 		t.pruneLocked(now)

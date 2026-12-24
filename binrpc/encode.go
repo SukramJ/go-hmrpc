@@ -269,22 +269,12 @@ func writeArray(w io.Writer, a value.Array) error {
 // Dropping the rest rounds toward zero, not down: -0.1 has the mantissa
 // -858993459, where a floor gives -858993460.
 //
-// The exponent is computed from a logarithm here, so an exact power of two
-// can come out as the pair (2^30, e) where the firmware writes
-// (2^29, e+1), as for 2^-29. Both pairs decode to the same value.
-//
-// Zero is encoded as (0, 0) rather than running the logarithm. NaN and Inf
-// have no wire form and are refused.
+// Zero is encoded as (0, 0). NaN and Inf have no wire form and are refused.
 func encodeDouble(val float64) (mantissa, exponent int32, err error) {
 	if math.IsNaN(val) || math.IsInf(val, 0) {
 		return 0, 0, fmt.Errorf("binrpc: %w: non-finite double %v", value.ErrUnrepresentable, val)
 	}
-	if val == 0 {
-		return 0, 0, nil
-	}
-	exp := math.Floor(math.Log(math.Abs(val))/math.Ln2) + 1
-	mant := math.Trunc((val * math.Pow(2, -exp)) * mantissaScale)
-	// For a normal float64 |exp| <= 1025 and |mant| <= 2^30, so both fit
-	// int32.
-	return int32(mant), int32(exp), nil //nolint:gosec // range shown above
+	frac, exp := math.Frexp(val)
+	// |frac| < 1 and -1073 <= exp <= 1024, so both fit int32.
+	return int32(frac * mantissaScale), int32(exp), nil //nolint:gosec // range shown above
 }

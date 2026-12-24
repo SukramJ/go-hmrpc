@@ -92,6 +92,9 @@ type ValueChangeSubscription struct {
 	// MaxWait is the maximum wait the CCU applies to a poll of this client,
 	// after its default and its clamp.
 	MaxWait time.Duration
+	// ids are the IDs the client was registered for, separated by commas;
+	// empty when none were named.
+	ids string
 }
 
 // ValueChange is one change of one object.
@@ -125,8 +128,9 @@ type ValueChanges struct {
 // one of ReGaHss's 16 clients until it expires.
 func (c *Client) SubscribeValueChanges(ctx context.Context, opts ValueChangeOptions) (ValueChangeSubscription, error) {
 	params := Params{}
-	if len(opts.IDs) > 0 {
-		params["ids"] = strings.Join(opts.IDs, ",")
+	ids := strings.Join(opts.IDs, ",")
+	if ids != "" {
+		params["ids"] = ids
 	}
 	maxWait := valueChangeDefaultMaxWait
 	if opts.MaxWait > 0 {
@@ -146,7 +150,7 @@ func (c *Client) SubscribeValueChanges(ctx context.Context, opts ValueChangeOpti
 	if err != nil {
 		return ValueChangeSubscription{}, c.wrap(MethodValueChangeSubscribe, err)
 	}
-	return ValueChangeSubscription{Client: id, MaxWait: maxWait}, nil
+	return ValueChangeSubscription{Client: id, MaxWait: maxWait, ids: ids}, nil
 }
 
 // PollValueChanges returns what changed since the last poll of sub, waiting
@@ -155,12 +159,10 @@ func (c *Client) SubscribeValueChanges(ctx context.Context, opts ValueChangeOpti
 //
 // A poll waits on the CCU by design, so it is a [LongPoll]: it takes none of
 // the client's in-flight slots, and an observer sees it marked. It is given
-// up after sub.MaxWait plus a margin, at ctx's deadline, or at the timeout of
-// the HTTP client, whichever comes first; the default client's
-// [DefaultTimeout] is no longer than the CCU's default wait, so a caller
-// passes an HTTP client with a longer one or a shorter MaxWait. A poll is
-// never sent twice: a poll hands its changes over and drops them, so a
-// resent one would find them gone.
+// up after sub.MaxWait plus a margin or at ctx's deadline, whichever comes
+// first; the timeout of the HTTP client does not cut it. A poll is never sent
+// twice: a poll hands its changes over and drops them, so a resent one would
+// find them gone.
 func (c *Client) PollValueChanges(ctx context.Context, sub ValueChangeSubscription) (ValueChanges, error) {
 	ctx, cancel := context.WithTimeout(ctx, sub.MaxWait+valueChangePollGrace)
 	defer cancel()
@@ -172,13 +174,18 @@ func (c *Client) PollValueChanges(ctx context.Context, sub ValueChangeSubscripti
 }
 
 // ValueChangeValues returns the current values of the system variables sub
-// watches, in no particular order and without [ValueChange.Time]. It names no
-// IDs, for which the CCU takes "sysvars" (getvalues.tcl:20-23), so it does not
-// ask for other subscribed objects. Only a poll keeps the client alive, this
+// watches, in no particular order and without [ValueChange.Time]. It asks for
+// the IDs sub was registered with; for a sub registered without IDs, or not
+// made by [Client.SubscribeValueChanges], it names none, for which the CCU
+// takes "sysvars" (getvalues.tcl:20-23). Only a poll keeps the client alive, this
 // call does not (common.tcl:70-71).
 func (c *Client) ValueChangeValues(ctx context.Context, sub ValueChangeSubscription) (ValueChanges, error) {
+	params := Params{"client": sub.Client}
+	if sub.ids != "" {
+		params["ids"] = sub.ids
+	}
 	var out ValueChanges
-	if err := c.Call(ctx, MethodValueChangeGetValues, Params{"client": sub.Client}, &out, RepeatAfterLostReply()); err != nil {
+	if err := c.Call(ctx, MethodValueChangeGetValues, params, &out, RepeatAfterLostReply()); err != nil {
 		return ValueChanges{}, valueChangeError(err)
 	}
 	return out, nil

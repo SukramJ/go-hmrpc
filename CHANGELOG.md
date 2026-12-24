@@ -20,6 +20,27 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - `hmrpc.Methods()` marks `getAllMetadata` as documented by Homegear.
+- `jsonrpc.Client.SetInstallModeHMIP` refuses a device address together with
+  `on` (`hmrpc.ErrUnsupported`). The CCU ignored the address and opened the
+  pairing to every device. To limit the pairing, call
+  `setInstallModeWithWhitelist` of HmIP-RF over XML-RPC; without an address
+  the method works as before.
+- `jsonrpc.Client.GetAuthEnabled` and `GetHTTPSRedirectEnabled` read the
+  number 1 a CCU answers as true; they always reported false. An answer that
+  is no flag is `hmrpc.ErrMalformed`.
+- `jsonrpc.Client.Login` reports a CCU whose login page is not available (503)
+  as `hmrpc.ErrInternalBackendException`, not as `hmrpc.ErrAuthFailure`, and
+  does not start the login backoff for it.
+- `jsonrpc.Client.PollValueChanges` is no longer cut by the timeout of the HTTP
+  client: a `LongPoll` call with a deadline on its context ends with it.
+- `jsonrpc.Client.ValueChangeValues` asks for the IDs the subscription was made
+  with, not for all system variables.
+- `occulited.Client.InstallSystemUpdate` reports `OK` for an accepted install.
+- `binrpc` encodes subnormal numbers, and reads numbers from 2^1023 up;
+  both ends were wrong or refused. Exact powers of two are written with the
+  mantissa the firmware uses.
+- `reliability.Throttle` holds the burst threshold and the inter-command delay
+  for calls that ask at the same moment.
 
 ## [0.2.14] - 2026-12-19
 

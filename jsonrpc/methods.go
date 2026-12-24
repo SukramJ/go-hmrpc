@@ -87,16 +87,22 @@ func (c *Client) SetLinkInfo(ctx context.Context, iface, sender, receiver, name,
 // interface. duration is the pairing window in seconds (0 to exit
 // immediately).
 //
-// deviceAddress is sent as address, but does not limit the pairing: the call
-// always selects installMode ALL, for which the CCU's script opens the
-// interface to every device and reads neither address nor key; only installMode
-// LOCAL does (OpenCCU-Base
-// www/api/methods/interface/setinstallmodehmip.tcl:55-68).
+// The pairing is open to every device: the call selects installMode ALL, for
+// which the CCU's script reads neither address nor key; only installMode LOCAL
+// does, and it needs the device's key (OpenCCU-Base
+// www/api/methods/interface/setinstallmodehmip.tcl:55-68). A deviceAddress
+// together with on is therefore refused with [hmrpc.ErrUnsupported] before
+// anything is sent, instead of opening the interface to more than was asked
+// for. The XML-RPC method setInstallModeWithWhitelist of HmIP-RF limits the
+// pairing to named devices.
 //
 // Wire: Interface.setInstallModeHMIP, with on as the string "true" or "false",
 //
 // params: {interface, on, time, installMode, address, key, keymode}.
 func (c *Client) SetInstallModeHMIP(ctx context.Context, iface string, on bool, duration int, deviceAddress string) error {
+	if on && deviceAddress != "" {
+		return c.wrap("Interface.setInstallModeHMIP", fmt.Errorf("pairing limited to device %q: %w", deviceAddress, hmrpc.ErrUnsupported))
+	}
 	onStr := "false"
 	if on {
 		onStr = "true"
@@ -583,45 +589,44 @@ func (c *Client) DownloadBackup(ctx context.Context) ([]byte, error) {
 }
 
 // GetHTTPSRedirectEnabled queries the CCU for its current HTTPS-redirect flag.
-// Only a JSON true reads as true; any other answer is (false, nil). The CCU
-// answers with the number 1 or 0 (OpenCCU-Base
-// www/api/methods/ccu/gethttpsredirectenabled.tcl:12), which therefore reads
-// as false.
+// The CCU answers with the number 1 or 0 (OpenCCU-Base
+// www/api/methods/ccu/gethttpsredirectenabled.tcl:12); a JSON boolean reads the
+// same, no result reads as false, and any other answer is
+// [hmrpc.ErrMalformed].
 //
 // Wire: CCU.getHttpsRedirectEnabled (no params).
 func (c *Client) GetHTTPSRedirectEnabled(ctx context.Context) (bool, error) {
-	var result any
-	if err := c.Call(ctx, "CCU.getHttpsRedirectEnabled", nil, &result); err != nil {
-		return false, err
-	}
-	if result == nil {
-		return false, nil
-	}
-	if b, ok := result.(bool); ok {
-		return b, nil
-	}
-	return false, nil
+	return c.callFlag(ctx, "CCU.getHttpsRedirectEnabled")
 }
 
 // GetAuthEnabled queries the CCU for whether authentication is required.
-// Only a JSON true reads as true; any other answer is (false, nil). The CCU
-// answers with the number 1 or 0 (OpenCCU-Base
-// www/api/methods/ccu/getauthenabled.tcl:12-16), which therefore reads as
-// false.
+// The CCU answers with the number 1 or 0 (OpenCCU-Base
+// www/api/methods/ccu/getauthenabled.tcl:12-16); a JSON boolean reads the same,
+// no result reads as false, and any other answer is [hmrpc.ErrMalformed].
 //
 // Wire: CCU.getAuthEnabled (no params).
 func (c *Client) GetAuthEnabled(ctx context.Context) (bool, error) {
+	return c.callFlag(ctx, "CCU.getAuthEnabled")
+}
+
+// callFlag calls a method without parameters that answers a flag, as the
+// number 1 or 0 or as a JSON boolean.
+func (c *Client) callFlag(ctx context.Context, method string) (bool, error) {
 	var result any
-	if err := c.Call(ctx, "CCU.getAuthEnabled", nil, &result); err != nil {
+	if err := c.Call(ctx, method, nil, &result); err != nil {
 		return false, err
 	}
-	if result == nil {
+	switch v := result.(type) {
+	case nil:
 		return false, nil
+	case bool:
+		return v, nil
+	case float64:
+		if v == 0 || v == 1 {
+			return v == 1, nil
+		}
 	}
-	if b, ok := result.(bool); ok {
-		return b, nil
-	}
-	return false, nil
+	return false, c.wrap(method, fmt.Errorf("flag answered as %v: %w", result, hmrpc.ErrMalformed))
 }
 
 // InterfaceEntry is one entry returned by [Client.ListInterfaces].
