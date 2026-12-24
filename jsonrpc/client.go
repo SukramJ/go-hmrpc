@@ -282,11 +282,19 @@ func (c *Client) Call(ctx context.Context, method string, params Params, out any
 	span := c.observer.Start(ctx, hmrpc.Context{Protocol: hmrpc.JSONRPC, Method: method, Host: c.host, LongPoll: o.longPoll})
 	start := time.Now()
 
-	err := c.callOnce(ctx, method, params, out, true /*allowRetry*/)
+	hc := c.httpClient
+	if _, bounded := ctx.Deadline(); o.longPoll && bounded && hc.Timeout > 0 {
+		// The deadline bounds the wait; the timeout is meant for calls the
+		// CCU answers at once.
+		poll := *hc
+		poll.Timeout = 0
+		hc = &poll
+	}
+	err := c.roundTrip(ctx, hc, method, params, out, true /*allowRetry*/)
 	if errors.Is(err, hmrpc.ErrReplyLost) && (o.repeatable || resendSafe(method)) {
 		c.logger.Debug("jsonrpc resend after lost reply",
 			slog.String("method", method), slog.String("err", err.Error()))
-		err = c.callOnce(ctx, method, params, out, true /*allowRetry*/)
+		err = c.roundTrip(ctx, hc, method, params, out, true /*allowRetry*/)
 	}
 
 	c.observer.End(span, hmrpc.Result{
@@ -328,13 +336,19 @@ func RepeatAfterLostReply() CallOption {
 // (OpenCCU-Base src/webui/www/api, page ValueChange, lines 11-12 at
 // 29a8db15), while holding a slot for its whole wait would starve the other calls. The observer sees the call with
 // [hmrpc.Context.LongPoll] set, so its duration is not read as latency.
-// The wait ends with ctx or with the HTTP client's timeout, [DefaultTimeout]
-// unless [WithHTTPClient] sets another.
+// The wait ends with ctx's deadline. Without one it ends with the HTTP
+// client's timeout, [DefaultTimeout] unless [WithHTTPClient] sets another.
 func LongPoll() CallOption {
 	return func(o *callOptions) { o.longPoll = true }
 }
 
-// callOnce performs one round trip. If allowRetry is true and the CCU
+// callOnce is [Client.roundTrip] with the client's own HTTP client and
+// without the retry, for the session calls.
+func (c *Client) callOnce(ctx context.Context, method string, params Params, out any) error {
+	return c.roundTrip(ctx, c.httpClient, method, params, out, false)
+}
+
+// roundTrip performs one round trip through hc. If allowRetry is true and the CCU
 // answered with 401/403 or an auth-coded JSON-RPC error, a fresh Login is
 // attempted and the call is retried once.
 //
@@ -345,7 +359,7 @@ func LongPoll() CallOption {
 // Treating that fresh session as the failed one would invalidate it and
 // log it out on the CCU — killing a live session and sending every
 // concurrent caller through its own login.
-func (c *Client) callOnce(ctx context.Context, method string, params Params, out any, allowRetry bool) error {
+func (c *Client) roundTrip(ctx context.Context, hc *http.Client, method string, params Params, out any, allowRetry bool) error {
 	merged := c.paramsWithSession(params)
 
 	body, err := json.Marshal(envelope{JSONRPC: "1.1", Method: method, Params: merged})
@@ -364,7 +378,7 @@ func (c *Client) callOnce(ctx context.Context, method string, params Params, out
 	// reply lost after the call went out; [Client.Call] resends only the
 	// latter, and only for a call that is safe to repeat.
 	var sent sendtrack.Tracker
-	resp, err := c.httpClient.Do(sent.Trace(req))
+	resp, err := hc.Do(sent.Trace(req))
 	if err != nil {
 		return c.wrap(method, sent.Err(err))
 	}
@@ -394,7 +408,7 @@ func (c *Client) callOnce(ctx context.Context, method string, params Params, out
 	case http.StatusUnauthorized, http.StatusForbidden:
 		if allowRetry && c.cfg.username != "" {
 			if loginErr := c.reloginLocked(ctx, sessionOf(merged)); loginErr == nil {
-				return c.callOnce(ctx, method, params, out, false)
+				return c.roundTrip(ctx, hc, method, params, out, false)
 			}
 		} else {
 			c.invalidateStaleSession(sessionOf(merged))
@@ -424,7 +438,7 @@ func (c *Client) callOnce(ctx context.Context, method string, params Params, out
 		// the fresh session and propagates below.
 		if isStaleSessionCode(parsed.Error.Code) && allowRetry && c.cfg.username != "" {
 			if loginErr := c.reloginLocked(ctx, sessionOf(merged)); loginErr == nil {
-				return c.callOnce(ctx, method, params, out, false)
+				return c.roundTrip(ctx, hc, method, params, out, false)
 			}
 		}
 		return c.wrap(method, &Error{
@@ -501,13 +515,17 @@ func (c *Client) Login(ctx context.Context) error {
 		"password": c.cfg.password,
 	}
 	var session string
-	if err := c.callOnce(ctx, "Session.login", params, &session, false); err != nil {
+	if err := c.callOnce(ctx, "Session.login", params, &session); err != nil {
 		// The CCU signals wrong credentials and an exhausted session pool
 		// with the same JSON-RPC error 501 (OpenCCU-Base
-		// www/api/methods/session/login.tcl:54-56), and a login page that is
-		// not available with 503 (:50-52). All engage the backoff: retrying at
-		// full speed against a CCU whose pool is full is what keeps it full.
+		// www/api/methods/session/login.tcl:54-56). Both engage the backoff:
+		// retrying at full speed against a CCU whose pool is full is what
+		// keeps it full. A login page that is not available (503, :50-52) says
+		// nothing about the credentials and is handled like an HTTP 503.
 		if jerr, ok := errors.AsType[*Error](err); ok {
+			if jerr.Code == http.StatusServiceUnavailable {
+				return fmt.Errorf("%w: %w", hmrpc.ErrInternalBackendException, err)
+			}
 			attempt := c.noteLoginFailure()
 			c.logger.Log(ctx, loginFailureLevel(attempt), "jsonrpc login rejected by CCU",
 				slog.String("host", c.host),
@@ -576,7 +594,7 @@ func (c *Client) Logout(ctx context.Context) error {
 	if session == "" {
 		return nil
 	}
-	return c.callOnce(ctx, "Session.logout", Params{sessionParamKey: session}, nil, false)
+	return c.callOnce(ctx, "Session.logout", Params{sessionParamKey: session}, nil)
 }
 
 // Renew extends the lifetime of the active session without obtaining a new
@@ -608,7 +626,7 @@ func (c *Client) Renew(ctx context.Context) error {
 		return nil
 	}
 	var renewed bool
-	if err := c.callOnce(ctx, "Session.renew", Params{sessionParamKey: session}, &renewed, false); err != nil {
+	if err := c.callOnce(ctx, "Session.renew", Params{sessionParamKey: session}, &renewed); err != nil {
 		return err
 	}
 	if !renewed {
@@ -646,7 +664,7 @@ func (c *Client) logoutStale(ctx context.Context, session string) {
 
 	logoutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), staleLogoutTimeout)
 	defer cancel()
-	if err := c.callOnce(logoutCtx, "Session.logout", Params{sessionParamKey: session}, nil, false); err != nil {
+	if err := c.callOnce(logoutCtx, "Session.logout", Params{sessionParamKey: session}, nil); err != nil {
 		c.logger.Debug("jsonrpc stale session logout failed",
 			slog.String("host", c.host),
 			slog.String("err", err.Error()))

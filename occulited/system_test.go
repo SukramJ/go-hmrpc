@@ -104,9 +104,13 @@ func TestSystemUpdateFlow(t *testing.T) {
 	if err != nil || staged.Version != "1.1.0" {
 		t.Errorf("download %+v %v", staged, err)
 	}
-	b.handle("POST /api/system/v1/system-update/install", answer(http.StatusOK, `{"ok":true,"message":"rebooting"}`))
-	if ans, err := c.InstallSystemUpdate(ctx); err != nil || !ans.OK {
+	b.handle("POST /api/system/v1/system-update/install", answer(http.StatusOK, `{"message":"applies at the next reboot"}`))
+	if ans, err := c.InstallSystemUpdate(ctx); err != nil || !ans.OK || ans.Message == "" {
 		t.Errorf("install %+v %v", ans, err)
+	}
+	b.handle("POST /api/system/v1/system-update/install", answer(http.StatusOK, `{"ok":false}`))
+	if ans, err := c.InstallSystemUpdate(ctx); err != nil || ans.OK {
+		t.Errorf("install answered ok false: %+v %v", ans, err)
 	}
 	b.handle("POST /api/system/v1/system-update/download", answer(http.StatusConflict, `{"error":"busy","detail":{"phase":"download"}}`))
 	if _, err := c.DownloadSystemUpdate(ctx); !errors.As(err, &apiErr) || apiErr.Code != occulited.CodeBusy {

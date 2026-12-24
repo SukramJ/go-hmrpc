@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	hmrpc "sukramj.dev/go-hmrpc"
@@ -1453,7 +1454,8 @@ func TestGetAuthEnabled(t *testing.T) {
 		{name: "true", result: true, want: true},
 		{name: "false", result: false, want: false},
 		{name: "nil result means not configured", result: nil, want: false},
-		{name: "non-bool result degrades to false", result: "yes", want: false},
+		{name: "the CCU's 1", result: 1, want: true},
+		{name: "the CCU's 0", result: 0, want: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -1503,7 +1505,8 @@ func TestGetHTTPSRedirectEnabled(t *testing.T) {
 		{name: "true", result: true, want: true},
 		{name: "false", result: false, want: false},
 		{name: "nil result means not configured", result: nil, want: false},
-		{name: "non-bool result degrades to false", result: 1.0, want: false},
+		{name: "the CCU's 1", result: 1, want: true},
+		{name: "the CCU's 0", result: 0, want: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -1800,5 +1803,63 @@ func TestBidcosPercent(t *testing.T) {
 		if got := bidcosPercent(m, tc.key); got != tc.want {
 			t.Errorf("bidcosPercent(%q) = %d, want %d", tc.key, got, tc.want)
 		}
+	}
+}
+
+func TestFlagAnsweredAsSomethingElseIsMalformed(t *testing.T) {
+	t.Parallel()
+	for _, result := range []any{"yes", 2, []any{}} {
+		srv := newTestServer(t, map[string]func(envelope) any{
+			"CCU.getAuthEnabled": func(envelope) any { return okResult(result) },
+		})
+		c, _ := NewClient(srv.URL)
+		if got, err := c.GetAuthEnabled(context.Background()); got || !errors.Is(err, hmrpc.ErrMalformed) {
+			t.Errorf("%v: got %v, %v", result, got, err)
+		}
+		srv.Close()
+	}
+}
+
+// TestSetInstallModeHMIPRefusesADeviceAddress: installMode ALL opens the
+// pairing to every device, so a call that names one must not go out.
+func TestSetInstallModeHMIPRefusesADeviceAddress(t *testing.T) {
+	t.Parallel()
+	var calls atomic.Int32
+	srv := newTestServer(t, map[string]func(envelope) any{
+		"Interface.setInstallModeHMIP": func(envelope) any { calls.Add(1); return okResult(true) },
+	})
+	defer srv.Close()
+	c, _ := NewClient(srv.URL)
+	err := c.SetInstallModeHMIP(context.Background(), "HmIP-RF", true, 60, "0001D3C99C6AB3")
+	if !errors.Is(err, hmrpc.ErrUnsupported) || calls.Load() != 0 {
+		t.Errorf("on with an address: %v, %d calls", err, calls.Load())
+	}
+	if err := c.SetInstallModeHMIP(context.Background(), "HmIP-RF", false, 0, "0001D3C99C6AB3"); err != nil || calls.Load() != 1 {
+		t.Errorf("off with an address: %v, %d calls", err, calls.Load())
+	}
+}
+
+// TestLoginServiceUnavailableIsNotACredentialFailure: login.tcl answers 503
+// when the CCU's login page is not available.
+func TestLoginServiceUnavailableIsNotACredentialFailure(t *testing.T) {
+	t.Parallel()
+	down := true
+	srv := newTestServer(t, map[string]func(envelope) any{
+		"Session.login": func(envelope) any {
+			if down {
+				return response{Error: &wireError{Code: 503, Message: "service not available"}}
+			}
+			return okResult("session")
+		},
+	})
+	defer srv.Close()
+	c, _ := NewClient(srv.URL, WithCredentials("u", "p"))
+	err := c.Login(context.Background())
+	if errors.Is(err, hmrpc.ErrAuthFailure) || !errors.Is(err, hmrpc.ErrInternalBackendException) {
+		t.Fatalf("503: %v", err)
+	}
+	down = false
+	if err := c.Login(context.Background()); err != nil {
+		t.Errorf("the next login waits for a backoff: %v", err)
 	}
 }

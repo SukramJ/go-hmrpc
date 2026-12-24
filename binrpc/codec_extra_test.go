@@ -207,20 +207,46 @@ func TestReadResponseDoubleInfRejected(t *testing.T) {
 	}
 }
 
-// TestReadResponseDoubleNaNRejected checks that a zero mantissa with a
-// large exponent — Inf*0 = NaN — is rejected on the read path.
-func TestReadResponseDoubleNaNRejected(t *testing.T) {
+// TestReadResponseDoubleZeroMantissa: zero stays zero whatever its exponent.
+func TestReadResponseDoubleZeroMantissa(t *testing.T) {
 	payload := []byte{
 		0x00, 0x00, 0x00, 0x04, // typeDouble
-		0x00, 0x00, 0x00, 0x00, // mantissa = 0
-		0x7F, 0xFF, 0xFF, 0xFF, // exponent = math.MaxInt32 -> 2^exp * 0 = NaN
+		0x00, 0x00, 0x00, 0x00, // a zero mantissa
+		0x7F, 0xFF, 0xFF, 0xFF, // the largest exponent
 	}
 	frame := make([]byte, 0, 8+len(payload))
 	frame = append(frame, 'B', 'i', 'n', msgTypeResponse, 0x00, 0x00, 0x00, byte(len(payload)))
 	frame = append(frame, payload...)
-	_, err := ReadResponse(bytes.NewReader(frame))
-	if err == nil {
-		t.Error("expected error for a double that computes to NaN")
+	if got, err := ReadResponse(bytes.NewReader(frame)); err != nil || got.Value != value.Double(0) {
+		t.Errorf("got %v, %v", got, err)
+	}
+}
+
+// TestDoubleRangeEnds covers the ends of the float64 range and the exact
+// powers of two, whose fraction is 0.5 as the firmware writes it.
+func TestDoubleRangeEnds(t *testing.T) {
+	for _, v := range []float64{
+		math.MaxFloat64, -math.MaxFloat64, math.SmallestNonzeroFloat64,
+		-math.SmallestNonzeroFloat64, 0x1p-1022, 0x1p-1040, 0x1p1023, 0x1p-29, 8, 1, 0.5, 21.5, -0.1,
+	} {
+		mant, exp, err := encodeDouble(v)
+		if err != nil {
+			t.Errorf("%g: %v", v, err)
+			continue
+		}
+		if m := math.Abs(float64(mant)); m < 0x1p29 || m >= 0x1p30 {
+			t.Errorf("%g: mantissa %d outside [2^29, 2^30)", v, mant)
+		}
+		var buf bytes.Buffer
+		if err := writeValue(&buf, value.Double(v)); err != nil {
+			t.Fatal(err)
+		}
+		r := &bytesReader{b: buf.Bytes()}
+		got, err := readValue(r, 0)
+		d, ok := got.(value.Double)
+		if err != nil || !ok || math.Abs(float64(d)-v) > math.Abs(v)*0x1p-29 {
+			t.Errorf("%g reads back as %v, %v (mantissa %d, exponent %d)", v, got, err, mant, exp)
+		}
 	}
 }
 
