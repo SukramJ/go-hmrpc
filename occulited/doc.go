@@ -6,7 +6,7 @@
 // server.
 //
 // On an openccu-lite box, occulited holds the callback subscription of
-// every interface process itself (it refuses a client's init) and offers
+// every interface process it offers (it refuses a client's init) and gives
 // a client one XML-RPC proxy per interface; what the processes report
 // arrives on a server-sent event stream instead of a callback. Beside the RPC
 // surface it serves a metadata API (names, rooms and functions, per-object
@@ -53,4 +53,8 @@
 // does not read never fails a call. Values of datapoints stay JSON as the
 // stream sent them ([json.RawMessage]); a consumer types them from the
 // paramset description.
+//
+// The fields of the message types follow one order: what a value identifies
+// comes first, then its state, then the details, and optional or raw members
+// last.
 package occulited

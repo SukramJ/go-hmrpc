@@ -13,7 +13,7 @@ import (
 
 // NewFixtureServer starts an HTTP server that answers the captured
 // XML-RPC requests of one golden target ("BidCoS-RF", "HmIP-RF" or
-// "VirtualDevices") with the captured bytes and headers. A request is
+// "VirtualDevices") with the captured status, Content-Type and bytes. A request is
 // matched by its exact bytes, so a client encoding a call differently from
 // the capture gets an HTTP 404 instead of a plausible answer. Close the
 // server when done.

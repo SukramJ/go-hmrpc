@@ -4,8 +4,9 @@ This module's code comes from openccu-loom's `internal/client/transport/*`
 and the protocol part of `internal/central/rpcserver`
 ([ADR 0093](https://github.com/SukramJ/openccu-loom/blob/main/docs/adr/0093-homematic-rpc-shared-module.md)).
 The tables map each Loom symbol to its counterpart here. "Stays in Loom"
-marks what the module deliberately leaves to its consumer: routing, retry
-policy, port selection, metrics, ReGa scripts.
+marks what the module leaves to its consumer: configuration, TLS
+construction, metrics, ReGa scripts. Callback routing, port binding, retry
+and connection supervision are in the module, with values the consumer sets.
 
 Two changes run through every table:
 
@@ -134,7 +135,7 @@ Choosing the connection name and the interface id format, translating the
 (`internal/client/rega`), callback metrics and the `/health` page, the
 command and in-flight trackers that wait for a written value's echo, and
 everything above the wire: typed backend operations and the domain model
-(openccu-loom ADR 0094).
+([docs/connection-design.md](./docs/connection-design.md)).
 
 ## `internal/client/reliability` and `pkg/hmreliability`
 

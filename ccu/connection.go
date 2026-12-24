@@ -564,11 +564,11 @@ func (c *Connection) InterfaceID(name string) (string, error) {
 }
 
 // JSONRPC returns the session-managed client of the CCU's JSON-RPC API;
-// nil on Homegear, which has none.
+// nil on Homegear and on an openccu-lite connection.
 func (c *Connection) JSONRPC() *jsonrpc.Client { return c.json }
 
 // ReGa returns the client for ReGa scripts over /tclrega.exe; nil on
-// Homegear, which has none.
+// Homegear and on an openccu-lite connection.
 func (c *Connection) ReGa() *rega.Client { return c.rega }
 
 // State returns the state of the interface name.

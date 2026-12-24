@@ -62,8 +62,8 @@ type noticeWrite struct {
 // notices it may hold, and the ones it holds in posting order.
 type NoticeList struct {
 	Addon   string   `json:"addon"`
-	Max     int      `json:"max"`
 	Notices []Notice `json:"notices"`
+	Max     int      `json:"max"`
 }
 
 // controlRequest is a request that carries an add-on control token in

@@ -13,7 +13,7 @@ suite, never first through a symptom in a consumer.
 | Fuzzing | no decoder panics, hangs or over-allocates on hostile input | a `Fuzz*` target per decoder |
 | Failure injection | truncation, resets, slow peers, size and nesting limits, cancellation in every phase, lost replies | client and server packages |
 | Concurrency | no data race, no leaked goroutine after a lifecycle ends | `-race` on the whole suite, leak checks |
-| Conformance | a server or a live system answers the catalogue as recorded | `hmrpctest/conformance` |
+| Conformance | a server or a live system answers the catalogue as recorded | `hmrpctest/conformance.go` |
 | Repository guards | provenance, comment hygiene, resolvable links | `internal/guards` |
 
 ## Why golden fixtures, not round trips
@@ -26,21 +26,23 @@ encoders must reproduce it. The corpus holds a CCU (XML-RPC on BidCoS-RF,
 HmIP-RF and VirtualDevices, and the JSON-RPC API), an openccu-lite box
 (its HTTP API and XML-RPC proxy), CUxD over BIN-RPC, and the callbacks the
 interface processes and CUxD send to a registered client over XML-RPC and
-BIN-RPC. Homegear has no captures yet.
+BIN-RPC, and script runs through ReGaHss's `/tclrega.exe`. Homegear has no captures yet.
 
 Fixtures are recorded with `cmd/hmrpc-capture`, which calls the system
-itself and records each exchange. It sends only methods from a read
-allowlist; on request (`-only write`) it adds one guarded `setValue` on and
-off on the switch channel sanctioned for live tests, always ending with
-off. The callback part (`-only callback`) registers local receivers with
+itself and records each exchange. By default it sends only methods from a
+read allowlist; on request (`-only write`) it sends one guarded `setValue`
+on and off on the switch channel sanctioned for live tests, always ending
+with off. The callback part (`-only callback`) registers local receivers with
 `init`, records what the processes send, asks for a PONG with `ping`, and
 deregisters; it changes the processes' callback tables and so runs only
-against a CCU set aside for testing. The callback probes (`-only cbprobe`)
+against a CCU set aside for testing. With `cuxdwrite` added it switches
+CUxD's virtual test devices and back while registered. The callback probes (`-only cbprobe`)
 do the same with three timed rounds per XML-RPC process: a receiver that
 claims half of the inventory, two receivers under one interface id, and a
 ping and a deinit for an id and a URL never registered; each exchange
 carries `at_ms`, its time since the round's first `init`. `-only noauth`
-sends `system.listMethods` without credentials. It speaks HTTPS only with `-ca`, a PEM file holding the CCU's own
+sends `system.listMethods` without credentials, `-only rega` runs reading
+scripts through `/tclrega.exe`. The tool speaks HTTPS only with `-ca`, a PEM file holding the CCU's own
 certificate, which it then trusts and nothing else. Before an exchange is written to `hmrpctest/golden/` it is
 anonymised: serial numbers, addresses and names get stable pseudonyms of
 the same length and character classes (a channel address keeps its
@@ -95,7 +97,7 @@ request; it switches nothing.
 | `make fuzz-smoke` | every fuzz target for 10 s (`make fuzz` for long runs) |
 | `make vuln` | govulncheck |
 
-CI runs the same commands (`.github/workflows/ci.yml`).
+CI runs the same checks (`.github/workflows/ci.yml`).
 
 ## Guards bite
 

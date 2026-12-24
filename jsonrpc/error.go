@@ -14,14 +14,17 @@ import (
 // encoding/json.
 type Params = map[string]any
 
-// The error codes the API dispatcher answers with before a method runs
-// (OpenCCU-Base www/api/homematic.cgi). A method's own script may raise
-// further codes.
+// The error codes of the API dispatcher (OpenCCU-Base
+// www/api/homematic.cgi). The request parser answers a request it cannot read
+// with 100, 102 or 103 (www/api/eq3/jsonrpc.tcl:24-35), and a method's own
+// script may raise further codes.
 const (
-	// CodeInternalError: the method's script failed (homematic.cgi:155).
+	// CodeInternalError: a script failed while serving the call, the
+	// method's own as a rule (homematic.cgi:155). A call without a session
+	// parameter to a method that needs a level ends here as well (:108-110).
 	CodeInternalError = 200
-	// CodeAccessDenied: the session is missing, stale, or below the
-	// method's level (homematic.cgi:115).
+	// CodeAccessDenied: the session is stale or below the method's level
+	// (homematic.cgi:115).
 	CodeAccessDenied = 400
 	// CodeMethodNotFound: the method table has no such method
 	// (homematic.cgi:94).

@@ -67,7 +67,7 @@ type Value interface {
 }
 
 // Nil is the explicit absence of a value. XML-RPC carries it as the <nil/>
-// extension; a CCU interface process sends it inside arrays.
+// extension; BIN-RPC has no form for it and sends an empty string.
 type Nil struct{}
 
 // Int is a 32-bit signed integer, the only integer width both protocols

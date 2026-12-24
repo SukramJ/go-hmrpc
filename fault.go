@@ -11,9 +11,10 @@ import (
 
 // FaultCode is the code of an XML-RPC or BIN-RPC fault. The CCU's interface
 // processes use the codes of eQ-3's published HomeMatic XML-RPC fault
-// catalogue; the two process families word their fault strings differently
-// and the HmIP process reuses one code (see [FaultUnknownDevice]). A code
-// outside the catalogue can arrive from an add-on process.
+// catalogue; the two process families word their fault strings differently,
+// and a code outside the catalogue occurs: VirtualDevices answers -321 to a
+// getParamset for an unknown paramset (hmrpctest golden
+// fault_unknown_paramset).
 type FaultCode int
 
 // The catalogue's fault codes. docs/errors.md lists each with the strings
@@ -21,23 +22,22 @@ type FaultCode int
 const (
 	// FaultGeneral (-1) is the catch-all: an interface process falls back to
 	// it when nothing more specific applies. A device that did not answer
-	// produces it, and so do many permanent conditions (an unknown method,
-	// a paramset a channel does not carry), so the code alone does not tell
-	// a transient failure from a permanent one.
+	// produces it, and so do permanent conditions (an unknown method, a
+	// getValue on a parameter that is not readable), so the code alone does
+	// not tell a transient failure from a permanent one.
 	FaultGeneral FaultCode = -1
 
 	// FaultUnknownDevice (-2): the address names a device or channel the
 	// interface process does not know. BidCos-RF words it "Unknown
-	// instance", HmIP-RF "Invalid device"; HmIP-RF also answers a getParamset
-	// for an unknown paramset name with this code.
+	// instance", HmIP-RF "Invalid device".
 	FaultUnknownDevice FaultCode = -2
 
 	// FaultUnknownParamset (-3): the paramset name is not one the object
 	// carries ("Unknown paramset", "Unknown Paramset: <name>").
 	FaultUnknownParamset FaultCode = -3
 
-	// FaultAddressExpected (-4): a device address was required where a
-	// channel address, or nothing, was supplied.
+	// FaultAddressExpected (-4): the call takes a device address and got a
+	// channel's (OpenCCU-Base src/rfd/RFManager.cpp:908).
 	FaultAddressExpected FaultCode = -4
 
 	// FaultInvalidParameter (-5): unknown parameter or value ("Unknown
@@ -49,17 +49,19 @@ const (
 	FaultOperationUnsupported FaultCode = -6
 
 	// FaultUpdateNotPossible (-7): the interface cannot carry out a firmware
-	// update in its current state.
+	// update in its current state. BidCos-RF also answers it to an addDevice
+	// whose pairing failed (OpenCCU-Base src/rfd/RFManager.cpp:1010-1011).
 	FaultUpdateNotPossible FaultCode = -7
 
 	// FaultDutyCycle (-8): too little duty cycle is left for the operation.
 	// BidCos-RF raises it when a firmware update would exceed the airtime
 	// budget (OpenCCU-Base src/rfd/RFDevice.cpp:1492, "not enough DutyCycle
-	// free"); no setValue or putParamset path emits it.
+	// free"); no setValue or putParamset path of rfd or hs485d emits it.
 	FaultDutyCycle FaultCode = -8
 
 	// FaultDeviceOutOfRange (-9): a temporary radio problem, per the
-	// catalogue.
+	// catalogue. BidCos-RF raises it when a device leaves the first frame of
+	// a firmware update unanswered (OpenCCU-Base src/rfd/RFDevice.cpp:1547).
 	FaultDeviceOutOfRange FaultCode = -9
 
 	// FaultTransmissionPending (-10): the target device is not reachable now

@@ -411,11 +411,8 @@ func TestJSONRPCInvalidateSessionForcesReloginOnNextCall(t *testing.T) {
 		t.Fatal("expected empty session after invalidateSession()")
 	}
 
-	// Now seed a stale session and invalidate, then call — relogin must happen
-	// via the allowRetry path when a 401 is returned.
-	// For this test: just do a clean call after invalidation with no pre-existing
-	// session (Username set, so Login() is a no-op only when username is empty).
-	// The client will not auto-login unless it hits a 401, so let's trigger that.
+	// The next Call logs in on its own, since the client holds no session.
+	// The path below is the other one: a stale session, a 401, a re-login.
 	c.mu.Lock()
 	c.sessionID = "stale-to-invalidate"
 	c.mu.Unlock()
@@ -777,8 +774,7 @@ func TestClientCheckSupportedMethodsObjectShape(t *testing.T) {
 }
 
 // TestClientCheckSupportedMethodsStringShape verifies that
-// CheckSupportedMethods also handles a plain []string result (some
-// gateways return bare strings, not objects).
+// CheckSupportedMethods also handles a plain []string result.
 func TestClientCheckSupportedMethodsStringShape(t *testing.T) {
 	t.Parallel()
 	srv := newTestServer(t, map[string]func(envelope) any{
@@ -1119,12 +1115,11 @@ func TestLoginBackoffContextCancelledDuringWait(t *testing.T) {
 // TestLoginBackoffAppliesFromTheFirstFailure verifies that a pending
 // backoff makes the next Login call fail fast even when far fewer than
 // loginMaxFailedAttempts have accumulated — the very first rejected login
-// must already gate the second one, not just the eleventh. Gating the
-// wait on loginMaxFailedAttempts let the first ten rejected logins fire
-// back-to-back with no delay at all, which is what keeps an exhausted CCU
-// session pool exhausted. The gate itself must never block a caller —
-// Login is reached under sessionLoginMu, and blocking here would
-// serialize every other JSON-RPC call on the central behind the wait.
+// must already gate the second one, not just the eleventh, or the logins in
+// between would run back-to-back against a CCU whose session pool may be
+// exhausted. The gate itself must never block a caller — Login is reached
+// under sessionLoginMu, and blocking here would hold up every other call of
+// the client behind the wait.
 func TestLoginBackoffAppliesFromTheFirstFailure(t *testing.T) {
 	t.Parallel()
 	srv := newTestServer(t, map[string]func(envelope) any{

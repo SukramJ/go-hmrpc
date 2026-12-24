@@ -21,8 +21,8 @@ import (
 // treats its callback table in the cases a plain registration does not
 // reach. Every round is timed from its first init request, so the index
 // shows the order of the callbacks against the init answer. Like the
-// callback part they only call init and ping and change nothing but the
-// process's callback table.
+// callback part they call init and ping, after one read of the inventory,
+// and change nothing but the process's callback table.
 //
 //   - half: the receiver answers listDevices with half of the process's
 //     own inventory; the process's newDevices shows what it sends for the

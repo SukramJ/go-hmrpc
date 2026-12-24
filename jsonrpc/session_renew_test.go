@@ -37,7 +37,7 @@ type fakeCCU struct {
 	open   map[string]bool
 
 	// renewResult is what Session.renew answers with. The CCU says true;
-	// false models a session the CCU has dropped.
+	// false models a backend that refuses the renewal.
 	renewResult bool
 	// loginError, when non-zero, makes Session.login fail with this
 	// JSON-RPC error code instead of returning a session.
@@ -120,9 +120,9 @@ func newTestClient(t *testing.T, endpoint string) *Client {
 // The CCU answers Session.renew with the boolean true and keeps the existing
 // session ID. A long-lived client that keeps polling must therefore hold
 // exactly ONE session for its whole life, however many freshness windows
-// elapse. Decoding the reply into the wrong Go type used to turn every
-// renewal into a decode error, which re-logged-in and stranded the old
-// session on the CCU — 40 leaked sessions per hour per central.
+// elapse. Decoding the reply into another Go type than bool would turn every
+// renewal into a decode error, and every freshness window would then log in
+// again and strand the old session on the CCU.
 func TestRenewKeepsSingleSessionAcrossFreshnessWindows(t *testing.T) {
 	t.Parallel()
 	ccu := newFakeCCU()
@@ -308,9 +308,8 @@ func TestLoginTransportErrorDoesNotEngageBackoff(t *testing.T) {
 }
 
 // Login() opens a NEW session by definition. When it displaces a live one,
-// that slot must go back to the CCU rather than idle out — otherwise any
-// caller reaching for Login directly (the backup/firmware download renewer
-// did) leaks a session every time it runs.
+// that slot must go back to the CCU rather than idle out — otherwise a
+// caller reaching for Login directly leaks a session every time it runs.
 func TestLoginReleasesDisplacedSession(t *testing.T) {
 	t.Parallel()
 	ccu := newFakeCCU()
@@ -341,10 +340,10 @@ func TestLoginReleasesDisplacedSession(t *testing.T) {
 	}
 }
 
-// EnsureSession is the ladder the backup/firmware download uses to make sure
-// its session id is usable. On a healthy session it must renew in place — a
-// forced login there would displace the session the whole central is using
-// and burn a CCU slot on every backup.
+// EnsureSession is the ladder a caller uses to make sure its session id is
+// usable, before a backup download for one. On a healthy session it must renew
+// in place — a forced login there would displace the session every other caller
+// of the client is using.
 func TestEnsureSessionRenewsInsteadOfReplacing(t *testing.T) {
 	t.Parallel()
 	ccu := newFakeCCU()

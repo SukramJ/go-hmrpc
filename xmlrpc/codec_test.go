@@ -79,9 +79,8 @@ func TestEncodeWritesEachValueKindInItsWireForm(t *testing.T) {
 	}
 }
 
-// Both forms below are accepted by every CCU-side parser, so this is a
-// determinism choice rather than a firmware requirement. Nothing else would
-// notice the encoder changing, hence the pin.
+// XML-RPC has two names for an integer and lets a double go without a
+// fraction. This pins the forms the encoder writes.
 func TestEncodeIntegersAsIntAndWholeDoublesWithFraction(t *testing.T) {
 	t.Parallel()
 	if got := encodeParam(t, value.Int(1)); got != "<value><int>1</int></value>" {

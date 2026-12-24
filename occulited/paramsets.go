@@ -17,16 +17,16 @@ import (
 const MaxParamsetAddresses = 2000
 
 // ParamsetDescriptions is the box's answer about the paramset
-// descriptions of many addresses. The box keeps each description once per
-// device model, firmware and channel type: Keys maps an address to the
+// descriptions of many addresses. Channels of the same type, on devices of
+// one model and firmware, share one description: Keys maps an address to the
 // key of its description, Paramsets holds each description under its key
 // (parameter id to the description, as the interface process gave it),
 // and Errors names every address the process refused with its fault. An
 // address is in Keys or in Errors.
 type ParamsetDescriptions struct {
 	Keys      map[string]string                     `json:"keys"`
-	Paramsets map[string]map[string]json.RawMessage `json:"paramsets"`
 	Errors    map[string]string                     `json:"errors"`
+	Paramsets map[string]map[string]json.RawMessage `json:"paramsets"`
 }
 
 type paramsetsRequest struct {

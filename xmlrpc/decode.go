@@ -16,21 +16,16 @@ import (
 	"sukramj.dev/go-hmrpc/value"
 )
 
-// MaxDecodeDepth bounds how deeply nested <struct>/<array> values may be
-// in a single decoded value. Without it, a crafted payload of deeply
-// nested arrays drives the decoder into unbounded recursion and crashes
-// the process with a non-recoverable stack-overflow — in the BIN-RPC
-// framing ~1.3M nested arrays (≈10 MB, under MaxMessageSize) suffice.
-// Real CCU/CUxD responses and paramsets nest only a few levels (a struct
-// of values, an array of structs); 64 is far above any legitimate
-// Homematic response.
-//
-// It is one policy for both codecs: transport/binrpc's readValue bounds
-// itself by this same constant, so the two decoders cannot drift apart.
+// MaxDecodeDepth bounds how deeply <struct> and <array> values may nest in
+// one decoded value. Without the bound a crafted document drives the
+// recursive decoder into a stack overflow, which kills the process instead
+// of failing the call. The answers in the golden corpus nest three levels
+// at most. Package binrpc has a constant of the same name and value.
 const MaxDecodeDepth = 64
 
 // DecodeValue reads a single <value>…</value> element from d, starting
-// at start. The returned value.Value is one of the concrete types in value.go.
+// at start. The returned value.Value is one of the concrete types of
+// package value.
 //
 // The function is tolerant of the two string shapes CCU emits:
 //   - <value><string>abc</string></value>
@@ -154,8 +149,8 @@ func decodeTypedValue(d *xml.Decoder, start xml.StartElement, depth int) (value.
 			return nil, err
 		}
 		s = strings.TrimSpace(s)
-		// Accept both compact and RFC3339 forms; callers typically see
-		// compact. TryParse returns the first layout that sticks.
+		// Accept both the compact and the RFC 3339 form; the first layout
+		// that parses wins.
 		layouts := []string{ISO8601CompactLayout, time.RFC3339}
 		for _, l := range layouts {
 			if t, err := time.Parse(l, s); err == nil {
@@ -337,10 +332,9 @@ func readChardata(d *xml.Decoder, start xml.StartElement) (string, error) {
 	}
 }
 
-// consumeCloseOrSelfClose absorbs the closing tag of start. Self-closing
-// elements (<nil/>) do not emit a separate EndElement in Go's decoder —
-// they're surfaced via the next StartElement/EndElement of the parent.
-// For safety we peek a single token and require the matching EndElement.
+// consumeCloseOrSelfClose absorbs the closing tag of start. For a
+// self-closing element (<nil/>) encoding/xml reports an EndElement too, so
+// both forms end the same way.
 func consumeCloseOrSelfClose(d *xml.Decoder, start xml.StartElement) error {
 	for {
 		tok, err := d.Token()

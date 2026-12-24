@@ -109,8 +109,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// than about 2 KiB to chunked encoding, and rfd's and hs485d's client
 	// drops an answer without Content-length (OpenCCU-Base
 	// src/libXmlRpc/src/XmlRpcClient.cpp:507-510), so a listDevices answer
-	// of a few devices with their channels would count as failed and the process would
-	// announce nothing (src/libhsscomm/HSSManager.cpp:282).
+	// of a few devices with their channels would count as failed and the
+	// process would announce nothing (src/libhsscomm/HSSManager.cpp:282).
 	w.Header().Set("Content-Length", strconv.Itoa(body.Len()))
 	w.WriteHeader(http.StatusOK)
 	if _, err := w.Write(body.Bytes()); err != nil {

@@ -22,10 +22,10 @@ import (
 
 // Snapshot is GET /api/meta/v1/snapshot.
 type Snapshot struct {
-	Format   int               `json:"format"`
 	Revision int               `json:"revision"`
-	Objects  map[string]Object `json:"objects"`
+	Format   int               `json:"format"`
 	Enums    map[string]Enum   `json:"enums"`
+	Objects  map[string]Object `json:"objects"`
 }
 
 // Object is the metadata of one device or channel. Enums are full node
@@ -33,9 +33,9 @@ type Snapshot struct {
 // the box when no interface lists the address any more.
 type Object struct {
 	Name     string                     `json:"name"`
+	Orphaned bool                       `json:"orphaned,omitempty"`
 	Enums    []string                   `json:"enums"`
 	Meta     map[string]json.RawMessage `json:"meta"`
-	Orphaned bool                       `json:"orphaned,omitempty"`
 }
 
 // Enum is one enum: a localised name and its node tree.
@@ -48,8 +48,8 @@ type Enum struct {
 type Node struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
-	Icon     string `json:"icon,omitempty"`
 	Children []Node `json:"children,omitempty"`
+	Icon     string `json:"icon,omitempty"`
 }
 
 // ObjectsQuery filters GET /objects: Enum is a node path (a subtree
@@ -67,8 +67,8 @@ type ObjectsPage struct {
 
 // ObjectAnswer is GET /objects/{ref}.
 type ObjectAnswer struct {
-	Revision int    `json:"revision"`
 	Ref      string `json:"ref"`
+	Revision int    `json:"revision"`
 	Object   Object `json:"object"`
 }
 
@@ -80,9 +80,9 @@ type EnumsAnswer struct {
 
 // TreeAnswer is GET /enums/{enum}/tree.
 type TreeAnswer struct {
-	Revision int               `json:"revision"`
 	Enum     string            `json:"enum"`
 	Name     map[string]string `json:"name"`
+	Revision int               `json:"revision"`
 	Tree     []Node            `json:"tree"`
 }
 
@@ -131,27 +131,27 @@ type NodeCreate struct {
 	Parent   *string `json:"parent"`
 	ID       string  `json:"id"`
 	Name     string  `json:"name"`
-	Icon     string  `json:"icon,omitempty"`
 	Position *int    `json:"position,omitempty"`
+	Icon     string  `json:"icon,omitempty"`
 }
 
 // NodePatch is PATCH /enums/{enum}/nodes/{path}. Move with Parent moves
 // the node: Parent "" moves it to the root (sent as null).
 type NodePatch struct {
 	Name     *string
-	Icon     *string
 	Move     bool
 	Parent   string
 	Position *int
+	Icon     *string
 }
 
 // MarshalJSON renders the parent as absent, null or a path.
 func (p NodePatch) MarshalJSON() ([]byte, error) {
 	type wire struct {
 		Name     *string          `json:"name,omitempty"`
-		Icon     *string          `json:"icon,omitempty"`
 		Parent   *json.RawMessage `json:"parent,omitempty"`
 		Position *int             `json:"position,omitempty"`
+		Icon     *string          `json:"icon,omitempty"`
 	}
 	w := wire{Name: p.Name, Icon: p.Icon, Position: p.Position}
 	if p.Move {

@@ -2,22 +2,22 @@
 
 # XML-RPC and BIN-RPC methods of the CCU interface processes
 
-Every method the CCU interface processes serve, as `hmrpc.Methods()` returns it. Effect, resend safety and arguments are read from the open implementation in [OpenCCU-Base](https://github.com/OpenCCU/OpenCCU-Base) at `fa70ac3e` (rfd for BidCos-RF, hs485d for BidCos-Wired); where both serve a method, the arguments listed are rfd's, and hs485d reads fewer for some (no `mode` in `getParamset` and `getValue`, no `rx_mode` in `putParamset` and `setValue`), reads a third one in `init` and ignores `replace_level` in `listReplaceableDevices`; which methods HmIP-RF and VirtualDevices serve is witnessed by their `system.listMethods` answers in the golden corpus (`hmrpctest/golden/xmlrpc`). A method only the HMIPServer serves has no open implementation, so its effect is *unknown* and it counts as not resend-safe. The Homegear column marks the methods [Homegear documents](https://ref.homegear.eu/rpc.html).
+Every method the CCU interface processes serve, as `hmrpc.Methods()` returns it. Effect, resend safety and arguments are read from the open implementation in [OpenCCU-Base](https://github.com/OpenCCU/OpenCCU-Base) at `fa70ac3e` (rfd for BidCos-RF, hs485d for BidCos-Wired); where both serve a method, the arguments listed are rfd's, and hs485d reads fewer for some (no `mode` in `getParamset` and `getValue`, no `rx_mode` in `putParamset` and `setValue`), reads a third one in `init` ignores `replace_level` in `listReplaceableDevices` and takes any number of addresses in `updateFirmware`, where rfd takes one; which methods HmIP-RF and VirtualDevices serve is witnessed by their `system.listMethods` answers in the golden corpus (`hmrpctest/golden/xmlrpc`). A method only the HMIPServer serves has no open implementation, so its effect is *unknown* and it counts as not resend-safe. The Homegear column marks the methods [Homegear documents](https://ref.homegear.eu/rpc.html).
 
 Resend-safe means that sending the call twice leaves the state of sending it once; whether to resend after a lost reply is the caller's decision.
 
 | Method | Processes | Effect | Resend-safe | Homegear | Arguments | Source |
 |---|---|---|---|---|---|---|
 | `abortDeleteDevice` | BidCos-RF, HmIP-RF | write: clears the deferred-delete flag of a device | yes |  | address string | `src/rfd/XmlRpcMethods.cpp:157, :1291` |
-| `activateLinkParamset` | BidCos-RF, HmIP-RF | write: makes the channel act as if triggered by the peer (link paramset executed) | no | yes | address string, peer_address string, long_press bool | `src/rfd/XmlRpcMethods.cpp:567, :1259` |
+| `activateLinkParamset` | BidCos-RF, HmIP-RF | write: runs the link paramset a channel holds for a peer, short or long press | no | yes | address string, peer_address string, long_press bool | `src/rfd/XmlRpcMethods.cpp:567, :1259` |
 | `addDevice` | BidCos-RF, HmIP-RF | write: sends a config-enter broadcast to the serial and pairs the device that answers | yes | yes | serial_number string, install_mode int (optional) | `src/rfd/XmlRpcMethods.cpp:753, :1266` |
 | `addLink` | BidCos-RF, BidCos-Wired, HmIP-RF | write: creates a direct link between two channels (device link tables + CCU store) | yes | yes | sender_address string, receiver_address string, name string (optional), description string (optional) | `src/rfd/XmlRpcMethods.cpp:431, :1254; src/hs485d/XmlRpcMethods.cpp:341, :663` |
 | `addVirtualDeviceInstance` | BidCos-RF | write: creates a device instance from a raw sysinfo frame | yes |  | sysinfo array<int> | `src/rfd/XmlRpcMethods.cpp:1140, :1289` |
 | `changeKey` | BidCos-RF, HmIP-RF | write: rotates the system AES key and schedules the key change on every AES device | no |  | passphrase string | `src/rfd/XmlRpcMethods.cpp:781, :1267` |
-| `clearConfigCache` | BidCos-RF, BidCos-Wired, HmIP-RF | write: deletes the CCU-side stored configuration data of a device (doc: debug use only, src/rfd/XmlRpcMethods.cpp:516-517) | yes |  | address string | `src/rfd/XmlRpcMethods.cpp:524, :1258; src/hs485d/XmlRpcMethods.cpp:430, :673` |
+| `clearConfigCache` | BidCos-RF, BidCos-Wired, HmIP-RF | write: drops the configuration the CCU has cached for a device; documented as a debugging aid (src/rfd/XmlRpcMethods.cpp:517) | yes |  | address string | `src/rfd/XmlRpcMethods.cpp:524, :1258; src/hs485d/XmlRpcMethods.cpp:430, :673` |
 | `deleteDevice` | BidCos-RF, BidCos-Wired, HmIP-RF, VirtualDevices | write: unpairs/deletes a device (flags 0x01 reset, 0x02 force, 0x04 defer; src/rfd/XmlRpcMethods.cpp:122-125) | yes | yes | address string, flags int (optional), force bool (optional) | `src/rfd/XmlRpcMethods.cpp:132, :1263; src/hs485d/XmlRpcMethods.cpp:206, :671` |
 | `deleteVolatileMetadata` | BidCos-RF | write: deletes an in-memory metadata value | yes |  | data_id string | `src/rfd/XmlRpcMethods.cpp:1068, :1284` |
-| `determineParameter` | BidCos-RF, HmIP-RF | write: starts automatic determination of a parameter value on the device | no |  | address string, paramset_key string, parameter_id string | `src/rfd/XmlRpcMethods.cpp:273, :1269` |
+| `determineParameter` | BidCos-RF, HmIP-RF | write: has the device find a parameter's value itself | no |  | address string, paramset_key string, parameter_id string | `src/rfd/XmlRpcMethods.cpp:273, :1269` |
 | `getAllMetadata` | BidCos-RF | read | yes |  | object_id string | `src/rfd/XmlRpcMethods.cpp:1009, :1280` |
 | `getDeviceDescription` | BidCos-RF, BidCos-Wired, HmIP-RF, VirtualDevices | read | yes | yes | address string | `src/rfd/XmlRpcMethods.cpp:106, :1251; src/hs485d/XmlRpcMethods.cpp:95, :660` |
 | `getInstallMode` | BidCos-RF, HmIP-RF | read | yes | yes |  | `src/rfd/XmlRpcMethods.cpp:663, :1262` |
@@ -45,11 +45,11 @@ Resend-safe means that sending the call twice leaves the state of sending it onc
 | `logLevel` | BidCos-RF, BidCos-Wired, HmIP-RF | write: only when level given; sets the process log level; returns the current level | yes | yes | level int (optional) | `src/rfd/XmlRpcMethods.cpp:819, :1272; src/hs485d/XmlRpcMethods.cpp:566, :675` |
 | `ping` | BidCos-RF, BidCos-Wired, HmIP-RF | write: emits a PONG event (CENTRAL, PONG, caller_id) to registered callback clients | yes |  | caller_id string | `src/rfd/XmlRpcMethods.cpp:1226, :1294; src/hs485d/XmlRpcMethods.cpp:634, :679` |
 | `putParamset` | BidCos-RF, BidCos-Wired, HmIP-RF, VirtualDevices | write: writes the given members of a MASTER, VALUES or LINK paramset to the device/CCU store | no | yes | address string, paramset_key string, set struct, rx_mode string (optional) | `src/rfd/XmlRpcMethods.cpp:207, :1245; src/hs485d/XmlRpcMethods.cpp:160, :654` |
-| `refreshDeployedDeviceFirmwareList` | BidCos-RF, HmIP-RF | write: rescans the list of user-deployed device firmware files | yes |  |  | `src/rfd/XmlRpcMethods.cpp:1210, :1293` |
+| `refreshDeployedDeviceFirmwareList` | BidCos-RF, HmIP-RF | write: reads the user's device firmware directory again | yes |  |  | `src/rfd/XmlRpcMethods.cpp:1210, :1293` |
 | `removeLink` | BidCos-RF, BidCos-Wired, HmIP-RF | write: removes a direct link | yes | yes | sender_address string, receiver_address string | `src/rfd/XmlRpcMethods.cpp:504, :1257; src/hs485d/XmlRpcMethods.cpp:411, :667` |
 | `replaceDevice` | BidCos-RF, BidCos-Wired, HmIP-RF | write: replaces an old device by a new one, moving its configuration/links | no |  | old_address string, new_address string | `src/rfd/XmlRpcMethods.cpp:1126, :1288; src/hs485d/XmlRpcMethods.cpp:579, :676` |
 | `reportValueUsage` | BidCos-RF, BidCos-Wired, HmIP-RF | write: stores the usage count and creates (count>0) or removes (total 0) the link between the channel and the central | yes |  | address string, value_id string, ref_counter int | `src/rfd/XmlRpcMethods.cpp:734, :1265; src/hs485d/XmlRpcMethods.cpp:547, :672` |
-| `restoreConfigToDevice` | BidCos-RF, BidCos-Wired, HmIP-RF | write: re-sends all CCU-stored configuration of the device to the device | yes |  | address string | `src/rfd/XmlRpcMethods.cpp:543, :1270; src/hs485d/XmlRpcMethods.cpp:448, :674` |
+| `restoreConfigToDevice` | BidCos-RF, BidCos-Wired, HmIP-RF | write: writes the configuration the CCU has stored for a device to the device | yes |  | address string | `src/rfd/XmlRpcMethods.cpp:543, :1270; src/hs485d/XmlRpcMethods.cpp:448, :674` |
 | `rssiInfo` | BidCos-RF, HmIP-RF | read | yes |  |  | `src/rfd/XmlRpcMethods.cpp:862, :1274` |
 | `searchDevices` | BidCos-Wired, HmIP-RF | write: BidCos-Wired: scans the bus and adds the devices found that it does not know yet and can identify; returns the count added. On HmIP-RF the effect is not known | yes | yes |  | `src/hs485d/XmlRpcMethods.cpp:74, :659` |
 | `setBidcosInterface` | BidCos-RF, HmIP-RF | write: assigns the RF interface (LAN gateway / coprocessor) a device is reached through | yes |  | device_address string, interface_address string, roaming bool | `src/rfd/XmlRpcMethods.cpp:885, :1276` |
@@ -71,18 +71,18 @@ Resend-safe means that sending the call twice leaves the state of sending it onc
 
 ## Notes from the sources
 
-- `abortDeleteDevice`: Absolute reset (doc src/rfd/XmlRpcMethods.cpp:147-148).
+- `abortDeleteDevice`: Sets the deferred-delete flags to 0 (src/rfd/RFDevice.cpp:999).
 - `activateLinkParamset`: Action: each call triggers the link behaviour again. hs485d has the class inside '#if 0' (src/hs485d/XmlRpcMethods.cpp:457-482) and its registration commented out (:668), so hs485d does NOT provide it.
 - `addDevice`: Judged safe on end state: a second call re-sends the radio frame (up to 4 tries) and processes the response again; pairing of an already-known device was not traced, so idempotence is inferred, not verified. Radio cost each call.
-- `addLink`: rfd: RFChannel::AddLinkPeer returns true early when already linked (src/rfd/RFChannel.cpp:836-838), so a second call does not add a second peer. hs485d AddLinkPeer was not read; its idempotence is unverified. If name is given without description, description becomes "" via auto-grow.
-- `addVirtualDeviceInstance`: Creation only happens when the sender address is unknown (src/rfd/RFManager.cpp:1502-1504), so a second call with the same sysinfo finds the device and does not add another. Inferred from the branch; the else-branch was not read.
+- `addLink`: rfd: RFChannel::AddLinkPeer returns true early when already linked (src/rfd/RFChannel.cpp:836-838), so a second call does not add a second peer. hs485d does the same (src/hs485d/HS485Paramset.cpp:189-194). If name is given without description, description becomes "" via auto-grow.
+- `addVirtualDeviceInstance`: Creation only happens when the sender address is unknown (src/rfd/RFManager.cpp:1502-1504), so a second call with the same sysinfo finds the device and does not add another. There is no other branch.
 - `changeKey`: Each call advances the key index (aes_key_index_current+1, previous=current; src/rfd/RFManager.cpp:1046-1051), so a resend with the same passphrase still changes key slots; refuses when any device still runs on an old key (:1034-1043).
 - `clearConfigCache`: Clearing twice leaves the same (empty) cache.
-- `deleteDevice`: End state after a second call is the same (device gone); the second call presumably faults with unknown device, not verified. With DEFER the deletion stays pending.
-- `deleteVolatileMetadata`: Same end state; whether the second call faults was not read.
-- `determineParameter`: Uncertain classification: the doc says it initiates a determination process (src/rfd/XmlRpcMethods.cpp:262); RFLogicalInstance::DetermineParameter was not read, so whether a second call restarts or duplicates the process is unknown. Marked false conservatively.
-- `getDeviceDescription`: No RequireParams: a missing address becomes "" (see _meta.optional_argument_mechanics).
-- `getInstallMode`: Returns remaining seconds, 0 = off (doc src/rfd/XmlRpcMethods.cpp:655-656).
+- `deleteDevice`: End state after a second call is the same (device gone); the second call faults -2, unknown instance (src/rfd/RFManager.cpp:902-905, src/hs485d/HS485Manager.cpp:597-600). With DEFER the deletion stays pending.
+- `deleteVolatileMetadata`: Same end state; a second call returns true as well (src/libhsscomm/MetadataStore.cpp:162-167).
+- `determineParameter`: Sends a frame to the device (src/rfd/RFParamset.cpp:251-266, src/rfd/RFConfigData.cpp:213-218); a parameter that does not support it faults -6 (RFParamset.cpp:261-263). Whether a second call restarts the process on the device is unknown, so it is marked false.
+- `getDeviceDescription`: No RequireParams: reading a parameter that was not sent yields an empty value, so a missing address becomes "".
+- `getInstallMode`: Returns the seconds left, 0 outside install mode (documented at src/rfd/XmlRpcMethods.cpp:655-656).
 - `getKeyMismatchDevice`: Clearing twice leaves the same state, but the second call returns "" — the first response is the only one carrying the serial.
 - `getLGWStatus`: Returns {SERIAL:string, CONNECTED:bool}.
 - `getLinkInfo`: Returns a struct {NAME, DESCRIPTION} (src/rfd/XmlRpcMethods.cpp:484-486), although the doc comment says an array of two strings (:473-474).
@@ -92,27 +92,26 @@ Resend-safe means that sending the call twice leaves the state of sending it onc
 - `getParamsetDescription`: paramset_type documented as MASTER/VALUES/LINK (src/rfd/XmlRpcMethods.cpp:173).
 - `getValue`: rfd faults 'Parameter is not readable' for non-readable parameters (src/rfd/RFChannel.cpp:142-145).
 - `getVersion`: hs485d has no getVersion.
-- `getVolatileMetadata`: Static instance variable is misspelled xmlRpcMethodHetVolatileMetadata (src/rfd/XmlRpcMethods.cpp:1282); the registered name is still getVolatileMetadata (:1022).
 - `hasVolatileMetadata`: Returns bool.
 - `init`: Shared implementation HSSManager::PlatformInit (src/libhsscomm/HSSManager.cpp:248-356). Handler is created only if the url is not yet registered (:269-273), so a repeat init with the same url does not add a second dispatcher; it does re-run listDevices/newDevices sync (:281-309) and resend service events (:343). Inferred: a repeat init with the same url but a different interface_id keeps the dispatcher created with the first id (:270 constructs it with url,id; no update path seen). rfd passes only two args, so the no_callback flag is unavailable on rfd (src/rfd/XmlRpcMethods.cpp:600). PlatformInit itself calls system.listMethods on the client (:255) to detect replaceDevice support.
 - `listDevices`: Any arguments sent are ignored. The hs485d doc comment mentions a 'search' parameter (src/hs485d/XmlRpcMethods.cpp:49-50) but the handler does not read it.
 - `listReplaceableDevices`: rfd: a non-int second param leaves retVal false and faults 'Failure' (:1167-1173).
 - `logLevel`: Absolute set.
 - `ping`: No persistent state; each call emits one more PONG event (src/libhsscomm/HSSManager.cpp:543-546). Result is an array [true] — (bool&)result[0] (src/rfd/XmlRpcMethods.cpp:1237), not a bare bool as the doc says (:1220).
-- `putParamset`: Resend-safe only for MASTER and link paramsets (absolute values; members not in set keep their old value, src/rfd/XmlRpcMethods.cpp:199-200). With paramset_key VALUES it carries the same action-parameter hazard as setValue (a PRESS_SHORT member triggers again), so the method as a whole is marked false. The VALUES-specific dispatch inside PutParamsetValues was not read.
-- `refreshDeployedDeviceFirmwareList`: Rescan; same result on repeat. Changes only rfd's in-memory list (implementation not read).
-- `removeLink`: Removing an absent link leaves the same state; whether the second call faults was not read (RemoveLink internals not read).
-- `replaceDevice`: Uncertain: ReplaceDevice internals not read; marked false because the second call operates on an already-replaced device with unknown effect.
+- `putParamset`: Resend-safe only for MASTER and link paramsets (absolute values; only the members sent are written, src/rfd/XmlRpcMethods.cpp:199-200). With paramset_key VALUES it carries the same action-parameter hazard as setValue (a PRESS_SHORT member triggers again), so the method as a whole is marked false. The VALUES-specific dispatch inside PutParamsetValues was not read.
+- `refreshDeployedDeviceFirmwareList`: Same result on repeat: rebuilds rfd's in-memory map from the files found (src/rfd/RFFirmwareManager.cpp:144-179).
+- `removeLink`: Removing an absent link leaves the same state. rfd does not check for the link and returns true for one that is absent (src/rfd/RFChannel.cpp:747-765).
+- `replaceDevice`: Both processes drop the old address, so a second call faults -2, unknown instance (src/rfd/RFManager.cpp:1346-1349, :1375-1379; src/hs485d/HS485Manager.cpp:66-72, :84). Marked false: a resend turns a success into a fault.
 - `reportValueUsage`: ref_counter is stored absolutely per value (value_usage_map[value]=count, src/rfd/RFChannel.cpp:1435; src/hs485d/HS485Channel.cpp:412), and the link is only added if not already linked (RFChannel.cpp:1448; HS485Channel.cpp:423), so a repeat is idempotent. No-op returning true when the channel has no autoregister-central flag (RFChannel.cpp:1434). rfd returns false when config is pending (:1456).
 - `restoreConfigToDevice`: Re-sending the same stored config leaves the same state; costs radio/bus traffic each time.
 - `searchDevices`: hs485d adds the devices the discovery finds that it does not know yet and can identify (src/hs485d/HS485Manager.cpp:330-344, :353-355, :369-373), so a repeat adds nothing new; bus traffic each call. Effect and resend safety are hs485d's; HmIP-RF lists the method in its system.listMethods, with an effect not known.
 - `setBidcosInterface`: Absolute assignment. No RequireParams; missing roaming becomes false.
-- `setInstallMode`: Absolute set: KillTimer then a new timer from now (src/rfd/RFManager.cpp:581-588), so a resend restarts the countdown but leaves the same mode. Turning off also clears the whitelist serial and the temp AES key (:589-591). Bool params[0] is read without RequireParams. The cap constant value was not looked up; the doc comment says max 600 (src/rfd/XmlRpcMethods.cpp:610).
+- `setInstallMode`: Absolute set: KillTimer then a new timer from now (src/rfd/RFManager.cpp:581-588), so a resend restarts the countdown but leaves the same mode. Turning off also clears the whitelist serial and the temp AES key (:589-591). Bool params[0] is read without RequireParams. The time is capped at 600 seconds (src/rfd/RFManager.h:562).
 - `setInterfaceClock`: Absolute set applied to all interfaces (RFManager.cpp:1313-1318).
 - `setLinkInfo`: Absolute set. No RequireParams; missing args become "".
 - `setMetadata`: Absolute set.
-- `setRFLGWInfoLED`: Absolute set. Handler quirk: the 'else' binds to the following 'if' (src/rfd/XmlRpcMethods.cpp:1197-1200), so with exactly 1 param a false return from SetRFLGWInfoLED is NOT reported as a fault, while a wrong param count faults.
-- `setTeam`: Absolute assignment per the doc (src/rfd/XmlRpcMethods.cpp:833-834); rest of RFManager::SetTeam beyond :690 not read.
+- `setRFLGWInfoLED`: Absolute set. With exactly one parameter a failure is not reported as a fault; any other parameter count faults (src/rfd/XmlRpcMethods.cpp:1194-1200).
+- `setTeam`: Absolute assignment: a channel already in the team stays as it is (src/rfd/RFChannel.cpp:1630-1633).
 - `setTempKey`: Index derived from aes_key_index_previous, not incremented per call (src/rfd/RFManager.cpp:1073-1076): absolute.
 - `setValue`: Not resend-safe in general: on an action parameter (e.g. PRESS_SHORT) a second call triggers the action again. Absolute state parameters would be idempotent, but the method cannot tell the caller which kind it is.
 - `setVolatileMetadata`: Absolute set.

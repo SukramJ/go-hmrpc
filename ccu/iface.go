@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 The go-hmrpc Authors.
+// Copyright (C) 2026 The go-hmrpc Authors. Portions derived from aiohomematic, Copyright 2021-2026 SukramJ and Daniel Perna, MIT.
 
 package ccu
 
@@ -20,8 +20,9 @@ import (
 )
 
 // iface is the registration, supervision and recovery of one interface
-// process. Its run goroutine is the only one that changes its state while
-// the connection runs; Close changes it after that goroutine has returned.
+// process. While the connection runs, one goroutine changes its state (run, or
+// runLite on an openccu-lite connection); Start and AddInterface change it
+// before, Close and RemoveInterface after that goroutine.
 type iface struct {
 	c    *Connection
 	name string

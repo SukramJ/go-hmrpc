@@ -261,21 +261,17 @@ func writeArray(w io.Writer, a value.Array) error {
 //
 //	value = mantissa * 2^exponent / 2^30
 //
-// The formula is the firmware's own. OpenCCU-Base
-// src/libXmlRpc/src/XmlRpcValue.cpp:670 encodes with
+// The firmware splits the value into a fraction in [0.5, 1) and a power of
+// two, scales the fraction by 2^30 and drops what is left after the point
+// (OpenCCU-Base src/libXmlRpc/src/XmlRpcValue.cpp:670); its decoder undoes
+// the two steps (:657).
 //
-//	mantissa = int(frexp(value, &exponent) * double(1<<30))
+// Dropping the rest rounds toward zero, not down: -0.1 has the mantissa
+// -858993459, where a floor gives -858993460.
 //
-// and :657 decodes with `ldexp(double(mantissa)/double(1<<30), exponent)`,
-// so the exponent is frexp's (the one that normalises the mantissa into
-// [0.5, 1)) and 2^30 is the scale.
-//
-// The truncation is the firmware's too, and it is not a floor. C's int()
-// truncates toward zero, which differs from math.Floor on a negative value
-// that does not land on a mantissa boundary: -0.1 encodes as -858993459
-// there and as -858993460 under a floor, one unit in the last place
-// (about 1.2e-10 on that value). Matching it keeps this encoder
-// bit-identical to the firmware rather than merely close.
+// The exponent is computed from a logarithm here, so an exact power of two
+// can come out as the pair (2^30, e) where the firmware writes
+// (2^29, e+1), as for 2^-29. Both pairs decode to the same value.
 //
 // Zero is encoded as (0, 0) rather than running the logarithm. NaN and Inf
 // have no wire form and are refused.
@@ -288,7 +284,7 @@ func encodeDouble(val float64) (mantissa, exponent int32, err error) {
 	}
 	exp := math.Floor(math.Log(math.Abs(val))/math.Ln2) + 1
 	mant := math.Trunc((val * math.Pow(2, -exp)) * mantissaScale)
-	// A finite float64 has |exp| <= 1075 and |mant| < 2^31, so both fit
-	// int32; the conversions cannot wrap.
+	// For a normal float64 |exp| <= 1025 and |mant| <= 2^30, so both fit
+	// int32.
 	return int32(mant), int32(exp), nil //nolint:gosec // range shown above
 }

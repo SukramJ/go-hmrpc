@@ -50,16 +50,16 @@ const (
 // enum.created|updated|deleted, node.created|updated|deleted|moved,
 // import, or resync.
 type MetaEvent struct {
-	Revision int             `json:"revision"`
 	Kind     string          `json:"kind"`
 	Ref      string          `json:"ref,omitempty"`
 	Enum     string          `json:"enum,omitempty"`
 	Path     string          `json:"path,omitempty"`
+	Revision int             `json:"revision"`
+	Value    json.RawMessage `json:"value,omitempty"`
 	From     string          `json:"from,omitempty"`
 	To       string          `json:"to,omitempty"`
-	Value    json.RawMessage `json:"value,omitempty"`
-	Objects  json.RawMessage `json:"objects,omitempty"`
 	Enums    json.RawMessage `json:"enums,omitempty"`
+	Objects  json.RawMessage `json:"objects,omitempty"`
 }
 
 // MetaMessage is one item the metadata stream reader delivers.
@@ -67,12 +67,12 @@ type MetaMessage struct {
 	Kind MetaKind
 	// Event is set for MetaChange and MetaResync.
 	Event *MetaEvent
-	// Data is the frame's raw JSON.
-	Data    json.RawMessage
-	Comment string
 	// Err and RetryIn describe a MetaClosed.
 	Err     error
 	RetryIn time.Duration
+	Comment string
+	// Data is the frame's raw JSON.
+	Data json.RawMessage
 }
 
 // MetaStreamOptions configures [Client.MetaEvents].
@@ -80,12 +80,12 @@ type MetaStreamOptions struct {
 	// Since is the revision to replay after; nil starts at the current
 	// revision without a replay.
 	Since *int
+	// Buffer is the capacity of the message channel (default 64).
+	Buffer int
 	// HeartbeatTimeout overrides [DefaultMetaHeartbeatTimeout].
 	HeartbeatTimeout time.Duration
 	// Backoff is the reconnect policy; zero fields take the defaults.
 	Backoff Backoff
-	// Buffer is the capacity of the message channel (default 64).
-	Buffer int
 }
 
 // MetaStream is a running metadata stream reader.

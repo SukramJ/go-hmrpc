@@ -26,8 +26,8 @@ import (
 
 // callbackMethods are the calls the callback part sends besides reads:
 // init registers or removes this tool as a callback client, and ping asks
-// the process for a CENTRAL/PONG event. Both change the process's
-// callback table, so the part runs only when named with -only.
+// the process for a CENTRAL/PONG event. init changes the process's callback
+// table, so the part runs only when named with -only.
 var callbackMethods = map[string]bool{"init": true, "ping": true}
 
 // perMethodLimit caps how many callbacks of one method are kept per

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 The go-hmrpc Authors.
+// Copyright (C) 2026 The go-hmrpc Authors. Portions derived from aiohomematic, Copyright 2021-2026 SukramJ and Daniel Perna, MIT.
 
 package reliability
 
@@ -33,7 +33,8 @@ type ThrottleStats struct {
 	Waiting int
 	// Critical counts [PriorityCritical] acquisitions.
 	Critical int64
-	// Queued counts non-critical calls that had to queue for a permit.
+	// Queued counts non-critical calls that found no free permit, those
+	// refused with [ErrQueueFull] included.
 	Queued int64
 	// QueueRejected counts calls refused with [ErrQueueFull].
 	QueueRejected int64

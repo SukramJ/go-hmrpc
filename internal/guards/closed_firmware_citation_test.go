@@ -18,10 +18,9 @@ type closedFirmwareRule struct {
 	re    *regexp.Regexp
 }
 
-// closedFirmwareRules are the shapes such a citation takes. Every internal
-// class of the closed HmIP server carries a package prefix, so the prefix rule
-// catches a citation of any class without this file having to name one. The
-// disassembly vocabulary catches the way such facts are usually obtained.
+// closedFirmwareRules are the shapes such a citation takes: a
+// package-qualified class name, and the vocabulary of disassembly. Neither
+// rule has to name a class.
 //
 // The reasoning is in docs/provenance.md.
 func closedFirmwareRules() []closedFirmwareRule {

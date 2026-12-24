@@ -4,11 +4,12 @@
 // Command hmrpc-capture records the wire bytes a live CCU answers with and
 // writes them, pseudonymised, as golden fixtures.
 //
-// It only reads: every call it makes is on a fixed allowlist of read
+// By default it only reads: every call is on a fixed allowlist of read
 // methods, and the faults it records come from reads of things that do not
-// exist. It never calls init, so no callback is registered.
+// exist. Parts named with -only go further: callback and cbprobe register
+// with init and send ping, cuxdwrite and write switch fixed test channels.
 //
-//	go run ./cmd/hmrpc-capture -host 172.0.2.1 -cred ../ccu.cred -out hmrpctest/golden
+//	go run ./cmd/hmrpc-capture -host 192.0.2.1 -cred ../ccu.cred -out hmrpctest/golden
 //
 // The credential file holds CCU_USER=… and CCU_PASS=… lines. The run aborts
 // without writing anything when any original identifying string (address,
@@ -48,8 +49,8 @@ import (
 	"sukramj.dev/go-hmrpc/xmlrpc"
 )
 
-// readMethods is every method the tool may send. A method outside it is a
-// programming error and stops the run before anything goes out.
+// readMethods is every method the reading parts may send. A method outside
+// it is a programming error and stops the run before the call goes out.
 var readMethods = map[string]bool{
 	"system.listMethods": true, "system.multicall": true, "listDevices": true,
 	"getDeviceDescription": true, "getParamsetDescription": true, "getParamset": true,
@@ -134,8 +135,8 @@ func (r *recorder) take() *Exchange {
 var transport http.RoundTripper = &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: x509.NewCertPool()}}
 
 // caTransport trusts exactly the certificates in the PEM file at path. A
-// CCU serves a self-signed certificate marked as a CA and naming its own
-// address, so passing that certificate is enough for the standard chain
+// CCU creates a self-signed certificate that names its own address (OpenCCU
+// buildroot-external/overlay/base/etc/init.d/S50lighttpd:30-34), so passing that certificate is enough for the standard chain
 // and host-name verification to succeed, and for nothing else to.
 func caTransport(path string) (http.RoundTripper, error) {
 	pem, err := os.ReadFile(path) //nolint:gosec // the operator names the file on the command line
@@ -388,7 +389,7 @@ func guardWrite(method, address, parameter string, v value.Value) {
 }
 
 // writeSwitch records setValue on and off on the sanctioned channel. The
-// final off is sent even when the on failed, and it is the last call.
+// final off is sent even when the on failed, and it is the last write.
 func (r *run) writeSwitch(url string) {
 	c, err := xmlrpc.NewClient(url, xmlrpc.WithHTTPClient(&http.Client{Transport: &r.rec, Timeout: time.Minute}),
 		xmlrpc.WithBasicAuth(r.user, r.pass), xmlrpc.WithInterface("HmIP-RF"))
@@ -683,11 +684,11 @@ func firstKey(v value.Value) string {
 	return s.Members[0].Name
 }
 
-// serial matches device and channel addresses: 10 to 14 letters or digits
-// with at least one digit, optionally a channel suffix.
 // ipv4 matches a bare IPv4 address.
 var ipv4 = regexp.MustCompile(`^(\d{1,3}\.){3}\d{1,3}$`)
 
+// serial matches device and channel addresses: 10 to 14 letters or digits,
+// optionally a channel suffix. Callers also require a digit.
 var serial = regexp.MustCompile(`^[A-Za-z0-9]{10,14}(:\d+)?$`)
 
 // identifyingMembers are the struct members whose string values name a

@@ -26,10 +26,10 @@ const systemBase = "/api/system/v1"
 
 // Health is the open GET /health.
 type Health struct {
-	OK      bool       `json:"ok"`
 	Version string     `json:"version"`
 	Release string     `json:"release"`
 	Base    string     `json:"base"`
+	OK      bool       `json:"ok"`
 	UptimeS int64      `json:"uptime_s"`
 	Meta    HealthMeta `json:"meta"`
 }
@@ -43,18 +43,18 @@ type HealthMeta struct {
 // Status is GET /status (system:read).
 type Status struct {
 	Hostname         string          `json:"hostname"`
-	Timezone         string          `json:"timezone"`
 	OcculitedVersion string          `json:"occulited_version"`
+	Timezone         string          `json:"timezone"`
 	Raw              json.RawMessage `json:"-"`
 }
 
 // Time is GET /time (system:read).
 type Time struct {
-	TZ         string          `json:"tz"`
 	Zone       string          `json:"zone"`
-	NTPServers []string        `json:"ntp_servers"`
-	HasNTP     bool            `json:"has_ntp"`
+	TZ         string          `json:"tz"`
 	Now        string          `json:"now"`
+	HasNTP     bool            `json:"has_ntp"`
+	NTPServers []string        `json:"ntp_servers"`
 	Raw        json.RawMessage `json:"-"`
 }
 
@@ -62,9 +62,9 @@ type Time struct {
 // nil when the box reports null.
 type SystemUpdate struct {
 	Running   RunningVersion  `json:"running"`
-	Staged    *StagedUpdate   `json:"staged"`
-	Feed      *UpdateFeed     `json:"feed"`
 	Container string          `json:"container"`
+	Feed      *UpdateFeed     `json:"feed"`
+	Staged    *StagedUpdate   `json:"staged"`
 	Raw       json.RawMessage `json:"-"`
 }
 
@@ -77,10 +77,10 @@ type RunningVersion struct {
 
 // StagedUpdate is a downloaded, verified update waiting for install.
 type StagedUpdate struct {
+	Version string `json:"version"`
+	Kind    string `json:"kind"`
 	File    string `json:"file"`
 	Size    int64  `json:"size"`
-	Kind    string `json:"kind"`
-	Version string `json:"version"`
 }
 
 // UpdateFeed is the release feed state; Available is nil when the feed
@@ -119,7 +119,8 @@ func (c *Client) SystemUpdate(ctx context.Context) (SystemUpdate, error) {
 }
 
 // CheckSystemUpdate asks the release feed now (POST /system-update/check,
-// scope power) and returns the refreshed state.
+// scope power). The box answers with the feed alone, so of the result only
+// Feed and Raw are set.
 func (c *Client) CheckSystemUpdate(ctx context.Context) (SystemUpdate, error) {
 	raw, err := call[json.RawMessage](ctx, c, request{method: http.MethodPost, path: systemBase + "/system-update/check"})
 	if err != nil {
@@ -144,7 +145,10 @@ func (c *Client) DownloadSystemUpdate(ctx context.Context) (StagedUpdate, error)
 }
 
 // InstallSystemUpdate arms recovery and reboots into the staged update
-// (POST /system-update/install, scope power); 409 when nothing is staged.
+// (POST /system-update/install, scope power). The answer carries no "ok",
+// so [PowerAnswer.OK] stays false on success; Message is set when the box
+// does not reboot by itself. 409 when nothing is staged or another update
+// action runs.
 func (c *Client) InstallSystemUpdate(ctx context.Context) (PowerAnswer, error) {
 	return call[PowerAnswer](ctx, c, request{method: http.MethodPost, path: systemBase + "/system-update/install"})
 }
@@ -162,7 +166,8 @@ func (c *Client) Reboot(ctx context.Context) (PowerAnswer, error) {
 	return c.power(ctx, "/reboot")
 }
 
-// Halt powers the box off (POST /halt {"confirm":true}, scope power).
+// Halt powers the box off (POST /halt {"confirm":true}, scope power:halt,
+// which power includes).
 func (c *Client) Halt(ctx context.Context) (PowerAnswer, error) {
 	return c.power(ctx, "/halt")
 }
@@ -182,9 +187,9 @@ func (c *Client) power(ctx context.Context, p string) (PowerAnswer, error) {
 // (".sbk", or ".sbk.age" when the box encrypts backups); Size is -1 when
 // the box sends no length (an encrypted archive).
 type Backup struct {
-	Body     io.ReadCloser
 	FileName string
 	Size     int64
+	Body     io.ReadCloser
 }
 
 // DownloadBackup streams GET /backup (scope backup). The archive is
@@ -229,8 +234,8 @@ type backupRunBody struct {
 	Target string `json:"target,omitempty"`
 }
 
-// RunBackup starts an on-box backup run (scope backup); target "" runs
-// the default targets. 409 busy while one runs.
+// RunBackup starts an on-box backup run (scope backup); target "" starts
+// the run the box calls "all". 409 busy while one runs.
 func (c *Client) RunBackup(ctx context.Context, target string) (BackupRun, error) {
 	raw, err := marshal(backupRunBody{Target: target})
 	if err != nil {
@@ -249,9 +254,9 @@ type BackupTargets struct {
 type BackupTarget struct {
 	ID         string            `json:"id"`
 	Name       string            `json:"name"`
-	Kind       string            `json:"kind"`
 	Enabled    bool              `json:"enabled"`
 	State      BackupTargetState `json:"state"`
+	Kind       string            `json:"kind"`
 	LastBackup *LastBackup       `json:"last_backup"`
 }
 
@@ -264,11 +269,11 @@ type BackupTargetState struct {
 
 // LastBackup is a target's most recent run.
 type LastBackup struct {
-	At    string `json:"at"`
-	OK    bool   `json:"ok"`
-	State string `json:"state"`
-	Error string `json:"error"`
 	Name  string `json:"name"`
+	State string `json:"state"`
+	OK    bool   `json:"ok"`
+	At    string `json:"at"`
+	Error string `json:"error"`
 }
 
 // BackupTargets reads GET /backup/targets.
@@ -282,7 +287,9 @@ type RestoreCheck struct {
 	Check      RestoreCheckState `json:"check"`
 	Encryption RestoreEncryption `json:"encryption"`
 	// Backup says what the file is a backup of. Nil for a file the box
-	// could not read as an archive, and on a box that does not report it.
+	// could not read as an archive, for an encrypted one that needs the
+	// recovery key (Check is then its zero value), and on a box that does
+	// not report it.
 	Backup *RestoreBackup `json:"backup"`
 }
 
@@ -294,26 +301,26 @@ const BackupKindLite = "openccu-lite"
 // "openccu-lite" or "ccu", System names the firmware the backup was
 // made on.
 type RestoreBackup struct {
-	Kind    string `json:"kind"`
 	System  string `json:"system"`
 	Version string `json:"version"`
+	Kind    string `json:"kind"`
 }
 
 // RestoreCheckState is the archive check.
 type RestoreCheckState struct {
 	OK             bool   `json:"ok"`
-	Output         string `json:"output"`
-	BackupVersion  string `json:"backup_version"`
-	RunningVersion string `json:"running_version"`
 	NeedsKey       bool   `json:"needs_key"`
 	HasRega        bool   `json:"has_rega"`
+	BackupVersion  string `json:"backup_version"`
+	RunningVersion string `json:"running_version"`
+	Output         string `json:"output"`
 }
 
 // RestoreEncryption describes the archive's encryption.
 type RestoreEncryption struct {
 	Encrypted        bool `json:"encrypted"`
-	NeedsRecoveryKey bool `json:"needs_recovery_key"`
 	CreatedHere      bool `json:"created_here"`
+	NeedsRecoveryKey bool `json:"needs_recovery_key"`
 }
 
 // CheckRestore uploads an archive as the multipart field "file" (POST
@@ -347,22 +354,22 @@ func (c *Client) CheckRestore(ctx context.Context, fileName string, archive io.R
 // RestoreApplyRequest is POST /restore/apply's body; File is the name
 // the check answered.
 type RestoreApplyRequest struct {
-	File  string `json:"file"`
-	Key   string `json:"key,omitempty"`
-	Force bool   `json:"force,omitempty"`
+	File string `json:"file"`
 	// Confirm acknowledges that the restore replaces the box's
 	// configuration, its radio identity files with it. The box answers
 	// 400 confirm without it.
-	Confirm bool `json:"confirm"`
+	Confirm bool   `json:"confirm"`
+	Force   bool   `json:"force,omitempty"`
+	Key     string `json:"key,omitempty"`
 }
 
 // RestoreApply is POST /restore/apply's answer; Rebooting false with a
 // Message means the reboot did not start.
 type RestoreApply struct {
 	OK        bool   `json:"ok"`
-	Output    string `json:"output"`
 	Rebooting bool   `json:"rebooting"`
 	Message   string `json:"message"`
+	Output    string `json:"output"`
 }
 
 // ApplyRestore restores a checked archive (scope power); the box
@@ -395,9 +402,9 @@ type ServiceMessage struct {
 	Channel   string          `json:"channel"`
 	Key       string          `json:"key"`
 	Value     json.RawMessage `json:"value"`
-	Since     time.Time       `json:"since"`
 	Seen      string          `json:"seen"`
 	Type      string          `json:"type"`
+	Since     time.Time       `json:"since"`
 }
 
 // ServiceMessages reads GET /service-messages.
@@ -409,10 +416,10 @@ func (c *Client) ServiceMessages(ctx context.Context) (ServiceMessages, error) {
 // Heating groups
 // ----------------------------------------------------------------------
 
-// GroupMember is a channel as the groups API names it — a candidate of a
-// group type, a member of a group, a device whose configuration is
-// pending. ID is what a write names; the box answers the channel address
-// there and in Serial. Type is the channel type.
+// GroupMember is a device or channel as the groups API names it — a
+// candidate of a group type, a member of a group, a device whose
+// configuration is pending. ID is what a write names: a device address for
+// BidCos, a channel address for HmIP.
 type GroupMember struct {
 	ID     string `json:"id"`
 	Serial string `json:"serial"`
@@ -430,10 +437,10 @@ type Groups struct {
 type Group struct {
 	ID        int    `json:"id"`
 	Name      string `json:"name"`
-	Type      string `json:"type"`
-	TypeLabel string `json:"type_label"`
 	Device    string `json:"device"`
 	Ref       string `json:"ref"`
+	Type      string `json:"type"`
+	TypeLabel string `json:"type_label"`
 }
 
 // GroupTypes is GET /groups/types.
@@ -441,7 +448,7 @@ type GroupTypes struct {
 	Types []GroupType `json:"types"`
 }
 
-// GroupType is one group type with the channels it can take: Assignable
+// GroupType is one group type with the members it can take: Assignable
 // are free, Leftover belong to a group of the type already.
 type GroupType struct {
 	ID         string        `json:"id"`
@@ -456,25 +463,25 @@ type GroupTypeRef struct {
 	Label string `json:"label"`
 }
 
-// GroupDetail is GET /groups/{id}: one group with its members. Unlike the
-// list entry it carries no type label; Types are all offered types. The
+// GroupDetail is the answer of GET /groups/{id}. Unlike the list entry it
+// names the members and carries no type label; Types are all offered types. The
 // group's own members are in neither Assignable nor Leftover.
 type GroupDetail struct {
 	ID                    int            `json:"id"`
 	Name                  string         `json:"name"`
-	Type                  string         `json:"type"`
 	Device                string         `json:"device"`
-	Ref                   string         `json:"ref"`
 	DeviceName            string         `json:"device_name"`
+	Ref                   string         `json:"ref"`
 	ForbidSingleOperation bool           `json:"forbid_single_operation"`
+	Type                  string         `json:"type"`
 	Members               []GroupMember  `json:"members"`
 	Assignable            []GroupMember  `json:"assignable"`
 	Leftover              []GroupMember  `json:"leftover"`
 	Types                 []GroupTypeRef `json:"types"`
 }
 
-// GroupCreate is the POST /groups body; Members are member ids as
-// GET /groups/types lists them.
+// GroupCreate is the POST /groups body; Members holds the
+// [GroupMember.ID] of each member.
 type GroupCreate struct {
 	Name                  string   `json:"name"`
 	Type                  string   `json:"type"`
@@ -486,8 +493,8 @@ type GroupCreate struct {
 // list.
 type GroupUpdate struct {
 	Name                  *string   `json:"name,omitempty"`
-	Members               *[]string `json:"members,omitempty"`
 	ForbidSingleOperation *bool     `json:"forbid_single_operation,omitempty"`
+	Members               *[]string `json:"members,omitempty"`
 }
 
 // GroupWritten is the answer to a create and to an update: the group's
@@ -524,7 +531,8 @@ func (c *Client) Group(ctx context.Context, id int) (GroupDetail, error) {
 	return get[GroupDetail](ctx, c, systemBase+"/groups/"+strconv.Itoa(id), nil)
 }
 
-// CreateGroup creates a group (system:write).
+// CreateGroup creates a group (system:write; a box from release 2.3.0-rc.0 on
+// also accepts rpc:configure, here and for the two calls below).
 func (c *Client) CreateGroup(ctx context.Context, in GroupCreate) (GroupWritten, error) {
 	if in.Members == nil {
 		in.Members = []string{}

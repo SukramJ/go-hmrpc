@@ -20,3 +20,14 @@ OpenCCU-Base WebUI, Copyright eQ-3 AG and OpenCCU Contributors, Apache-2.0
   JSON-RPC methods in `jsonrpc/methods_gen.go`, written by
   `internal/gen/jsonrpcmethods`; lines of the table and an example answer in the
   tests of `jsonrpc/`.
+
+### aiohomematic — MIT
+
+aiohomematic, Copyright 2021-2026 SukramJ and Daniel Perna, MIT
+([text](licenses/aiohomematic-MIT.txt)).
+
+- Source: <https://github.com/SukramJ/aiohomematic> at `72d0754a`, the package
+  `aiohomematic`: `const.py`, `client/` and `central/`.
+- Portions: names, values and the order of steps of the retry, throttle,
+  breaker and coalescing layers (`reliability/`), of the recovery of a
+  connection and its events (`ccu/`), and of the JSON-RPC client (`jsonrpc/`).

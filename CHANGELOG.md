@@ -6,6 +6,17 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- The heads of the files name "The go-hmrpc Authors" (`AUTHORS`), and the
+  work a file has portions of; `THIRD-PARTY-NOTICES.md` lists the works;
+  `docs/provenance.md` has the rules and `script/headercheck` checks them.
+- The fields of the exported structs in `occulited` stand in another order.
+  Names, types and JSON keys are the same; a composite literal without field
+  names has to be written with them.
+- Comments and pages: statements about the CCU, openccu-lite and this module
+  checked against the lines and captures they describe, and corrected.
+
 ## [0.2.14] - 2026-12-19
 
 ### Added
@@ -158,8 +169,8 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `occulited.RPCInterface.Addon`, the id of the add-on that provides an
   interface of `GET /api/rpc/v1/interfaces` (`"logic"` for openccu-lite's
-  Logic add-on), and `RPCInterface.IsAddon`. An add-on interface is not a
-  radio: no pairing, no firmware, no duty cycle. The field is empty for
+  Logic add-on), and `RPCInterface.IsAddon`. An add-on interface has
+  no radio functions such as pairing or device firmware. The field is empty for
   the radio interfaces (#36).
 
 ## [0.2.7] - 2026-12-04

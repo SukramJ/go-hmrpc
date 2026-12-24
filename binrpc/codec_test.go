@@ -89,7 +89,7 @@ func assertValueEqual(t *testing.T, want, got value.Value) {
 		g, _ := value.AsDouble(got)
 		// BIN-RPC's mantissa is int32 → ~30-bit significand. Relative
 		// precision bottoms out around 1e-9 and degrades with |value|.
-		// 1e-6 is still far below anything CUxD cares about.
+		// 1e-6 leaves room above that.
 		if math.Abs(g-float64(w)) > 1e-6*math.Max(1, math.Abs(float64(w))) {
 			t.Fatalf("double: got %g, want %g", g, w)
 		}
@@ -331,8 +331,8 @@ func TestEncodeValueCanonicalBytes(t *testing.T) {
 // included) for three representative cases:
 //   - system.listMethods (no params)
 //   - init() with a TEST-NET-1 callback URL (RFC 5737)
-//   - system.multicall wrapping a single `event` sub-call — the layout
-//     CUxD callbacks rely on
+//   - system.multicall wrapping a single `event` sub-call, the layout of
+//     a CUxD callback (hmrpctest golden callback-binrpc/CUxD)
 func TestWriteRequestCanonicalFrames(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -485,8 +485,8 @@ func TestDoubleExactRepresentation(t *testing.T) {
 	}
 }
 
-// TestEncodeRejectsNaN locks in that the encoder refuses NaN — the format
-// has no representation for it and CUxD never sends it.
+// TestEncodeRejectsNaN locks in that the encoder refuses NaN: the format
+// has no representation for it.
 func TestEncodeRejectsNaN(t *testing.T) {
 	var buf bytes.Buffer
 	err := WriteResponse(&buf, value.Double(math.NaN()))

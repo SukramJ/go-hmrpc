@@ -25,7 +25,9 @@ programs.
 
 - **Language**: Go 1.27+ (see `go.mod`). **Module**: `sukramj.dev/go-hmrpc`.
 - **License**: MIT. Header on every Go file:
-  `// SPDX-License-Identifier: MIT` + `// Copyright (C) 2026 SukramJ.`
+  `// SPDX-License-Identifier: MIT` + `// Copyright (C) 2026 The go-hmrpc Authors.`
+  ([`AUTHORS`](./AUTHORS)); a file with a portion of another project names it
+  on the second line ([`docs/provenance.md`](./docs/provenance.md)).
   Contributions under the DCO (`git commit -s`).
 - **Standard library only.** A third-party dependency is a decision, not a
   convenience — stop and discuss.

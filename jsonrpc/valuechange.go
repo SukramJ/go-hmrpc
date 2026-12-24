@@ -18,11 +18,11 @@ import (
 // [Client.PollValueChanges] in a loop, and each poll waits on the CCU until a
 // value changes or the client's maximum wait ends.
 //
-// They are in OpenCCU-Base src/webui/www/api/methods.conf:637-663 since
-// 29a8db15 and in no firmware release yet, so the method catalogue, which
-// follows the released www/ tree, does not list them; a CCU that lacks them
-// answers [CodeMethodNotFound]. The CCU documents them in the ValueChange
-// page of src/webui/www/api; the code is methods/valuechange/*.tcl.
+// They are in OpenCCU-Base since 29a8db15 (src/webui/www/api/methods.conf:637-663)
+// and released since 3.89.15. The method catalogue is generated from an older
+// revision ([CatalogueRevision]) and does not list them; a CCU that lacks them
+// answers [CodeMethodNotFound]. The CCU documents them in
+// the ValueChange page of src/webui/www/api; the code is methods/valuechange/*.tcl.
 const (
 	MethodValueChangeSubscribe   = "ValueChange.subscribe"
 	MethodValueChangePoll        = "ValueChange.poll"

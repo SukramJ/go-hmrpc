@@ -46,8 +46,9 @@ type fakeCCU struct {
 }
 
 // fakeProfile is how one interface process behaves on the wire where the
-// connection depends on it. Every field is read from the golden corpus by
-// TestFakeProfilesMatchTheGoldenCorpus, which drives the fake and compares.
+// connection depends on it. TestFakeProfilesMatchTheGoldenCorpus drives the
+// fake and compares it with the golden corpus, except for the profiles in
+// unprofiledTargets and the fields the corpus holds no witness for.
 type fakeProfile struct {
 	// pingArray answers ping with [true] instead of true.
 	pingArray bool

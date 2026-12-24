@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 The go-hmrpc Authors.
+// Copyright (C) 2026 The go-hmrpc Authors. Portions derived from OpenCCU-Base WebUI, Copyright eQ-3 AG and OpenCCU Contributors, Apache-2.0.
 
 package jsonrpc
 
@@ -128,8 +128,9 @@ func TestSubscribeValueChangesRefusesAnAnswerWithoutClient(t *testing.T) {
 	}
 }
 
-// The answer shapes are the CCU's, as documented in OpenCCU-Base
-// src/webui/www/api and measured on 3.89.14.20261204.
+// The answer shapes are the CCU's: the poll answer is the example of
+// OpenCCU-Base src/webui/www/api, page ValueChange, lines 46-55 at
+// 29a8db15.
 func TestPollAndGetValuesDecodeTheAnswer(t *testing.T) {
 	srv := newTestServer(t, map[string]func(envelope) any{
 		MethodValueChangePoll: func(env envelope) any {

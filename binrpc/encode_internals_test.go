@@ -20,7 +20,7 @@ type zeroWriter struct{}
 
 func (*zeroWriter) Write(p []byte) (int, error) { return len(p), nil }
 
-// errWriterAfter fails on the n-th Write call (0-indexed).
+// callCountWriter fails on the n-th Write call (0-indexed).
 type callCountWriter struct {
 	failOn int
 	calls  int
@@ -184,7 +184,7 @@ func TestWriteParamArrayElementFails(t *testing.T) {
 	}
 }
 
-// --- writeValue: DateTimeValue and Base64Value return error ---
+// --- writeValue: a DateTime before the epoch, and Nil ---
 
 func TestWriteValueDateTimeBeforeTheEpochUnsupported(t *testing.T) {
 	// A time before the epoch has no u32 seconds form.
@@ -200,11 +200,8 @@ func TestWriteValueNilValue(t *testing.T) {
 	}
 }
 
-// --- encodeDouble: exponent out of range ---
+// --- encodeDouble: ordinary values ---
 
-// encodeDouble's range checks for mant/exp out of int32 bounds are
-// extremely unlikely to trigger for normal float64 values. We test
-// them conceptually by ensuring the function succeeds for ordinary values.
 func TestEncodeDoubleNormalValues(t *testing.T) {
 	cases := []float64{-1000.5, 0.001, 3.14159, 1234567.0}
 	for _, v := range cases {
@@ -260,13 +257,11 @@ func TestReadNValuesZeroCount(t *testing.T) {
 	}
 }
 
-// --- WriteFrame: large payload ---
+// --- WriteResponse: a longer string ---
 
 func TestWriteResponseLargePayloadNearMaxSize(t *testing.T) {
-	// Just under MaxMessageSize — should succeed.
-	// Use a string of MaxMessageSize-8 bytes (payload = 4+4+data) to stay under limit.
-	// Actually MaxMessageSize is 10MiB; building 10MiB string is OK in test.
-	bigStr := make([]byte, 1024) // safe small string
+	// A 1 KiB string, well under MaxMessageSize.
+	bigStr := make([]byte, 1024)
 	var buf bytes.Buffer
 	if err := WriteResponse(&buf, value.String(string(bigStr))); err != nil {
 		t.Errorf("WriteResponse with 1KB string: %v", err)

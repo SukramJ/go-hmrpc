@@ -45,8 +45,8 @@ const (
 	KindUpdateDevice  Kind = "updateDevice"
 	KindReplaceDevice Kind = "replaceDevice"
 	KindReaddedDevice Kind = "readdedDevice"
-	// KindFirmware: a device's firmware update state changed, or its
-	// background transfer moved.
+	// KindFirmware reports a device's firmware update: a new state, or
+	// progress of the transfer to the device.
 	KindFirmware Kind = "firmware"
 	KindResync   Kind = "resync"
 	// KindUnknown: a message type this client does not know; Type and
@@ -64,30 +64,31 @@ type Message struct {
 	// Type is the wire event name; ID the frame id ("" when none).
 	Type string
 	ID   string
-	// Data is the frame's raw JSON.
-	Data json.RawMessage
-	// Comment is the text of a KindComment ("connected", "ping").
-	Comment string
 
 	Hello     *Hello
+	Resync    *Resync
 	Event     *Event
 	State     *State
-	Interface *InterfaceChange
 	Devices   *DeviceChange
+	Interface *InterfaceChange
 	Firmware  *FirmwareChange
-	Resync    *Resync
 
 	// Err and RetryIn describe a KindClosed.
 	Err     error
 	RetryIn time.Duration
+
+	// Comment is the text of a KindComment ("connected", "ping").
+	Comment string
+	// Data is the frame's raw JSON.
+	Data json.RawMessage
 }
 
 // Hello is the first message of every connection.
 type Hello struct {
 	BootID     string           `json:"boot_id"`
 	Seq        uint64           `json:"seq"`
-	Interfaces []HelloInterface `json:"interfaces"`
 	Buffer     HelloBuffer      `json:"buffer"`
+	Interfaces []HelloInterface `json:"interfaces"`
 }
 
 // HelloInterface is one interface row of the hello. State is up, down or
@@ -95,9 +96,9 @@ type Hello struct {
 // in the message's Data.
 type HelloInterface struct {
 	Name       string `json:"name"`
-	URL        string `json:"url"`
 	State      string `json:"state"`
 	Registered bool   `json:"registered"`
+	URL        string `json:"url"`
 }
 
 // HelloBuffer is the replay ring's size.
@@ -115,21 +116,22 @@ type Event struct {
 	Address   string          `json:"address"`
 	Key       string          `json:"key"`
 	Value     json.RawMessage `json:"value"`
+	Confirmed bool            `json:"confirmed"`
 	TS        time.Time       `json:"ts"`
-	// Batch is the seq of the first event of the interface process's
-	// multicall this event came in.
-	Batch     uint64 `json:"batch"`
-	Confirmed bool   `json:"confirmed"`
+	// Batch groups the events that one multicall of the interface process
+	// delivered; its value is the lowest seq among them.
+	Batch uint64 `json:"batch"`
 }
 
-// State is one of occulited's own sweep readings (source "sweep").
+// State is a value occulited read itself instead of receiving it as an
+// event (source "sweep").
 type State struct {
 	Interface string          `json:"interface"`
 	Address   string          `json:"address"`
 	Datapoint string          `json:"datapoint"`
 	Value     json.RawMessage `json:"value"`
-	TS        time.Time       `json:"ts"`
 	Source    string          `json:"source"`
+	TS        time.Time       `json:"ts"`
 }
 
 // InterfaceChange is an interface process state change: up, down,
@@ -158,18 +160,18 @@ type FirmwareChange struct {
 // ?devices=1 snapshot form of newDevices carries Devices (the
 // interface's listDevices answer, JSON-typed) or Error.
 type DeviceChange struct {
-	Interface string   `json:"interface"`
-	Addresses []string `json:"addresses"`
-	// Hint is updateDevice's hint as the interface sent it. Nil on a box
-	// that does not pass it on.
-	Hint *int `json:"hint"`
+	Interface string    `json:"interface"`
+	Addresses []string  `json:"addresses"`
+	TS        time.Time `json:"ts"`
 	// Old and New name replaceDevice's two addresses. Empty on a box
 	// that does not name them; Addresses then holds them in that order.
-	Old     string          `json:"old"`
-	New     string          `json:"new"`
+	Old string `json:"old"`
+	New string `json:"new"`
+	// Hint is the third argument of the interface's updateDevice call,
+	// unchanged. Nil on a box that does not pass it on.
+	Hint    *int            `json:"hint"`
 	Devices json.RawMessage `json:"devices"`
 	Error   string          `json:"error"`
-	TS      time.Time       `json:"ts"`
 }
 
 // IsSnapshot reports the ?devices=1 form.
@@ -192,22 +194,23 @@ const (
 
 // EventsOptions configures [Client.Events].
 type EventsOptions struct {
-	// Interfaces, Types, Addresses and Keys are the stream filters (AND
-	// across kinds, OR within one). hello and resync pass every filter.
+	// LastEventID is the resume position to start from ("" for none).
+	LastEventID string
+	// Interfaces, Types, Addresses and Keys are the stream filters. A
+	// message has to match every filter that is set, and matches one when
+	// any of its values fits. hello and resync pass every filter.
 	Interfaces []string
 	Types      []string
 	Addresses  []string
 	Keys       []string
 	// Devices asks for the ?devices=1 snapshots after the hello.
 	Devices bool
-	// LastEventID is the resume position to start from ("" for none).
-	LastEventID string
+	// Buffer is the capacity of the message channel (default 64).
+	Buffer int
 	// HeartbeatTimeout overrides [DefaultHeartbeatTimeout].
 	HeartbeatTimeout time.Duration
 	// Backoff is the reconnect policy; zero fields take the defaults.
 	Backoff Backoff
-	// Buffer is the capacity of the message channel (default 64).
-	Buffer int
 }
 
 // position is a resume position "<boot>-<seq>".
@@ -516,10 +519,10 @@ type StateQuery struct {
 	Interface string
 	Address   string
 	Datapoint string
-	// Limit is 1-5000; zero leaves the box's default (1000).
-	Limit int
 	// After is the next cursor of the previous page.
 	After string
+	// Limit is 1-5000; zero leaves the box's default (1000).
+	Limit int
 }
 
 // StateEntry is one value the box keeps for its chosen datapoint set.
@@ -530,19 +533,19 @@ type StateEntry struct {
 	Address   string          `json:"address"`
 	Datapoint string          `json:"datapoint"`
 	Value     json.RawMessage `json:"value"`
-	TS        time.Time       `json:"ts"`
 	Confirmed bool            `json:"confirmed"`
 	Source    string          `json:"source"`
+	TS        time.Time       `json:"ts"`
 }
 
 // StatePage is one page of GET /api/rpc/v1/state. EventID was taken
 // before the read: resuming the stream from it misses nothing.
 type StatePage struct {
-	Entries     []StateEntry `json:"entries"`
+	EventID     string       `json:"event_id"`
 	Total       int          `json:"total"`
 	Unconfirmed int          `json:"unconfirmed"`
+	Entries     []StateEntry `json:"entries"`
 	Next        string       `json:"next"`
-	EventID     string       `json:"event_id"`
 }
 
 // State reads one page of GET /api/rpc/v1/state (scope rpc:read).
@@ -561,15 +564,16 @@ func (c *Client) State(ctx context.Context, sq StateQuery) (StatePage, error) {
 
 // RPCInterface is one row of GET /api/rpc/v1/interfaces.
 type RPCInterface struct {
-	Name     string `json:"name"`
-	Protocol string `json:"protocol"`
-	URLPath  string `json:"url_path"`
+	Name string `json:"name"`
 	// Running is false only for an interface process that is down (a
 	// silent one counts as running).
-	Running bool `json:"running"`
+	Running  bool   `json:"running"`
+	Protocol string `json:"protocol"`
+	URLPath  string `json:"url_path"`
 	// Addon is the id of the add-on that provides the interface ("logic"
-	// for openccu-lite's Logic add-on). Such an interface is not a radio:
-	// no pairing, no firmware, no duty cycle. Empty for a radio interface
+	// for openccu-lite's Logic add-on). Behind such an interface there is
+	// no radio module, so pairing, firmware updates and duty cycle do not
+	// apply to it. Empty for a radio interface
 	// (occulited internal/literpc/literpc.go:221-232 at 818ea22).
 	Addon string `json:"addon,omitempty"`
 }

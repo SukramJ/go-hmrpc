@@ -28,10 +28,10 @@ openccu-lite box.
 | --- | --- |
 | `New(Config) (*Connection, error)` | validates and builds the clients; sends nothing |
 | `Connection.Start(ctx)` | registers the callback routes (`/RPC2/<Name>`, and the interface id of each BIN-RPC interface) and starts the connection in the background; runs until `ctx` ends or `Close` |
-| `Connection.Close()` | stops every goroutine, sends `deinit` for every registration within `Policy.DeinitTimeout`, logs out of JSON-RPC, removes the route; idempotent |
+| `Connection.Close()` | stops every goroutine, sends `deinit` for every registration within `Policy.DeinitTimeout`, logs out of JSON-RPC, removes the route (an openccu-lite connection has none of the three); idempotent |
 | `Connection.Interface(name)` | `*proc.Client` whose calls run through `reliability` and fail at once with `ErrNotConnected` while the interface is not registered |
 | `Connection.Caller(name)` | the same caller as an `hmrpc.Caller`, for a method `proc` does not carry |
-| `Connection.JSONRPC()`, `ReGa()` | the session-managed JSON-RPC client and the `/tclrega.exe` client, over the connection's HTTP client and credentials |
+| `Connection.JSONRPC()`, `ReGa()` | the session-managed JSON-RPC client and the `/tclrega.exe` client, over the connection's HTTP client and credentials; nil on Homegear and openccu-lite |
 | `Connection.State(name)`, `States()` | the current `State` per interface |
 | `Connection.InterfaceID(name)` | the interface id announced in `init` |
 | `Connection.CallStats(name)` | a `reliability.Stats` snapshot of the layer the interface's calls run through (breaker, retries, throttles, coalescer); the connection's own `init`, `deinit`, `ping` and probe bypass it |
@@ -262,7 +262,8 @@ number of pings missed before it; after a miss the PONG may answer an
 earlier ping, and the time is then a lower bound. `RetryExhausted` reports
 a call through `Interface` or `Caller` that failed on its last allowed
 attempt, with the method, the attempts and the error the caller gets; it
-is reported on the calling goroutine. A watcher must not block, must not call `Close`, `AddInterface` or
+is reported on the calling goroutine, or for a coalesced read on the one
+that makes the shared call. A watcher must not block, must not call `Close`, `AddInterface` or
 `RemoveInterface` and must not make a call through the connection (that call can report an event of its own,
 which would wait for the Notify in progress); events of one connection are
 delivered one at a time, in order.

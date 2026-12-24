@@ -20,8 +20,8 @@ import (
 const refusalFaultCode = hmrpc.FaultGeneral
 
 // InitRefusalText is the exact fault string the proxy answers init with.
-// The document it cites does not exist on the box; clients match the
-// text as it is.
+// The document it cites is in occulited's repository, not on the box;
+// clients match the text as it is.
 const InitRefusalText = "init is not available remotely on openccu-lite: " +
 	"subscribe to /api/rpc/v1/events - see docs/rpc-remote.md"
 

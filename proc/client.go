@@ -139,11 +139,12 @@ type DeleteFlags int32
 
 // The bits of [DeleteFlags].
 const (
-	// DeleteReset resets the device to factory state before deleting it.
+	// DeleteReset first returns the device to its factory settings.
 	DeleteReset DeleteFlags = 0x01
-	// DeleteForce deletes the device even when it is not reachable.
+	// DeleteForce also removes a device that does not answer.
 	DeleteForce DeleteFlags = 0x02
-	// DeleteDefer deletes an unreachable device at the next opportunity.
+	// DeleteDefer leaves the deletion of a device that does not answer
+	// pending until it can be done.
 	DeleteDefer DeleteFlags = 0x04
 )
 
@@ -238,14 +239,14 @@ func (p *Client) RefreshDeployedDeviceFirmwareList(ctx context.Context) error {
 	return p.exec(ctx, "refreshDeployedDeviceFirmwareList")
 }
 
-// ClearConfigCache deletes the configuration data the process stores for a
-// device; the source names it a debugging aid (rfd :524, hs485d :430).
+// ClearConfigCache drops what the process has stored of a device's
+// configuration; it is meant for debugging (rfd :524, hs485d :430).
 func (p *Client) ClearConfigCache(ctx context.Context, address string) error {
 	return p.exec(ctx, "clearConfigCache", value.String(address))
 }
 
-// RestoreConfigToDevice sends the stored configuration data to the device
-// again (rfd :543, hs485d :448).
+// RestoreConfigToDevice writes the configuration the process has stored back
+// to the device (rfd :543, hs485d :448).
 func (p *Client) RestoreConfigToDevice(ctx context.Context, address string) error {
 	return p.exec(ctx, "restoreConfigToDevice", value.String(address))
 }
@@ -292,8 +293,11 @@ func (p *Client) GetParamset(ctx context.Context, address, paramsetKey string) (
 
 // GetParamsetMode is [Client.GetParamset] with rfd's mode argument (rfd
 // :243-247). rfd refuses a mode above 1, and mode 1 for any paramset but
-// VALUES (src/rfd/RFManager.cpp:69-72, :81-84); the source does not state
-// what mode 1 changes, so it stays a plain integer.
+// VALUES (src/rfd/RFManager.cpp:69-72, :81-84). With mode 1 each member is a
+// struct {VALUE, UNDEFINED}: a parameter marked undefined that has no value
+// is answered with its default and UNDEFINED true, where mode 0 fails the
+// whole read (src/libhsscomm/HSSParameter.cpp:252-282,
+// src/libhsscomm/HSSParamset.cpp:162-175).
 func (p *Client) GetParamsetMode(ctx context.Context, address, paramsetKey string, mode int32) (value.Struct, error) {
 	return p.callStruct(ctx, "getParamset", value.String(address), value.String(paramsetKey), value.Int(mode))
 }
@@ -310,8 +314,8 @@ const (
 	RxModeBurst  RxMode = "BURST"
 )
 
-// PutParamset writes the members of set into a paramset; members absent
-// from set keep their value (rfd :207, hs485d :160).
+// PutParamset writes the members of set, and only those, into a paramset
+// (rfd :207, hs485d :160).
 func (p *Client) PutParamset(ctx context.Context, address, paramsetKey string, set value.Struct) error {
 	return p.exec(ctx, "putParamset", value.String(address), value.String(paramsetKey), set)
 }
@@ -329,8 +333,9 @@ func (p *Client) GetValue(ctx context.Context, address, valueKey string) (value.
 }
 
 // GetValueMode is [Client.GetValue] with rfd's mode argument (rfd :301-305);
-// rfd refuses a mode above 1 (src/rfd/RFManager.cpp:154-157). The source
-// does not state what mode 1 changes, so it stays a plain integer.
+// rfd refuses a mode above 1 (src/rfd/RFManager.cpp:154-157), and mode 1
+// answers the struct [Client.GetParamsetMode] describes in place of the bare
+// value.
 func (p *Client) GetValueMode(ctx context.Context, address, valueKey string, mode int32) (value.Value, error) {
 	return p.call(ctx, "getValue", value.String(address), value.String(valueKey), value.Int(mode))
 }
@@ -347,16 +352,15 @@ func (p *Client) SetValueRxMode(ctx context.Context, address, valueKey string, v
 	return p.exec(ctx, "setValue", value.String(address), value.String(valueKey), v, value.String(mode))
 }
 
-// DetermineParameter starts the device's own determination of a parameter
-// value (rfd :273).
+// DetermineParameter makes the device find a parameter's value by itself
+// (rfd :273).
 func (p *Client) DetermineParameter(ctx context.Context, address, paramsetKey, parameterID string) error {
 	return p.exec(ctx, "determineParameter", value.String(address), value.String(paramsetKey), value.String(parameterID))
 }
 
-// ReportValueUsage tells the process how often the logic layer uses a value.
-// The result is true when the process applied the change at once, false
-// when the device must first be put into config mode (rfd :716-727, :734;
-// hs485d :547).
+// ReportValueUsage passes the number of uses a value has in the logic layer.
+// A false result means the device did not get the change yet: the process
+// keeps it and passes it on when the device can next be configured (rfd :716-727, :734; hs485d :547).
 func (p *Client) ReportValueUsage(ctx context.Context, address, valueID string, refCounter int32) (bool, error) {
 	return p.callBool(ctx, "reportValueUsage", value.String(address), value.String(valueID), value.Int(refCounter))
 }
@@ -387,8 +391,9 @@ func (p *Client) GetLinks(ctx context.Context, address string, flags GetLinksFla
 	return out, nil
 }
 
-// GetLinkPeers returns the link partners of a channel; each can be passed as
-// paramsetKey to GetParamset and PutParamset (rfd :362, hs485d :276).
+// GetLinkPeers returns the addresses a channel is linked with. Such an
+// address is a paramsetKey of GetParamset and PutParamset (rfd :362,
+// hs485d :276).
 func (p *Client) GetLinkPeers(ctx context.Context, address string) ([]string, error) {
 	v, err := p.call(ctx, "getLinkPeers", value.String(address))
 	if err != nil {
@@ -439,15 +444,15 @@ func (p *Client) RemoveLink(ctx context.Context, sender, receiver string) error 
 	return p.exec(ctx, "removeLink", value.String(sender), value.String(receiver))
 }
 
-// ActivateLinkParamset makes a channel act as if the link partner peer had
-// triggered it, with the long-press paramset when longPress is set
+// ActivateLinkParamset runs the channel's link paramset for peer without a
+// key press at peer; longPress picks the long-press half of it
 // (rfd :567; hs485d does not register it, :668).
 func (p *Client) ActivateLinkParamset(ctx context.Context, address, peer string, longPress bool) error {
 	return p.exec(ctx, "activateLinkParamset", value.String(address), value.String(peer), value.Bool(longPress))
 }
 
-// SetTeam adds a channel to a team; an empty team assigns the channel to
-// its own team (rfd :840).
+// SetTeam puts a channel into a team. With an empty team the channel goes
+// back to the team of its own (rfd :840).
 func (p *Client) SetTeam(ctx context.Context, channel, team string) error {
 	return p.exec(ctx, "setTeam", value.String(channel), value.String(team))
 }
@@ -479,9 +484,9 @@ func (p *Client) SetInstallModeForSerial(ctx context.Context, seconds int32, ser
 	return p.exec(ctx, "setInstallMode", value.Bool(true), value.Int(seconds), value.String(serial))
 }
 
-// GetKeyMismatchDevice returns the serial number of the last device that
-// could not be taught in because of a wrong AES key, and clears it when
-// reset is set (rfd :683).
+// GetKeyMismatchDevice returns the serial number of the device whose
+// teach-in failed last over its AES key; reset empties the record
+// (rfd :683, src/rfd/RFManager.cpp:1141-1146).
 func (p *Client) GetKeyMismatchDevice(ctx context.Context, reset bool) (string, error) {
 	return p.callString(ctx, "getKeyMismatchDevice", value.Bool(reset))
 }
@@ -523,8 +528,8 @@ func (p *Client) ListBidcosInterfaces(ctx context.Context) ([]BidcosInterface, e
 	return out, nil
 }
 
-// SetBidcosInterface assigns a device to a BidCos interface; with roaming
-// set the assignment may follow the reception strength (rfd :885).
+// SetBidcosInterface assigns a device to a BidCos interface. With roaming
+// set rfd may pick another one by reception strength (rfd :885).
 func (p *Client) SetBidcosInterface(ctx context.Context, deviceAddress, interfaceAddress string, roaming bool) error {
 	return p.exec(ctx, "setBidcosInterface", value.String(deviceAddress), value.String(interfaceAddress), value.Bool(roaming))
 }
@@ -571,9 +576,10 @@ func (p *Client) GetLGWStatus(ctx context.Context) (LGWStatus, error) {
 
 // RSSIInfo returns the reception strengths between devices: a struct keyed
 // by device address whose members are structs keyed by the peer address
-// (rfd :851-855, :862). The source states that each entry holds the strengths of
-// both directions in dBm and that 65536 means no data, but not which
-// element is which direction, so the answer is returned as received.
+// (rfd :851-855, :862). An entry [a][b] is an array of two strengths in dBm:
+// element 0 is what a received from b, element 1 what b received from a, and
+// 65536 stands for no data (src/rfd/RFManager.cpp:1148-1171, :1293-1295). The
+// answer is returned as received.
 func (p *Client) RSSIInfo(ctx context.Context) (value.Struct, error) {
 	return p.callStruct(ctx, "rssiInfo")
 }
@@ -664,8 +670,8 @@ func (p *Client) GetVersion(ctx context.Context) (string, error) {
 }
 
 // GetLogLevel returns the process's current log level: logLevel without an
-// argument (rfd :819, hs485d :566). The source does not list the
-// level values, so it stays a plain integer.
+// argument (rfd :819, hs485d :566). The levels run from 0, log everything,
+// to 6, fatal errors only (src/libelvutils/Logger.h:25).
 func (p *Client) GetLogLevel(ctx context.Context) (int, error) {
 	return p.callInt(ctx, "logLevel")
 }

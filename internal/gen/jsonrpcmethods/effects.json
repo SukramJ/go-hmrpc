@@ -595,7 +595,7 @@
    "effect": "write",
    "resend_safe": false,
    "source": "www/api/methods/interface/getkeymissmatchdevice.tcl:13-16",
-   "note": "with reset true the stored mismatch is cleared; a resend loses the first answer"
+   "note": "calls getKeyMissmatchDevice, a name rfd does not register (its getKeyMismatchDevice is at src/rfd/XmlRpcMethods.cpp:683); meant to clear the stored mismatch when reset is true"
   },
   {
    "name": "Interface.getLGWConnectionStatus",

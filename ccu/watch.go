@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 The go-hmrpc Authors.
+// Copyright (C) 2026 The go-hmrpc Authors. Portions derived from aiohomematic, Copyright 2021-2026 SukramJ and Daniel Perna, MIT.
 
 package ccu
 
@@ -128,7 +128,8 @@ type Cause uint8
 // The causes. The zero value is [CauseNone].
 const (
 	// CauseNone: the transition has no cause worth reporting (a move into
-	// [StateConnected], [StateRegistering] or [StateStopped]).
+	// [StateWaitingForCCU], [StateRegistering], [StateConnected] or
+	// [StateStopped]).
 	CauseNone Cause = iota
 	// CauseRegistrationFailed: the first registration failed. The error
 	// is the one init returned, or [ErrNoCallbackHost].
@@ -229,7 +230,7 @@ type StateChanged struct {
 	Base
 	Interface string
 	From, To  State
-	// Reason says why, for a transition away from [StateConnected] or into
+	// Reason says why, for a transition into [StateReconnecting] or
 	// [StateFailed]; empty otherwise.
 	Reason string
 	// Cause is the kind of Reason; [CauseNone] when Reason is empty.
@@ -246,7 +247,8 @@ type StateChanged struct {
 type ReadinessChanged struct {
 	Base
 	Phase ReadinessPhase
-	// Reason is why the CCU was not ready, for [ReadinessWaiting].
+	// Reason is why the CCU was not ready, for [ReadinessWaiting] and
+	// [ReadinessTimedOut].
 	Reason string
 }
 
@@ -361,7 +363,8 @@ type PongUnasked struct {
 	Kind UnaskedKind
 }
 
-// RecoveryStarted reports the start of recovery for a lost interface.
+// RecoveryStarted reports the start of recovery for a lost interface, or
+// for one whose first registration failed.
 type RecoveryStarted struct {
 	Base
 	Interface string
@@ -379,8 +382,9 @@ type RecoveryStageChanged struct {
 	Stage     Stage
 }
 
-// RecoveryAttempted reports a failed attempt. NextDelay is the wait before
-// the next one; zero when the interface goes to [StateFailed] instead.
+// RecoveryAttempted reports a failed attempt. NextDelay is the backoff
+// before the next one; zero once [RecoveryPolicy.MaxAttempts] is reached,
+// when the next attempt follows after [RecoveryPolicy.HeartbeatInterval].
 type RecoveryAttempted struct {
 	Base
 	Interface string
@@ -415,7 +419,8 @@ type CircuitChanged struct {
 }
 
 // CallCoalesced reports a read call that joined an identical one in
-// flight. Key identifies the call; Waiters counts the calls sharing it.
+// flight. Key identifies the call; Waiters counts the calls that
+// have joined it so far, without the one that started it.
 type CallCoalesced struct {
 	Base
 	Interface string
@@ -426,8 +431,9 @@ type CallCoalesced struct {
 // RetryExhausted reports a call through [Connection.Interface] or
 // [Connection.Caller] that failed on the last attempt its retry policy
 // allows ([reliability.RetryConfig.MaxAttempts]). Err is the error the
-// caller receives. It is reported on the calling goroutine, before the
-// call returns.
+// caller receives. It is reported before the call returns, on the
+// calling goroutine, or for a coalesced read on the goroutine that makes the
+// shared call.
 type RetryExhausted struct {
 	Base
 	Interface string

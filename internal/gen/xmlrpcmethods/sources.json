@@ -7,7 +7,7 @@
    "effect": "write",
    "effect_note": "clears the deferred-delete flag of a device",
    "resend_safe": true,
-   "notes": "Absolute reset (doc src/rfd/XmlRpcMethods.cpp:147-148).",
+   "notes": "Sets the deferred-delete flags to 0 (src/rfd/RFDevice.cpp:999).",
    "rfd": {
     "registration": "src/rfd/XmlRpcMethods.cpp:157, :1291",
     "params": [
@@ -22,7 +22,7 @@
   {
    "name": "activateLinkParamset",
    "effect": "write",
-   "effect_note": "makes the channel act as if triggered by the peer (link paramset executed)",
+   "effect_note": "runs the link paramset a channel holds for a peer, short or long press",
    "resend_safe": false,
    "notes": "Action: each call triggers the link behaviour again. hs485d has the class inside '#if 0' (src/hs485d/XmlRpcMethods.cpp:457-482) and its registration commented out (:668), so hs485d does NOT provide it.",
    "rfd": {
@@ -72,7 +72,7 @@
    "effect": "write",
    "effect_note": "creates a direct link between two channels (device link tables + CCU store)",
    "resend_safe": true,
-   "notes": "rfd: RFChannel::AddLinkPeer returns true early when already linked (src/rfd/RFChannel.cpp:836-838), so a second call does not add a second peer. hs485d AddLinkPeer was not read; its idempotence is unverified. If name is given without description, description becomes \"\" via auto-grow.",
+   "notes": "rfd: RFChannel::AddLinkPeer returns true early when already linked (src/rfd/RFChannel.cpp:836-838), so a second call does not add a second peer. hs485d does the same (src/hs485d/HS485Paramset.cpp:189-194). If name is given without description, description becomes \"\" via auto-grow.",
    "rfd": {
     "registration": "src/rfd/XmlRpcMethods.cpp:431, :1254",
     "params": [
@@ -131,7 +131,7 @@
    "effect": "write",
    "effect_note": "creates a device instance from a raw sysinfo frame",
    "resend_safe": true,
-   "notes": "Creation only happens when the sender address is unknown (src/rfd/RFManager.cpp:1502-1504), so a second call with the same sysinfo finds the device and does not add another. Inferred from the branch; the else-branch was not read.",
+   "notes": "Creation only happens when the sender address is unknown (src/rfd/RFManager.cpp:1502-1504), so a second call with the same sysinfo finds the device and does not add another. There is no other branch.",
    "rfd": {
     "registration": "src/rfd/XmlRpcMethods.cpp:1140, :1289",
     "params": [
@@ -164,7 +164,7 @@
   {
    "name": "clearConfigCache",
    "effect": "write",
-   "effect_note": "deletes the CCU-side stored configuration data of a device (doc: debug use only, src/rfd/XmlRpcMethods.cpp:516-517)",
+   "effect_note": "drops the configuration the CCU has cached for a device; documented as a debugging aid (src/rfd/XmlRpcMethods.cpp:517)",
    "resend_safe": true,
    "notes": "Clearing twice leaves the same (empty) cache.",
    "rfd": {
@@ -193,7 +193,7 @@
    "effect": "write",
    "effect_note": "unpairs/deletes a device (flags 0x01 reset, 0x02 force, 0x04 defer; src/rfd/XmlRpcMethods.cpp:122-125)",
    "resend_safe": true,
-   "notes": "End state after a second call is the same (device gone); the second call presumably faults with unknown device, not verified. With DEFER the deletion stays pending.",
+   "notes": "End state after a second call is the same (device gone); the second call faults -2, unknown instance (src/rfd/RFManager.cpp:902-905, src/hs485d/HS485Manager.cpp:597-600). With DEFER the deletion stays pending.",
    "rfd": {
     "registration": "src/rfd/XmlRpcMethods.cpp:132, :1263",
     "params": [
@@ -205,7 +205,7 @@
       "name": "flags",
       "type": "int",
       "optional": true,
-      "note": "OR reset:bool (optional"
+      "note": "or reset:bool; optional"
      },
      {
       "name": "force",
@@ -227,7 +227,7 @@
       "name": "flags",
       "type": "int",
       "optional": true,
-      "note": "OR reset:bool (optional"
+      "note": "or reset:bool; optional"
      },
      {
       "name": "force",
@@ -244,7 +244,7 @@
    "effect": "write",
    "effect_note": "deletes an in-memory metadata value",
    "resend_safe": true,
-   "notes": "Same end state; whether the second call faults was not read.",
+   "notes": "Same end state; a second call returns true as well (src/libhsscomm/MetadataStore.cpp:162-167).",
    "rfd": {
     "registration": "src/rfd/XmlRpcMethods.cpp:1068, :1284",
     "params": [
@@ -259,9 +259,9 @@
   {
    "name": "determineParameter",
    "effect": "write",
-   "effect_note": "starts automatic determination of a parameter value on the device",
+   "effect_note": "has the device find a parameter's value itself",
    "resend_safe": false,
-   "notes": "Uncertain classification: the doc says it initiates a determination process (src/rfd/XmlRpcMethods.cpp:262); RFLogicalInstance::DetermineParameter was not read, so whether a second call restarts or duplicates the process is unknown. Marked false conservatively.",
+   "notes": "Sends a frame to the device (src/rfd/RFParamset.cpp:251-266, src/rfd/RFConfigData.cpp:213-218); a parameter that does not support it faults -6 (RFParamset.cpp:261-263). Whether a second call restarts the process on the device is unknown, so it is marked false.",
    "rfd": {
     "registration": "src/rfd/XmlRpcMethods.cpp:273, :1269",
     "params": [
@@ -300,7 +300,7 @@
    "name": "getDeviceDescription",
    "effect": "read",
    "resend_safe": true,
-   "notes": "No RequireParams: a missing address becomes \"\" (see _meta.optional_argument_mechanics).",
+   "notes": "No RequireParams: reading a parameter that was not sent yields an empty value, so a missing address becomes \"\".",
    "rfd": {
     "registration": "src/rfd/XmlRpcMethods.cpp:106, :1251",
     "params": [
@@ -326,7 +326,7 @@
    "name": "getInstallMode",
    "effect": "read",
    "resend_safe": true,
-   "notes": "Returns remaining seconds, 0 = off (doc src/rfd/XmlRpcMethods.cpp:655-656).",
+   "notes": "Returns the seconds left, 0 outside install mode (documented at src/rfd/XmlRpcMethods.cpp:655-656).",
    "rfd": {
     "registration": "src/rfd/XmlRpcMethods.cpp:663, :1262",
     "params": [],
@@ -656,7 +656,6 @@
    "name": "getVolatileMetadata",
    "effect": "read",
    "resend_safe": true,
-   "notes": "Static instance variable is misspelled xmlRpcMethodHetVolatileMetadata (src/rfd/XmlRpcMethods.cpp:1282); the registered name is still getVolatileMetadata (:1022).",
    "rfd": {
     "registration": "src/rfd/XmlRpcMethods.cpp:1022, :1282",
     "params": [
@@ -867,7 +866,7 @@
    "effect": "write",
    "effect_note": "writes the given members of a MASTER, VALUES or LINK paramset to the device/CCU store",
    "resend_safe": false,
-   "notes": "Resend-safe only for MASTER and link paramsets (absolute values; members not in set keep their old value, src/rfd/XmlRpcMethods.cpp:199-200). With paramset_key VALUES it carries the same action-parameter hazard as setValue (a PRESS_SHORT member triggers again), so the method as a whole is marked false. The VALUES-specific dispatch inside PutParamsetValues was not read.",
+   "notes": "Resend-safe only for MASTER and link paramsets (absolute values; only the members sent are written, src/rfd/XmlRpcMethods.cpp:199-200). With paramset_key VALUES it carries the same action-parameter hazard as setValue (a PRESS_SHORT member triggers again), so the method as a whole is marked false. The VALUES-specific dispatch inside PutParamsetValues was not read.",
    "rfd": {
     "registration": "src/rfd/XmlRpcMethods.cpp:207, :1245",
     "params": [
@@ -914,9 +913,9 @@
   {
    "name": "refreshDeployedDeviceFirmwareList",
    "effect": "write",
-   "effect_note": "rescans the list of user-deployed device firmware files",
+   "effect_note": "reads the user's device firmware directory again",
    "resend_safe": true,
-   "notes": "Rescan; same result on repeat. Changes only rfd's in-memory list (implementation not read).",
+   "notes": "Same result on repeat: rebuilds rfd's in-memory map from the files found (src/rfd/RFFirmwareManager.cpp:144-179).",
    "rfd": {
     "registration": "src/rfd/XmlRpcMethods.cpp:1210, :1293",
     "params": [],
@@ -928,7 +927,7 @@
    "effect": "write",
    "effect_note": "removes a direct link",
    "resend_safe": true,
-   "notes": "Removing an absent link leaves the same state; whether the second call faults was not read (RemoveLink internals not read).",
+   "notes": "Removing an absent link leaves the same state. rfd does not check for the link and returns true for one that is absent (src/rfd/RFChannel.cpp:747-765).",
    "rfd": {
     "registration": "src/rfd/XmlRpcMethods.cpp:504, :1257",
     "params": [
@@ -963,7 +962,7 @@
    "effect": "write",
    "effect_note": "replaces an old device by a new one, moving its configuration/links",
    "resend_safe": false,
-   "notes": "Uncertain: ReplaceDevice internals not read; marked false because the second call operates on an already-replaced device with unknown effect.",
+   "notes": "Both processes drop the old address, so a second call faults -2, unknown instance (src/rfd/RFManager.cpp:1346-1349, :1375-1379; src/hs485d/HS485Manager.cpp:66-72, :84). Marked false: a resend turns a success into a fault.",
    "rfd": {
     "registration": "src/rfd/XmlRpcMethods.cpp:1126, :1288",
     "params": [
@@ -1041,7 +1040,7 @@
   {
    "name": "restoreConfigToDevice",
    "effect": "write",
-   "effect_note": "re-sends all CCU-stored configuration of the device to the device",
+   "effect_note": "writes the configuration the CCU has stored for a device to the device",
    "resend_safe": true,
    "notes": "Re-sending the same stored config leaves the same state; costs radio/bus traffic each time.",
    "rfd": {
@@ -1117,7 +1116,7 @@
    "effect": "write",
    "effect_note": "switches install (pairing) mode on/off and restarts its timer",
    "resend_safe": true,
-   "notes": "Absolute set: KillTimer then a new timer from now (src/rfd/RFManager.cpp:581-588), so a resend restarts the countdown but leaves the same mode. Turning off also clears the whitelist serial and the temp AES key (:589-591). Bool params[0] is read without RequireParams. The cap constant value was not looked up; the doc comment says max 600 (src/rfd/XmlRpcMethods.cpp:610).",
+   "notes": "Absolute set: KillTimer then a new timer from now (src/rfd/RFManager.cpp:581-588), so a resend restarts the countdown but leaves the same mode. Turning off also clears the whitelist serial and the temp AES key (:589-591). Bool params[0] is read without RequireParams. The time is capped at 600 seconds (src/rfd/RFManager.h:562).",
    "rfd": {
     "registration": "src/rfd/XmlRpcMethods.cpp:617, :1261",
     "params": [
@@ -1135,7 +1134,7 @@
       "name": "mode",
       "type": "int",
       "optional": true,
-      "note": "OR device_serial:string (optional; int in [INSTALL_OFF..INSTALL_PUSH_DEFAULT_CONFIG], string selects whitelist pairing of that serial"
+      "note": "or device_serial:string; optional; an int in [INSTALL_OFF..INSTALL_PUSH_DEFAULT_CONFIG], a string selects whitelist pairing of that serial"
      }
     ],
     "params_source": "src/rfd/XmlRpcMethods.cpp:620-649; src/rfd/RFManager.cpp:565-597"
@@ -1243,7 +1242,7 @@
    "effect": "write",
    "effect_note": "sets the info LED of an RF LAN gateway",
    "resend_safe": true,
-   "notes": "Absolute set. Handler quirk: the 'else' binds to the following 'if' (src/rfd/XmlRpcMethods.cpp:1197-1200), so with exactly 1 param a false return from SetRFLGWInfoLED is NOT reported as a fault, while a wrong param count faults.",
+   "notes": "Absolute set. With exactly one parameter a failure is not reported as a fault; any other parameter count faults (src/rfd/XmlRpcMethods.cpp:1194-1200).",
    "rfd": {
     "registration": "src/rfd/XmlRpcMethods.cpp:1191, :1292",
     "params": [
@@ -1261,7 +1260,7 @@
    "effect": "write",
    "effect_note": "assigns a channel to a team (e.g. smoke detector group)",
    "resend_safe": true,
-   "notes": "Absolute assignment per the doc (src/rfd/XmlRpcMethods.cpp:833-834); rest of RFManager::SetTeam beyond :690 not read.",
+   "notes": "Absolute assignment: a channel already in the team stays as it is (src/rfd/RFChannel.cpp:1630-1633).",
    "rfd": {
     "registration": "src/rfd/XmlRpcMethods.cpp:840, :1273",
     "params": [
