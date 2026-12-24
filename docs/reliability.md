@@ -148,8 +148,8 @@ CCU facts**; every one is configurable.
 Where a CCU fact bears on a value, it is stated with its source. BidCos-RF
 raises -8 when a firmware update does not fit the remaining airtime budget
 (OpenCCU-Base `src/rfd/RFDevice.cpp:1492`); no open source states how long
-that budget takes to recover, so the 40 s is an operating value. -10 clears
-when the device next makes contact, not after a set time. The burst guard
+that budget takes to recover, so the 40 s is an operating value. When a -10
+clears is not witnessed here, so its delay is an operating value too. The burst guard
 and the inter-command delay are off, as openccu-loom ran them:
 pacing radio traffic is a change to measure against
 a real CCU before it becomes a default.

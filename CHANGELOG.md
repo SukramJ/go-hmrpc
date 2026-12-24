@@ -17,6 +17,10 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Comments and pages: statements about the CCU, openccu-lite and this module
   checked against the lines and captures they describe, and corrected.
 
+### Fixed
+
+- `hmrpc.Methods()` marks `getAllMetadata` as documented by Homegear.
+
 ## [0.2.14] - 2026-12-19
 
 ### Added

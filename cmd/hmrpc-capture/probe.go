@@ -19,7 +19,7 @@ import (
 
 // The callback probes (-only cbprobe) record how an interface process
 // treats its callback table in the cases a plain registration does not
-// reach. Every round is timed from its first init request, so the index
+// reach. Every round is timed from its first control call, so the index
 // shows the order of the callbacks against the init answer. Like the
 // callback part they call init and ping, after one read of the inventory,
 // and change nothing but the process's callback table.
@@ -164,7 +164,7 @@ func (p *probeRound) receiver(label string, k []value.Value) *probeRx {
 	return rx
 }
 
-// start marks the round's time zero: call it right before the first init.
+// start marks the round's time zero: call it right before the first control call.
 func (p *probeRound) start() { p.t0.Store(time.Now().UnixNano()) }
 
 // call sends one control call and records it with the time its answer

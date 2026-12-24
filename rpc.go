@@ -47,7 +47,7 @@ var ErrDropConnection = errors.New("hmrpc: drop connection")
 type MethodFunc func(ctx context.Context, params []value.Value) (value.Value, error)
 
 // FaultMethodNotFound is the code a [Mux] answers an unknown method with,
-// the value the XML-RPC introspection convention uses. rfd and hs485d do
+// the value the XML-RPC convention for fault codes gives it. rfd and hs485d do
 // not branch on it: they only test whether the answer is a fault
 // (OpenCCU-Base src/libhsscomm/HSSManager.cpp:132-139).
 const FaultMethodNotFound FaultCode = -32601

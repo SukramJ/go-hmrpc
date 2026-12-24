@@ -64,10 +64,9 @@ const (
 	// a firmware update unanswered (OpenCCU-Base src/rfd/RFDevice.cpp:1547).
 	FaultDeviceOutOfRange FaultCode = -9
 
-	// FaultTransmissionPending (-10): HmIP-RF accepted the command but could
-	// not deliver it yet; it goes out when the device next makes contact,
-	// so sending it again does not speed it up. rfd and hs485d never raise
-	// the code.
+	// FaultTransmissionPending (-10): a transmission is pending, per the
+	// catalogue. What HmIP-RF does with the command meanwhile is not
+	// witnessed here; rfd and hs485d never raise the code.
 	FaultTransmissionPending FaultCode = -10
 )
 

@@ -41,7 +41,7 @@ HomeMatic XML-RPC fault catalogue. They arrive as `*hmrpc.Fault`.
 | -7 | `FaultUpdateNotPossible` | no firmware update possible in the current state; BidCos-RF also answers it to an `addDevice` whose pairing failed (OpenCCU-Base `src/rfd/RFManager.cpp:1010-1011`) | no |
 | -8 | `FaultDutyCycle` | not enough duty cycle left; BidCos-RF raises it on a firmware update (OpenCCU-Base `src/rfd/RFDevice.cpp:1492`) | yes |
 | -9 | `FaultDeviceOutOfRange` | temporary radio problem, per the catalogue; BidCos-RF raises it when a device leaves the first frame of a firmware update unanswered (OpenCCU-Base `src/rfd/RFDevice.cpp:1547`) | yes |
-| -10 | `FaultTransmissionPending` | HmIP-RF accepted the command and delivers it when the device next makes contact | yes |
+| -10 | `FaultTransmissionPending` | a transmission is pending; what HmIP-RF does with the command meanwhile is not witnessed here | yes |
 
 "Transient" is `FaultCode.Transient()`: the catalogue describes the
 condition as one that can pass. It is not a retry policy. `-1` in

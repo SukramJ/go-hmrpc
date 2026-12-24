@@ -44,8 +44,8 @@ type Client struct {
 type Option func(*Client)
 
 // WithHTTPClient sets the HTTP client, and with it TLS, proxy and timeout
-// settings. The default is a client with [DefaultTimeout] and the standard
-// transport.
+// settings. The default is a client with [DefaultTimeout] and a
+// transport of its own, cloned from the standard one.
 func WithHTTPClient(hc *http.Client) Option { return func(c *Client) { c.hc = hc } }
 
 // WithBasicAuth sends HTTP Basic credentials with every call. A CCU with

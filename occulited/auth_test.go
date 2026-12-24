@@ -6,11 +6,9 @@ package occulited_test
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -24,6 +22,7 @@ import (
 	"time"
 
 	hmrpc "sukramj.dev/go-hmrpc"
+	"sukramj.dev/go-hmrpc/internal/pairingcode"
 	"sukramj.dev/go-hmrpc/occulited"
 )
 
@@ -226,17 +225,14 @@ func (p *pairingBox) handler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// code is what the box's administrator sees: the code computed by the
-// box from its nonce, the revealed client nonce and its certificate.
+// code is what the box's administrator sees: the code over the nonce the box
+// sent, the client nonce it was shown and its own certificate. The tests of
+// pairingcode hold the derivation itself to fixed vectors.
 func (p *pairingBox) code() string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	fp, _ := hex.DecodeString(p.fingerprint())
-	h := sha256.New()
-	h.Write(p.nonce)
-	h.Write(p.clientNonce)
-	h.Write(fp)
-	return fmt.Sprintf("%06d", binary.BigEndian.Uint32(h.Sum(nil)[:4])%1_000_000)
+	return pairingcode.Binding{BoxNonce: p.nonce, ClientNonce: p.clientNonce, Certificate: fp}.Code()
 }
 
 func (p *pairingBox) approve() {

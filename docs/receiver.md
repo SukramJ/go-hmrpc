@@ -150,7 +150,7 @@ on one connection to routes keyed by their interface ids.
 The receiver took the place of Loom's `internal/central/rpcserver`, whose
 protocol part is in `xmlrpc`, `binrpc` and `callback`;
 [MIGRATION.md](../MIGRATION.md) maps each item. Where it differs from that
-package as it stood before the move:
+package as it stood before the move (openccu-loom `f83411ce^`):
 
 | Loom | Receiver |
 | --- | --- |
@@ -162,6 +162,6 @@ package as it stood before the move:
 | BIN-RPC answered only `system.listMethods` without an id, with a fixed list | the three introspection methods, from the callback method set |
 | BIN-RPC unknown method: fault -1 | fault -32601 (`hmrpc.FaultMethodNotFound`) from the route's mux |
 | BIN-RPC void multicall sub-call answered nil | answered `true` |
-| port range for XML-RPC only | both listeners |
+| port range configurable for XML-RPC only | for both listeners |
 | `http://%s:%d` with the host as given | IPv6 hosts bracketed |
 | logger defaulting to `slog.Default()` | no logger logs nothing |

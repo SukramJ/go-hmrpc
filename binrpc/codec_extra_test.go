@@ -101,7 +101,7 @@ func TestEncodedoubleRejectsNaN(t *testing.T) {
 }
 
 func TestEncodedoubleRejectsInf(t *testing.T) {
-	// math.Inf(1) = positive infinity.
+	// Twice the largest finite value is positive infinity.
 	var inf float64
 	inf = 1.7976931348623157e+308
 	inf *= 2 // overflow to +Inf at runtime
@@ -415,7 +415,7 @@ func TestReadResponseOversizedPayload(t *testing.T) {
 // --- writeFrame: payload too large ---
 
 func TestWriteFrameOversizedPayloadReturnsError(t *testing.T) {
-	// writeFrame is unexported, but we can trigger it via WriteRequest with
+	// writeFrame is unexported, but we can trigger it via WriteResponse with
 	// a big enough param count to exceed MaxMessageSize — actually simpler is
 	// to construct a huge string.
 	//

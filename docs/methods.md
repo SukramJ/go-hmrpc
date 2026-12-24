@@ -18,7 +18,7 @@ Resend-safe means that sending the call twice leaves the state of sending it onc
 | `deleteDevice` | BidCos-RF, BidCos-Wired, HmIP-RF, VirtualDevices | write: unpairs/deletes a device (flags 0x01 reset, 0x02 force, 0x04 defer; src/rfd/XmlRpcMethods.cpp:122-125) | yes | yes | address string, flags int (optional), force bool (optional) | `src/rfd/XmlRpcMethods.cpp:132, :1263; src/hs485d/XmlRpcMethods.cpp:206, :671` |
 | `deleteVolatileMetadata` | BidCos-RF | write: deletes an in-memory metadata value | yes |  | data_id string | `src/rfd/XmlRpcMethods.cpp:1068, :1284` |
 | `determineParameter` | BidCos-RF, HmIP-RF | write: has the device find a parameter's value itself | no |  | address string, paramset_key string, parameter_id string | `src/rfd/XmlRpcMethods.cpp:273, :1269` |
-| `getAllMetadata` | BidCos-RF | read | yes |  | object_id string | `src/rfd/XmlRpcMethods.cpp:1009, :1280` |
+| `getAllMetadata` | BidCos-RF | read | yes | yes | object_id string | `src/rfd/XmlRpcMethods.cpp:1009, :1280` |
 | `getDeviceDescription` | BidCos-RF, BidCos-Wired, HmIP-RF, VirtualDevices | read | yes | yes | address string | `src/rfd/XmlRpcMethods.cpp:106, :1251; src/hs485d/XmlRpcMethods.cpp:95, :660` |
 | `getInstallMode` | BidCos-RF, HmIP-RF | read | yes | yes |  | `src/rfd/XmlRpcMethods.cpp:663, :1262` |
 | `getKeyMismatchDevice` | BidCos-RF, HmIP-RF | write: only when reset=true; clears the remembered key-mismatch serial; read otherwise | yes |  | reset bool (optional) | `src/rfd/XmlRpcMethods.cpp:683, :1271` |

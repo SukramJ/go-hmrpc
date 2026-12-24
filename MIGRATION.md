@@ -1,7 +1,8 @@
 # Migrating openccu-loom to go-hmrpc
 
-This module's code comes from openccu-loom's `internal/client/transport/*`
-and the protocol part of `internal/central/rpcserver`
+This module's code comes from openccu-loom's `internal/client/transport/*`,
+`internal/client/reliability`, `pkg/hmreliability` and the protocol part of
+`internal/central/rpcserver`
 ([ADR 0093](https://github.com/SukramJ/openccu-loom/blob/main/docs/adr/0093-homematic-rpc-shared-module.md)).
 The tables map each Loom symbol to its counterpart here. "Stays in Loom"
 marks what the module leaves to its consumer: configuration, TLS
@@ -147,7 +148,7 @@ everything above the wire: typed backend operations and the domain model
 | `Coalescer`, `MakeCoalesceKey` | `reliability.Coalescer`, `CoalesceKey`; only methods the catalogue marks as reads |
 | `classifier.go`: `ClassifyMethod`, `RepeatableAfterLostReply` | removed: the catalogue's `Effect` and `ResendSafe` answer both |
 | the call chain in `interface_client.go` `Call` | `reliability.Wrap` |
-| `hmreliability` defaults | `reliability.DefaultPolicy()` with the same values |
+| `hmreliability` defaults | `reliability.DefaultPolicy()` with the values Loom runs with; the burst guard is off |
 
 ## Connection supervision (`internal/client`, `internal/central/adapter`, `internal/central/coordinators`)
 
