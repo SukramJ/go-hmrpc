@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 package jsonrpc
 
@@ -10,9 +10,8 @@ import (
 	"testing"
 )
 
-// TestClientDecodesLatin1Body reproduces a CCU JSON-RPC method (e.g.
-// Program.getAll) returning an ISO-8859-1 body — 0xFC is Latin-1 "ü" — despite
-// JSON's UTF-8 requirement. Without transcoding, json.Unmarshal replaces the
+// TestClientDecodesLatin1Body answers with an ISO-8859-1 body — 0xFC is
+// Latin-1 "ü" — where JSON requires UTF-8. Without transcoding, json.Unmarshal replaces the
 // high byte with U+FFFD and the name renders as "Sp�le". The client must
 // recover "Spüle".
 func TestClientDecodesLatin1Body(t *testing.T) {

@@ -1,7 +1,10 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 The go-hmrpc Authors.
+
 name: Dependabot auto-merge
 
 # Auto-merge for a Dependabot patch or minor update, once the required checks
-# pass (decision 9 of the 2026-11-28 library review): Go modules outside the
+# pass: Go modules outside the
 # family and GitHub Actions. Never for a major update, never for a module
 # under thingfabric.dev/ or sukramj.dev/ (go-ha-catalog stays in v0.x, so a
 # release that drops a constant arrives as a minor bump; see openccu-loom

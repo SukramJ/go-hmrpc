@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 package occulited
 
@@ -32,9 +32,13 @@ import (
 // Timings of the HTTP clients.
 const (
 	// DefaultTimeout bounds an ordinary call when the caller's context
-	// has no earlier deadline. It sits above the lite-rpc proxy's own
-	// 30 s forward timeout, so a slow interface process surfaces as the
-	// box's 503 down answer rather than as a client-side timeout.
+	// has no earlier deadline. It sits above the 30 s the lite-rpc proxy
+	// gives most methods, so a slow interface process surfaces as the
+	// box's 503 down answer rather than as a client-side timeout. A box
+	// from release 2.3.0-rc.0 on lets updateFirmware run for 20 minutes and
+	// installFirmware and searchDevices for 5 (occulited
+	// internal/literpc/literpc.go:68-70 at 492a141); such a call needs a longer
+	// [Config.Timeout].
 	DefaultTimeout = 40 * time.Second
 	// streamHeaderTimeout bounds connect, TLS and the response header of
 	// a stream request; the body itself is unbounded.

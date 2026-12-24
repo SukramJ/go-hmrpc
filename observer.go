@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 package hmrpc
 
@@ -8,13 +8,16 @@ import (
 	"time"
 )
 
-// Observer sees every call a client of the module makes. It is the hook for
-// metrics and tracing; the module itself records nothing.
+// Observer sees every call of the client it is set on (WithObserver of the
+// xmlrpc, binrpc, jsonrpc and rega clients; the occulited client takes
+// none). It is the hook for metrics and tracing; the module itself records
+// nothing.
 //
-// A client calls [Observer.Start] after the request is validated and before
-// it goes on the wire, and [Observer.End] exactly once for every Start, with
-// the span Start returned. Both run on the calling goroutine and must not
-// block.
+// A client calls [Observer.Start] before the request goes on the wire, and
+// [Observer.End] exactly once for every Start, with the span Start returned.
+// Whether a request the client refuses to encode is observed differs: the
+// XML-RPC client reports it, the BIN-RPC client does not. Both run on the
+// calling goroutine and must not block.
 type Observer interface {
 	Start(ctx context.Context, call Context) Span
 	End(span Span, result Result)

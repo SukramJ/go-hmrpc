@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 // Package proc is a typed client for the methods of the CCU interface
 // processes (BidCos-RF, BidCos-Wired, HmIP-RF, VirtualDevices, CUxD) on top

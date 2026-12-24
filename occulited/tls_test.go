@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 package occulited_test
 
@@ -65,7 +65,7 @@ func TestTLSPinAcceptsOnlyThePinnedCertificate(t *testing.T) {
 		t.Errorf("wrong pin: %v", err)
 	}
 	if got, ok := occulited.FingerprintOf(err); !ok || got != fp {
-		t.Errorf("FingerprintFromError(pin) %q %v", got, ok)
+		t.Errorf("FingerprintOf(pin) %q %v", got, ok)
 	}
 
 	plain := newClient(t, srv.URL, "")
@@ -74,7 +74,7 @@ func TestTLSPinAcceptsOnlyThePinnedCertificate(t *testing.T) {
 		t.Fatal("unknown CA accepted without a pin")
 	}
 	if got, ok := occulited.FingerprintOf(err); !ok || got != fp {
-		t.Errorf("FingerprintFromError(unverified) %q %v", got, ok)
+		t.Errorf("FingerprintOf(unverified) %q %v", got, ok)
 	}
 
 	insecure, err := occulited.New(occulited.Config{BaseURL: srv.URL, InsecureSkipVerify: true})

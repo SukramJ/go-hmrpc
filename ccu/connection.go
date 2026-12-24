@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 package ccu
 
@@ -44,7 +44,9 @@ type Hooks struct {
 	// registered again, before it reports [StateConnected]. Calls through
 	// [Connection.Interface] already pass, so the consumer reads back the
 	// values it may have missed here. An error fails the recovery attempt,
-	// which is retried after the backoff.
+	// which is retried after the backoff. On an openccu-lite connection it
+	// also runs for a connected interface whose events the stream may have
+	// missed; the interface then stays connected whatever it returns.
 	AfterReconnect func(ctx context.Context, iface string) error
 }
 
@@ -75,8 +77,8 @@ var (
 	ErrUnsupported = errors.New("ccu: not supported for this system type")
 )
 
-// Connection is one supervised connection to a CCU or a Homegear
-// instance. Its methods are safe for concurrent use.
+// Connection is one supervised connection to a CCU, a Homegear instance or
+// an openccu-lite box. Its methods are safe for concurrent use.
 type Connection struct {
 	cfg    Config
 	pol    Policy
@@ -564,11 +566,11 @@ func (c *Connection) InterfaceID(name string) (string, error) {
 }
 
 // JSONRPC returns the session-managed client of the CCU's JSON-RPC API;
-// nil on Homegear, which has none.
+// nil on Homegear and on an openccu-lite connection.
 func (c *Connection) JSONRPC() *jsonrpc.Client { return c.json }
 
 // ReGa returns the client for ReGa scripts over /tclrega.exe; nil on
-// Homegear, which has none.
+// Homegear and on an openccu-lite connection.
 func (c *Connection) ReGa() *rega.Client { return c.rega }
 
 // State returns the state of the interface name.

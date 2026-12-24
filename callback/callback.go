@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 // Package callback is the method set a CCU interface process calls on a
 // client that registered with init: value events, device announcements and
@@ -28,8 +28,10 @@ import (
 // Handler receives the callbacks. A returned error is answered as a fault,
 // except from Error, whose result is never sent back.
 //
-// An interface process counts faults against a callback client, so a
-// Handler should fail only on a call it cannot accept.
+// rfd and hs485d count only transport failures against a callback client, not
+// faults (OpenCCU-Base src/libhsscomm/HSSXmlRpcEventDispatcher.cpp:73-93). What
+// the HmIP-RF and VirtualDevices processes do with a fault is not witnessed, so
+// a Handler should fail only on a call it cannot accept.
 type Handler interface {
 	// Event reports one changed value of a channel parameter.
 	Event(ctx context.Context, interfaceID, address, parameter string, v value.Value) error
@@ -44,18 +46,18 @@ type Handler interface {
 	// ReaddedDevice reports devices that were taught in again.
 	ReaddedDevice(ctx context.Context, interfaceID string, addresses []string) error
 	// FirmwareUpdateStatusChanged reports a new firmware-update state of a
-	// device, as the HmIP server's state code.
+	// device; status is the integer sent, whose meaning no source states.
 	FirmwareUpdateStatusChanged(ctx context.Context, interfaceID, address string, status int) error
 	// ListDevices answers the interface process's request for the devices
 	// the client already knows. Each entry is a struct carrying ADDRESS and
 	// the integer VERSION; rfd and hs485d announce with newDevices every
 	// device whose address is missing or whose version differs (OpenCCU-Base
-	// src/libhsscomm/HSSManager.cpp:282-306). HmIP-RF and VirtualDevices
+	// src/libhsscomm/HSSManager.cpp:282-308). HmIP-RF and VirtualDevices
 	// announce their whole inventory whatever the answer holds (the probe
 	// rounds of the golden corpus).
 	ListDevices(ctx context.Context, interfaceID string) ([]value.Value, error)
-	// Error reports an error of the interface process; code is negative
-	// like a fault code.
+	// Error reports an error of the interface process; code is 0 when the
+	// argument sent holds no integer.
 	Error(ctx context.Context, interfaceID string, code int, message string)
 }
 
@@ -202,8 +204,9 @@ func addressList(ctx context.Context, method string, p []value.Value, fn func(co
 	return value.Nil{}, fn(ctx, lenientString(p[0]), addrs)
 }
 
-// errorCode reads the code argument of error, an integer or, depending on
-// the firmware, an integer as a string. Anything else is 0.
+// errorCode reads the code argument of error, an integer or an integer as a
+// string; no capture shows which of the two a process sends. Anything else
+// is 0.
 func errorCode(v value.Value) int {
 	if i, err := value.AsInt(v); err == nil {
 		return i

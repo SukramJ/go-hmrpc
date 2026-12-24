@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 package occulited
 
@@ -40,24 +40,25 @@ const (
 )
 
 // PairingAccess is the access level a client asks for, per area. An empty
-// area is not requested. The box turns the levels into scopes and never
-// grants `*`, auth:admin, radio:keys or power this way; it pairs backup
-// only to an address range with its administrator's confirmation, and this
-// client does not ask for that area.
+// area is not requested. The box turns the levels into scopes. A client that
+// needs [ScopePower], [ScopeRadioKeys], [ScopeAuthAdmin] or [ScopeAll] cannot
+// pair for it: its token is made on the box. The box has a fourth area,
+// backup, which this client does not ask for
+// (occulited internal/pairing/pairing.go:99,105 at 492a141).
 type PairingAccess struct {
+	System  string `json:"system,omitempty"`  // read | configure
 	Devices string `json:"devices,omitempty"` // read | operate | configure | administer
 	Names   string `json:"names,omitempty"`   // read | configure
-	System  string `json:"system,omitempty"`  // read | configure
 }
 
 // PairingRequest is what the client asks the box's administrator to
 // approve.
 type PairingRequest struct {
 	App        string
-	AppVersion string
 	Instance   string
 	Name       string
 	Access     PairingAccess
+	AppVersion string
 	// Purpose explains, per requested area, what the access is for; the
 	// administrator reads it next to the request.
 	Purpose map[string]string
@@ -69,12 +70,12 @@ type Pairing struct {
 	// Code is the six digits the administrator enters on the box. It binds
 	// the box's nonce, the client's secret nonce and the certificate the
 	// client saw, so an interceptor cannot complete a pairing.
-	Code string
+	Code      string
+	Interval  time.Duration
+	ExpiresIn time.Duration
 	// Fingerprint is the certificate fingerprint both sides agreed on;
 	// empty over plain HTTP. Pin it with the token the pairing yields.
 	Fingerprint string
-	ExpiresIn   time.Duration
-	Interval    time.Duration
 
 	poll        string
 	clientNonce []byte
@@ -83,28 +84,32 @@ type Pairing struct {
 // PairingResult is one poll's answer. Token, Name and Scopes are set only
 // on the one approved answer; the box never repeats them.
 type PairingResult struct {
-	State  string   `json:"state"`
-	Token  string   `json:"token"`
 	Name   string   `json:"name"`
+	State  string   `json:"state"`
 	Scopes []string `json:"scopes"`
+	Token  string   `json:"token"`
 }
 
-type pairingRequestBody struct {
+// pairingAsk is the body that opens a pairing. Commit is the hex SHA-256 of
+// the client's secret nonce.
+type pairingAsk struct {
 	App        string            `json:"app"`
-	AppVersion string            `json:"app_version,omitempty"`
 	Instance   string            `json:"instance,omitempty"`
 	Name       string            `json:"name,omitempty"`
-	Access     PairingAccess     `json:"access"`
-	Purpose    map[string]string `json:"purpose,omitempty"`
 	Commit     string            `json:"commit"`
+	Access     PairingAccess     `json:"access"`
+	AppVersion string            `json:"app_version,omitempty"`
+	Purpose    map[string]string `json:"purpose,omitempty"`
 }
 
-type pairingAnswer struct {
+// pairingOffer is the box's answer to a [pairingAsk]: the poll secret and
+// the box's nonce, both times in seconds.
+type pairingOffer struct {
 	ID          string `json:"id"`
 	Poll        string `json:"poll"`
 	Nonce       string `json:"nonce"`
-	ExpiresIn   int    `json:"expires_in"`
 	Interval    int    `json:"interval"`
+	ExpiresIn   int    `json:"expires_in"`
 	Fingerprint string `json:"fingerprint"`
 }
 
@@ -124,9 +129,9 @@ func (c *Client) StartPairing(ctx context.Context, pr PairingRequest) (*Pairing,
 		return nil, fmt.Errorf("occulited: pairing nonce: %w", err)
 	}
 	commit := sha256.Sum256(clientNonce)
-	body, err := marshal(pairingRequestBody{
-		App: pr.App, AppVersion: pr.AppVersion, Instance: pr.Instance, Name: pr.Name,
-		Access: pr.Access, Purpose: pr.Purpose, Commit: hex.EncodeToString(commit[:]),
+	body, err := marshal(pairingAsk{
+		App: pr.App, Instance: pr.Instance, Name: pr.Name, Commit: hex.EncodeToString(commit[:]),
+		Access: pr.Access, AppVersion: pr.AppVersion, Purpose: pr.Purpose,
 	})
 	if err != nil {
 		return nil, err
@@ -141,7 +146,7 @@ func (c *Client) StartPairing(ctx context.Context, pr PairingRequest) (*Pairing,
 	if resp.TLS != nil && len(resp.TLS.PeerCertificates) > 0 {
 		seen = Fingerprint(resp.TLS.PeerCertificates[0])
 	}
-	ans, err := decodeBody[pairingAnswer](c, resp, r)
+	ans, err := decodeBody[pairingOffer](c, resp, r)
 	if err != nil {
 		return nil, err
 	}
@@ -201,5 +206,9 @@ func (c *Client) CancelPairing(ctx context.Context, p *Pairing) error {
 // the same inputs. A program that answers pairings itself computes the
 // code with this function too, so both sides share one formula.
 func PairingCode(nonce, clientNonce, fingerprint []byte) string {
-	return pairingcode.Code(nonce, clientNonce, fingerprint)
+	return pairingcode.Binding{
+		BoxNonce:    nonce,
+		ClientNonce: clientNonce,
+		Certificate: fingerprint,
+	}.Code()
 }

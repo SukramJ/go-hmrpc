@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 package hmrpc
 
@@ -47,9 +47,9 @@ var ErrDropConnection = errors.New("hmrpc: drop connection")
 type MethodFunc func(ctx context.Context, params []value.Value) (value.Value, error)
 
 // FaultMethodNotFound is the code a [Mux] answers an unknown method with,
-// the value the XML-RPC introspection convention uses. A CCU interface
-// process does not branch on it: it only tests whether the answer is a
-// fault (OpenCCU-Base src/libhsscomm/HSSManager.cpp:132-139).
+// the value the XML-RPC convention for fault codes gives it. rfd and hs485d do
+// not branch on it: they only test whether the answer is a fault
+// (OpenCCU-Base src/libhsscomm/HSSManager.cpp:132-139).
 const FaultMethodNotFound FaultCode = -32601
 
 // Mux is a [Handler] that dispatches by method name. A new Mux serves the
@@ -166,10 +166,10 @@ func (m *Mux) multicall(ctx context.Context, params []value.Value) (value.Value,
 			results = append(results, faultStruct(FaultFrom(err)))
 			continue
 		}
-		// A void sub-call answers true, never nil: the HmIP-RF process
-		// cannot read a <nil/> followed by a further array element in a
-		// multicall answer and fails the whole batch with "Unknown type:
-		// data".
+		// A void sub-call answers true, never nil: on OpenCCU 3.89.14 the
+		// HmIP-RF process failed a batch answered [[nil],[nil]] with
+		// "Unknown type: data", and stopped calling back after three such
+		// failures (openccu-loom 3d820384).
 		if _, isNil := res.(value.Nil); isNil || res == nil {
 			res = value.Bool(true)
 		}

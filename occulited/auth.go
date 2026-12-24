@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 package occulited
 
 import (
 	"context"
+	"maps"
 	"net/http"
-	"sort"
+	"slices"
 )
 
-// Scopes the box grants. A credential's stored list names only what was
-// granted explicitly; [ExpandScopes] adds what each scope implies.
+// The scopes this client names; the box knows a few more, such as
+// power:halt, which power includes. A credential's stored list names only
+// what was granted explicitly; [ExpandScopes] adds what each scope implies.
 const (
 	ScopeAll          = "*"
 	ScopeMetaRead     = "meta:read"
@@ -31,87 +33,93 @@ const (
 	ScopeRPCAdmin     = "rpc:admin"
 )
 
-// allScopes is every scope `*` stands for.
-var allScopes = []string{
-	ScopeMetaRead, ScopeMetaWrite, ScopeSystemRead, ScopeSystemWrite, ScopeLogsRead,
-	ScopeAddonsWrite, ScopePower, ScopeBackup, ScopeLED, ScopeRadioKeys, ScopeAuthAdmin,
-	ScopeSelf, ScopeRPCRead, ScopeRPCOperate, ScopeRPCConfigure, ScopeRPCAdmin,
+// scopeRule is one scope with everything it covers besides itself, the
+// scopes reached through another one included.
+type scopeRule struct {
+	scope  string
+	covers []string
 }
 
-// scopeImplies lists what a scope grants beyond itself: the box's
-// documented implications, applied transitively by [ExpandScopes].
-var scopeImplies = map[string][]string{
-	ScopeMetaWrite:    {ScopeMetaRead},
-	ScopeSystemWrite:  {ScopeSystemRead, ScopeLED},
-	ScopeAddonsWrite:  {ScopeSystemRead},
-	ScopeAuthAdmin:    {ScopeSelf},
-	ScopeRPCOperate:   {ScopeRPCRead},
-	ScopeRPCConfigure: {ScopeRPCOperate},
-	ScopeRPCAdmin:     {ScopeRPCConfigure},
+// scopeRules holds every scope this client knows, area by area, as the
+// scope table in occulited's system API documentation describes them.
+var scopeRules = []scopeRule{
+	// Names, rooms and functions.
+	{scope: ScopeMetaRead},
+	{scope: ScopeMetaWrite, covers: []string{ScopeMetaRead}},
+
+	// Devices: every tier covers the tiers below it.
+	{scope: ScopeRPCRead},
+	{scope: ScopeRPCOperate, covers: []string{ScopeRPCRead}},
+	{scope: ScopeRPCConfigure, covers: []string{ScopeRPCRead, ScopeRPCOperate}},
+	{scope: ScopeRPCAdmin, covers: []string{ScopeRPCRead, ScopeRPCOperate, ScopeRPCConfigure}},
+
+	// The box itself.
+	{scope: ScopeLED},
+	{scope: ScopeLogsRead},
+	{scope: ScopeSystemRead},
+	{scope: ScopeSystemWrite, covers: []string{ScopeSystemRead, ScopeLED}},
+	{scope: ScopeAddonsWrite, covers: []string{ScopeSystemRead}},
+	{scope: ScopePower},
+	{scope: ScopeBackup},
+	{scope: ScopeRadioKeys},
+
+	// Accounts.
+	{scope: ScopeSelf},
+	{scope: ScopeAuthAdmin, covers: []string{ScopeSelf}},
 }
 
 // ExpandScopes returns the set of scopes a stored list grants: each scope,
-// everything it implies (transitively), and every scope for `*`. The box
-// reports the stored list; deciding what a credential may do needs the
-// expansion.
+// everything it implies (transitively), and for `*` every scope this
+// client knows. The box reports the stored list; deciding what a
+// credential may do needs the expansion.
 func ExpandScopes(stored []string) map[string]bool {
-	out := make(map[string]bool, len(stored))
-	var add func(string)
-	add = func(s string) {
-		if out[s] {
-			return
-		}
-		out[s] = true
-		for _, implied := range scopeImplies[s] {
-			add(implied)
-		}
+	granted := make(map[string]bool, len(stored))
+	for _, scope := range stored {
+		// A scope this client does not know stands for itself.
+		granted[scope] = true
 	}
-	for _, s := range stored {
-		if s == ScopeAll {
-			out[ScopeAll] = true
-			for _, each := range allScopes {
-				add(each)
+	full := granted[ScopeAll]
+	for _, rule := range scopeRules {
+		switch {
+		case full:
+			granted[rule.scope] = true
+		case slices.Contains(stored, rule.scope):
+			for _, covered := range rule.covers {
+				granted[covered] = true
 			}
-			continue
 		}
-		add(s)
 	}
-	return out
+	return granted
 }
 
 // sortedScopes renders an expanded set in a stable order. It has no
 // production caller; the tests use it to compare scope sets deterministically.
 func sortedScopes(set map[string]bool) []string {
-	out := make([]string, 0, len(set))
-	for s := range set {
-		out = append(out, s)
-	}
-	sort.Strings(out)
-	return out
+	return slices.Sorted(maps.Keys(set))
 }
 
 // AuthState is GET /api/auth/v1/state for the client's own credential.
 type AuthState struct {
-	SetupRequired bool `json:"setup_required"`
-	Authenticated bool `json:"authenticated"`
+	// User is "token:<name>" for an API token.
+	User          string `json:"user"`
+	Authenticated bool   `json:"authenticated"`
 	// AuthOff reports a box whose authentication is switched off: every
 	// request is allowed and Scopes is empty.
 	AuthOff bool `json:"auth_off"`
 	// Public reports that the box answered with its public (kiosk)
 	// principal in place of a session it does not know.
-	Public bool `json:"public"`
-	// User is "token:<name>" for an API token.
-	User string `json:"user"`
-	// Scopes is the credential's stored list, implications not expanded.
-	Scopes             []string `json:"scopes"`
-	MustChangePassword bool     `json:"must_change_password"`
+	Public             bool `json:"public"`
+	SetupRequired      bool `json:"setup_required"`
+	MustChangePassword bool `json:"must_change_password"`
 	// Level is the account's level behind an interactive session
 	// ("read", "operate", "configure", "administer"); empty for an API
 	// token.
 	Level string `json:"level"`
-	// Role is the older word the box derives from Level ("administer"
-	// is "admin", every other level "user"); empty for an API token.
+	// Role is the older word the box derives from Level: "admin" for
+	// "administer", otherwise "user"; empty for an API token.
 	Role string `json:"role"`
+	// Scopes is the credential's stored list, implications not expanded.
+	Scopes []string `json:"scopes"`
 }
 
 // AuthState reads the auth state of the client's credential. The route is
@@ -134,7 +142,7 @@ func (c *Client) AuthStateOf(ctx context.Context, credential string) (AuthState,
 }
 
 // Granted returns what the credential may do: the expanded scope set, or
-// every scope on a box whose authentication is off.
+// every scope this client knows on a box whose authentication is off.
 func (s AuthState) Granted() map[string]bool {
 	if s.AuthOff {
 		return ExpandScopes([]string{ScopeAll})
@@ -148,13 +156,13 @@ func (s AuthState) Granted() map[string]bool {
 // LoginResult is the session a successful account login opens.
 type LoginResult struct {
 	SID       string `json:"sid"`
-	User      string `json:"user"`
-	Role      string `json:"role"`
-	Level     string `json:"level"`
 	AccountID string `json:"account_id"`
+	User      string `json:"user"`
 	// MustChangePassword is set for an account whose password has to be
 	// changed on the box before it may do anything else.
-	MustChangePassword bool `json:"must_change_password"`
+	MustChangePassword bool   `json:"must_change_password"`
+	Level              string `json:"level"`
+	Role               string `json:"role"`
 }
 
 type loginBody struct {

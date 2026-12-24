@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 package proc
 
@@ -15,13 +15,13 @@ type DescriptionFlags int
 
 // The bits of [DescriptionFlags], as rfd and hs485d define them.
 const (
-	// FlagVisible marks a visible device or channel (OpenCCU-Base
+	// FlagVisible: the device or channel is meant to be shown (OpenCCU-Base
 	// src/rfd/RFDeviceDescription.h:62, src/rfd/RFChannelDescription.h:50).
 	FlagVisible DescriptionFlags = 1 << 0
-	// FlagInternal marks a channel used only internally
+	// FlagInternal: the channel is for internal use only
 	// (src/rfd/RFChannelDescription.h:51); defined for channels only.
 	FlagInternal DescriptionFlags = 1 << 1
-	// FlagDontDelete marks a device that cannot be deleted
+	// FlagDontDelete: the process does not let the device go
 	// (src/rfd/RFDeviceDescription.h:63); defined for devices only.
 	FlagDontDelete DescriptionFlags = 1 << 3
 )
@@ -34,16 +34,16 @@ type RxModes int
 
 // The bits of [RxModes].
 const (
-	// RxAlways: the receiver is always on.
+	// RxAlways: a frame reaches the device at any time.
 	RxAlways RxModes = 1 << 0
-	// RxBurst: the receiver is in wake-on-radio mode.
+	// RxBurst: the device is reached by wake-on-radio.
 	RxBurst RxModes = 1 << 1
-	// RxConfig: the receiver can be addressed after it sent a sysinfo frame.
+	// RxConfig: the device listens once it has sent a sysinfo frame.
 	RxConfig RxModes = 1 << 2
-	// RxWakeup: the receiver can be addressed by a wakeup message after its
-	// own transmission.
+	// RxWakeup: a wakeup message that follows a transmission of the device
+	// reaches it.
 	RxWakeup RxModes = 1 << 3
-	// RxLazyConfig: the receiver can be reached by a CallCCU telegram.
+	// RxLazyConfig: a CallCCU telegram gets through to the device.
 	RxLazyConfig RxModes = 1 << 4
 )
 
@@ -55,11 +55,11 @@ type Direction int
 
 // The bits of [Direction].
 const (
-	// DirectionNone: the channel cannot be linked.
+	// DirectionNone: the channel takes no part in direct links.
 	DirectionNone Direction = 0
-	// DirectionSender: the channel is the sender of a direct link.
+	// DirectionSender: the channel stands on the sending side.
 	DirectionSender Direction = 1
-	// DirectionReceiver: the channel is the receiver of a direct link.
+	// DirectionReceiver: the channel stands on the receiving side.
 	DirectionReceiver Direction = 2
 )
 
@@ -67,9 +67,9 @@ const (
 // getDeviceDescription, listTeams, listReplaceableDevices and addDevice
 // return it and newDevices announces it.
 //
-// rfd writes the device members at OpenCCU-Base src/rfd/RFDevice.cpp:242-261
+// rfd writes the device members at OpenCCU-Base src/rfd/RFDevice.cpp:242-274
 // and the channel members at src/rfd/RFChannel.cpp:978-1003 (TEAM_CHANNELS at
-// src/rfd/RFTeam.cpp:46-53), hs485d at src/hs485d/HS485Device.cpp:308-321 and
+// src/rfd/RFTeam.cpp:46-53), hs485d at src/hs485d/HS485Device.cpp:308-336 and
 // src/hs485d/HS485Channel.cpp:303-317. Both append the free-form fields of the
 // device XML (src/libhsscomm/HSSDescription.cpp:21-27), which only Raw
 // carries. SUBTYPE and FIRMWARE_UPDATE_STATE appear only in the HmIP-RF and
@@ -95,8 +95,8 @@ type DeviceDescription struct {
 	// HmIP-RF and VirtualDevices; see docs/proc.md.
 	Updatable bool
 	// FirmwareUpdateState is the HMIPServer's state name, e.g. "UP_TO_DATE"
-	// (hmrpctest/golden/xmlrpc/HmIP-RF/getDeviceDescription.response); no
-	// open source lists the names.
+	// (hmrpctest/golden/xmlrpc/HmIP-RF/getDeviceDescription.response); see
+	// docs/proc.md for the names the WebUI tells apart.
 	FirmwareUpdateState string
 	Version             int
 	Flags               DescriptionFlags
@@ -192,14 +192,13 @@ type Operations int
 
 // The bits of [Operations].
 const (
-	// OperationRead: the parameter can be read.
+	// OperationRead: a read returns the value.
 	OperationRead Operations = 1
-	// OperationWrite: the parameter can be written.
+	// OperationWrite: a write is accepted.
 	OperationWrite Operations = 2
-	// OperationEvent: the parameter sends events.
+	// OperationEvent: changes arrive as events.
 	OperationEvent Operations = 4
-	// OperationDetermine: the device can determine the value itself
-	// (determineParameter).
+	// OperationDetermine: determineParameter works on the parameter.
 	OperationDetermine Operations = 8
 )
 
@@ -209,17 +208,18 @@ type ParameterFlags int
 
 // The bits of [ParameterFlags].
 const (
-	// ParameterFlagVisible: the source marks this bit obsolete.
+	// ParameterFlagVisible: obsolete according to the header.
 	ParameterFlagVisible ParameterFlags = 1 << 0
-	// ParameterFlagInternal: the parameter is used internally only.
+	// ParameterFlagInternal: the parameter is for internal use and a user
+	// interface leaves it out.
 	ParameterFlagInternal ParameterFlags = 1 << 1
-	// ParameterFlagTransform: a change of the parameter can change the
-	// description of its channel.
+	// ParameterFlagTransform: after a write the channel may have another
+	// description.
 	ParameterFlagTransform ParameterFlags = 1 << 2
-	// ParameterFlagService: the parameter is a service message.
+	// ParameterFlagService: the value is reported as a service message.
 	ParameterFlagService ParameterFlags = 1 << 3
-	// ParameterFlagSticky: the service message does not reset itself when
-	// its cause goes away.
+	// ParameterFlagSticky: the service message stays pending until it is
+	// reset, even when its cause is gone.
 	ParameterFlagSticky ParameterFlags = 1 << 4
 )
 
@@ -355,8 +355,8 @@ type GetLinksFlags int32
 
 // The bits of [GetLinksFlags].
 const (
-	// GetLinksGroup: for a channel in a group (a key pair), return the links
-	// of every channel of the group.
+	// GetLinksGroup widens the answer to all channels of the group, such as
+	// a key pair, the channel belongs to.
 	GetLinksGroup GetLinksFlags = 0x01
 	// GetLinksSenderParamset fills [Link.SenderParamset].
 	GetLinksSenderParamset GetLinksFlags = 0x02
@@ -374,13 +374,13 @@ type LinkFlags int
 
 // The bits of [LinkFlags].
 const (
-	// LinkSenderInvalid: the link is broken on the sender side.
+	// LinkSenderInvalid: the sender's half of the link is defective.
 	LinkSenderInvalid LinkFlags = 0x01
-	// LinkReceiverInvalid: the link is broken on the receiver side.
+	// LinkReceiverInvalid: the receiver's half of the link is defective.
 	LinkReceiverInvalid LinkFlags = 0x02
-	// LinkSenderUnknown: the sender device is unknown to the CCU.
+	// LinkSenderUnknown: the CCU knows no such sender.
 	LinkSenderUnknown LinkFlags = 0x04
-	// LinkReceiverUnknown: the receiver device is unknown to the CCU.
+	// LinkReceiverUnknown: the CCU knows no such receiver.
 	LinkReceiverUnknown LinkFlags = 0x08
 )
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors. Portions derived from aiohomematic, Copyright 2021-2026 SukramJ and Daniel Perna, MIT.
 
 package ccu
 
@@ -30,7 +30,9 @@ type Policy struct {
 	// DeinitTimeout bounds each deinit on [Connection.Close].
 	DeinitTimeout time.Duration
 	// CallTimeout bounds each call the connection makes on its own
-	// behalf: init, deinit during recovery, ping, the probes.
+	// behalf: init and the deinit before it, ping, the recovery's
+	// system.listMethods and the interface list probe. The checkrega.cgi
+	// probes have [ReadinessPolicy.ProbeTimeout].
 	CallTimeout time.Duration
 }
 

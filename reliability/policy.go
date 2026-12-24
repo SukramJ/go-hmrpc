@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors. Portions derived from aiohomematic, Copyright 2021-2026 SukramJ and Daniel Perna, MIT.
 
 package reliability
 
@@ -99,9 +99,9 @@ type ThrottleConfig struct {
 	BurstWindow time.Duration
 	// InterCommandDelay is the minimum gap between two non-critical calls.
 	InterCommandDelay time.Duration
-	// MaxQueueDepth caps the non-critical calls waiting for a permit; a
-	// call beyond it fails at once with [ErrQueueFull]. Zero leaves the
-	// queue unbounded.
+	// MaxQueueDepth is the number of waiting calls, critical ones counted,
+	// at which a further non-critical call fails at once with
+	// [ErrQueueFull]. Zero leaves the queue unbounded.
 	MaxQueueDepth int
 }
 
@@ -132,8 +132,7 @@ type Policy struct {
 
 // Default operating values. They are the values openccu-loom runs with,
 // carried over so a consumer migrating from it behaves as before. They are
-// choices about how hard to press a CCU, not facts about the CCU: no
-// firmware source states how long any of these conditions lasts.
+// choices about how hard to press a CCU, not facts about the CCU.
 const (
 	// DefaultFailureThreshold: five consecutive wire failures open the
 	// breaker.
@@ -194,7 +193,7 @@ func DefaultControlMethods() []string {
 // Reads and writes each get one call in flight with a queue of four; the
 // control class gets eight in flight, so a burst of registrations during a
 // reconnect does not stall device traffic. The burst guard and the
-// inter-command delay are off: openccu-loom never enabled them, and pacing
+// inter-command delay are off, as openccu-loom ran them: pacing
 // radio traffic is a change that needs measuring against a real CCU first.
 // Coalescing of identical reads is on.
 func DefaultPolicy() Policy {

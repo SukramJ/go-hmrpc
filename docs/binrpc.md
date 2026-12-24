@@ -55,7 +55,7 @@ every captured CUxD request and answer byte for byte.
 | rfd reads a date-time as UTC seconds and writes a stored one back as local time: sent as 12:00 UTC to a CCU on Europe/Berlin in December, it came back as 11:00 UTC. This module does not compensate; the seconds on the wire are what each side sent. | `binrpc/testdata/datetime-binary/rfd_get_datetime.response`, `TestLiveRFDMovesADateTimeByItsUTCOffset` |
 | A tag that does not exist (0x007) makes rfd fail the whole call, unlike 0x005 and 0x006. CUxD answers a date-time, a binary value, an int and tag 0x007 with the same fault, so whether CUxD decodes 0x005 and 0x006 is not measurable from outside. | `TestLiveUnknownTagIsNotLikeDateTimeOrBinary` |
 | A double is carried as mantissa·2^exponent/2^30, so a level set to 0.3 comes back from CUxD as 0.2999999998137355. | `callback-binrpc/CUxD/system.multicall_6` |
-| CUxD does not serve `system.multicall`: it answers fault -1, "unknown method name". It sends its own events as `system.multicall`, though. | `binrpc/CUxD/system.multicall`, `callback-binrpc/CUxD/system.multicall` |
+| CUxD does not serve `system.multicall`: it answers fault -1, "unknown.method name". It sends its own events as `system.multicall`, though. | `binrpc/CUxD/system.multicall`, `callback-binrpc/CUxD/system.multicall` |
 | A CCU exposes no BIN-RPC listener of its own to the LAN: on OpenCCU port 2001 is lighttpd proxying XML-RPC over HTTP to rfd on port 32001. On the test CCU rfd is bound to 0.0.0.0:32001, but a connection from the LAN to 32001 did not open; the rfd captures above went through an SSH tunnel. CUxD (8701) is the one BIN-RPC server a client reaches. | OpenCCU `buildroot-external/overlay/base/etc/lighttpd/conf.d/webui_remoteapi.conf:118-126` |
 
 ## Errors

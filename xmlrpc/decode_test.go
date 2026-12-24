@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 package xmlrpc
 
@@ -275,8 +275,8 @@ func TestDecodeCallToleratesPrologAndLeadingTrivia(t *testing.T) {
 	}
 }
 
-// A CCU answers a void call with a bare <param/>; the decoder keeps the slot
-// as nil instead of failing the whole reply.
+// The decoder keeps the slot of a bare <param/> as nil instead of failing
+// the whole message.
 func TestDecodeReadsAnEmptyParamAsNil(t *testing.T) {
 	t.Parallel()
 	call, err := DecodeCall(strings.NewReader(

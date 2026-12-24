@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 package hmrpc
 
@@ -22,7 +22,7 @@ const (
 )
 
 // Context describes one call: where it went and what it asked for. Every
-// transport error carries it (see [ContextError]); every [Observer] sees it.
+// transport error carries it (see [ContextError]); an [Observer] is given it.
 type Context struct {
 	Protocol  Protocol
 	Method    string // remote method name, or the HTTP path for occulited

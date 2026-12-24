@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 package xmlrpc
 
@@ -88,12 +88,12 @@ func encodeStruct(e *xml.Encoder, s value.Struct) error {
 }
 
 // encodeMember writes a member's value. The method name of a
-// system.multicall entry goes out untyped, <value>name</value>: the HmIP-RF
-// and VirtualDevices processes never answer a batch whose methodName is a
-// typed <string>, while the same batch with the name untyped is answered at
-// once. Typed strings elsewhere, sub-call parameters included, are read
-// fine. Witnessed against a live CCU; the fixtures under
-// hmrpctest/golden/xmlrpc pin the answered form.
+// system.multicall entry goes out untyped, <value>name</value>: on a
+// live CCU HmIP-RF and VirtualDevices left a batch whose methodName was a
+// typed <string> without an answer and answered the same batch with the name
+// untyped at once. Typed strings elsewhere, sub-call parameters included,
+// are read. The fixtures under hmrpctest/golden/xmlrpc hold the answered
+// form.
 func encodeMember(e *xml.Encoder, m value.Member) error {
 	if s, ok := m.Value.(value.String); ok && m.Name == "methodName" {
 		return writeUntyped(e, string(s))

@@ -14,11 +14,12 @@ events through, and the HTTP API of an openccu-lite box.
   systems are the oracle, not round trips through the module's own codec.
 - **Standard library only**, no CGo, MIT licensed.
 
-> **Status: under construction.** The code moves out of
-> [openccu-loom](https://github.com/SukramJ/openccu-loom) slice by slice
-> (openccu-loom
+> **Status: v0.x.** The code comes from
+> [openccu-loom](https://github.com/SukramJ/openccu-loom), which uses this
+> module for its CCU connection (openccu-loom
 > [ADR 0093](https://github.com/SukramJ/openccu-loom/blob/main/docs/adr/0093-homematic-rpc-shared-module.md)).
-> There is no release yet; the API will change until v1.0.0.
+> The API can change until v1.0.0; [CHANGELOG.md](./CHANGELOG.md) records
+> what each release changes.
 
 ## Install
 

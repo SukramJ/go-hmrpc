@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 package ccu
 
@@ -56,8 +56,9 @@ func (t SystemType) String() string {
 
 // Credentials authenticate against a CCU with authentication enabled: HTTP
 // Basic on the interface ports and on /tclrega.exe, Session.login on
-// JSON-RPC. A CCU with authentication enabled answers every call without
-// them with HTTP 401 (docs/xmlrpc.md, "Wire facts").
+// JSON-RPC. A CCU with authentication enabled answers a call without them
+// on those two HTTP surfaces with HTTP 401 (docs/xmlrpc.md and docs/rega.md,
+// "Wire facts").
 type Credentials struct {
 	Username string
 	Password string
@@ -155,7 +156,9 @@ type Config struct {
 	Hooks Hooks
 	// Watcher receives every [Event]; nil drops them.
 	Watcher Watcher
-	// Observer sees every call the connection makes; nil sees none.
+	// Observer sees the calls of the connection's clients (interface
+	// processes, JSON-RPC, ReGa), not its requests to checkrega.cgi or to
+	// an openccu-lite box's HTTP API; nil sees none.
 	Observer hmrpc.Observer
 	// Policy holds every threshold; zero fields take [DefaultPolicy].
 	Policy Policy

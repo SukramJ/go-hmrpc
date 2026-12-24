@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors. Portions derived from OpenCCU-Base WebUI, Copyright eQ-3 AG and OpenCCU Contributors, Apache-2.0.
 
 package jsonrpc
 
@@ -119,15 +119,10 @@ func TestSetLinkInfo(t *testing.T) {
 	if err := c.SetLinkInfo(context.Background(), "BidCos-RF", "HEQ0123456:1", "HEQ0654321:1", "my-link", "desc"); err != nil {
 		t.Fatalf("SetLinkInfo: %v", err)
 	}
-	// The names are the CCU's own, and they are NOT the ones getLinkInfo
-	// uses. www/api/methods.conf in the firmware declares:
-	//
-	//	Interface.setLinkInfo ARGUMENTS {_session_id_ interface sender receiver name description}
-	//	Interface.getLinkInfo ARGUMENTS {_session_id_ interface senderAddress receiverAddress}
-	//
-	// and setlinkinfo.tcl reads $args(sender) / $args(receiver). Sending the
-	// long form leaves a declared argument unset, checkArguments rejects the
-	// call, and the rename fails upstream.
+	// setLinkInfo declares the short names sender and receiver, getLinkInfo
+	// the long ones (OpenCCU-Base www/api/methods.conf:129-134, :351-356).
+	// Sending the long form leaves a declared argument unset, and the CCU
+	// rejects the call.
 	checks := map[string]string{
 		"interface":   "BidCos-RF",
 		"sender":      "HEQ0123456:1",
@@ -140,8 +135,7 @@ func TestSetLinkInfo(t *testing.T) {
 			t.Errorf("param %q = %q, want %q", k, got, want)
 		}
 	}
-	// The long form must NOT be sent: an argument the method does not declare
-	// is what this call used to carry instead of the one it needs.
+	// The long form must not be sent.
 	for _, k := range []string{"senderAddress", "receiverAddress"} {
 		if _, present := gotParams[k]; present {
 			t.Errorf("param %q was sent; setLinkInfo declares the short form", k)
@@ -169,7 +163,7 @@ func TestSetInstallModeHMIP(t *testing.T) {
 	if iface, _ := gotParams["interface"].(string); iface != "HmIP-RF" {
 		t.Errorf("interface=%q, want HmIP-RF", iface)
 	}
-	// on must be the string "true" per the CCU wire protocol.
+	// on is sent as a string.
 	if on, _ := gotParams["on"].(string); on != "true" {
 		t.Errorf("on=%q, want %q", on, "true")
 	}
@@ -244,14 +238,6 @@ func TestSuppressServiceMessage(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// methods
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// methods
-// ---------------------------------------------------------------------------
-
 // TestExecuteProgram verifies the ISE-ID is forwarded via Program.execute.
 func TestExecuteProgram(t *testing.T) {
 	t.Parallel()
@@ -300,11 +286,11 @@ func TestIsInterfacePresent(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Batch 2: JSON-RPC typed write-wrappers
+// Typed write wrappers
 // ---------------------------------------------------------------------------
 
 // TestSetSystemVariableBool verifies that the value is sent as an integer
-// (1 for true, 0 for false) per CCU wire contract.
+// (1 for true, 0 for false).
 func TestSetSystemVariableBool(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -583,7 +569,7 @@ func TestInterfaceGetLinks(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// L06: GetSystemVariable
+// GetSystemVariable
 // ---------------------------------------------------------------------------
 
 // TestGetSystemVariableString verifies that the name parameter is forwarded
@@ -612,8 +598,8 @@ func TestGetSystemVariableString(t *testing.T) {
 	}
 }
 
-// TestGetSystemVariableFloat verifies that a numeric sysvar value is decoded
-// as float64 (CCU JSON-RPC wire type).
+// TestGetSystemVariableFloat verifies that a JSON number in the answer is
+// decoded as float64.
 func TestGetSystemVariableFloat(t *testing.T) {
 	t.Parallel()
 	srv := newTestServer(t, map[string]func(envelope) any{
@@ -654,7 +640,7 @@ func TestGetSystemVariableError(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// L06: DownloadBackup
+// DownloadBackup
 // ---------------------------------------------------------------------------
 
 // TestDownloadBackupSuccess verifies that the CCU session ID is embedded in
@@ -719,8 +705,7 @@ func TestDownloadBackupNoSession(t *testing.T) {
 	}
 }
 
-// TestDownloadBackupCCUError verifies that a non-200 HTTP status from the CCU
-// CGI is surfaced as ErrInternalBackendException.
+// TestGetHttpsRedirectEnabledTrue verifies that a true result is returned as true.
 func TestGetHttpsRedirectEnabledTrue(t *testing.T) {
 	t.Parallel()
 	srv := newTestServer(t, map[string]func(envelope) any{
@@ -951,22 +936,6 @@ func TestSetSystemVariableDispatchUnsupportedType(t *testing.T) {
 		t.Fatal("expected error for unsupported type")
 	}
 }
-
-// ---------------------------------------------------------------------------
-// SetProgramState
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// AcceptDeviceInInbox
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// AcknowledgeMessage
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// TriggerFirmwareUpdate
-// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 // GetInstallMode
@@ -1470,11 +1439,9 @@ func TestListBidcosInterfacesEmptyResult(t *testing.T) {
 }
 
 // --- CCU security posture + CCU-reported interface list -------------------
-// GetAuthEnabled / GetHTTPSRedirectEnabled / ListInterfaces feed the
-// per-central system info (`GET /api/v1/system/ccu`). All three are
-// best-effort at bring-up: a firmware that does not implement the method
-// must degrade to the zero value rather than fail the central, so the
-// nil-result and wrong-type paths matter as much as the happy path.
+// GetAuthEnabled, GetHTTPSRedirectEnabled and ListInterfaces answer the zero
+// value for a null result or one of another type instead of an error, so those
+// paths are tested beside the regular one.
 
 func TestGetAuthEnabled(t *testing.T) {
 	t.Parallel()
@@ -1622,15 +1589,15 @@ func TestListInterfaces(t *testing.T) {
 // no type, no address and no url at all - so a decoder that reads only
 // the latter three yields entries whose every string field is empty.
 //
-// That is not cosmetic: a consumer that keys its interfaces by address
-// sees empty, duplicate keys. The test above uses a hypothetical
-// type/address/url payload, which is how the gap could survive: it
-// encoded the assumption rather than the wire.
+// A consumer that keys its interfaces by address would see empty, duplicate
+// keys. The test above uses type, address and url, which the CCU's script does
+// not write (OpenCCU-Base
+// src/webui/www/api/methods/interface/listinterfaces.tcl:18-29).
 func TestListInterfacesRealFirmwareShape(t *testing.T) {
 	t.Parallel()
 	srv := newTestServer(t, map[string]func(envelope) any{
 		"Interface.listInterfaces": func(envelope) any {
-			// Captured verbatim from a live CCU.
+			// The shape of a CCU's answer, with CUxD installed.
 			return okResult([]map[string]any{
 				{"name": "CUxD", "port": 8701, "info": "CUxD"},
 				{"name": "BidCos-RF", "port": 32001, "info": "BidCos-RF"},
@@ -1649,8 +1616,7 @@ func TestListInterfacesRealFirmwareShape(t *testing.T) {
 	if len(got) != 4 {
 		t.Fatalf("len=%d, want 4", len(got))
 	}
-	// `name` is the token configured_interfaces is keyed on, so it has to
-	// reach Address for the managed/unmanaged comparison to mean anything.
+	// name is the interface identifier, so it has to reach Address.
 	seen := make(map[string]bool, len(got))
 	for _, e := range got {
 		if e.Address == "" {
@@ -1671,8 +1637,7 @@ func TestListInterfacesRealFirmwareShape(t *testing.T) {
 
 // TestListInterfacesMalformedFieldsDegradeToZero pins that an entry whose
 // fields carry an unexpected wire shape (or are missing entirely) still
-// yields an entry with zero values instead of erroring — the CCU-side view
-// is a status-page nicety and must never fail bring-up.
+// yields an entry with zero values instead of erroring.
 func TestListInterfacesMalformedFieldsDegradeToZero(t *testing.T) {
 	t.Parallel()
 	srv := newTestServer(t, map[string]func(envelope) any{
@@ -1744,9 +1709,8 @@ func TestListInterfacesError(t *testing.T) {
 }
 
 // --- wire-coercion helpers ------------------------------------------------
-// Tested directly rather than through ListBidcosInterfaces: the CCU emits
-// these fields in several shapes across firmware generations, and the
-// json.Number branch is unreachable through the default decoder, so a
+// Tested directly rather than through ListBidcosInterfaces: the json.Number
+// branch is unreachable through the default decoder, so a
 // server-driven test cannot cover it.
 
 func TestBidcosString(t *testing.T) {

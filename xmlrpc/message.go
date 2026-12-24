@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 package xmlrpc
 
@@ -25,8 +25,8 @@ type MethodCall struct {
 	Params []value.Value
 }
 
-// MethodResponse is the server-side reply envelope. Exactly one of
-// Params / Fault is populated on a correctly-formed response.
+// MethodResponse is the server-side reply envelope. At most one
+// of Params and Fault is set; a void response has neither.
 type MethodResponse struct {
 	Params []value.Value
 	Fault  *hmrpc.Fault
@@ -76,7 +76,7 @@ func encodeCall(w io.Writer, mc *MethodCall, refs bool) error {
 }
 
 // EncodeResponse writes mr to w. If Fault is set, Params is ignored; if
-// both are nil, an empty <params/> is emitted (CCU "void" convention).
+// both are nil, an empty <params/> is emitted.
 func EncodeResponse(w io.Writer, mr *MethodResponse) error {
 	return encodeResponse(w, mr, false)
 }
@@ -379,8 +379,7 @@ func decodeParam(d *xml.Decoder) (value.Value, error) {
 			return v, nil
 		case xml.EndElement:
 			if t.Name.Local == "param" {
-				// Allow an empty <param/> to decode as value.Nil — seen in
-				// the wild on CCU "void" replies.
+				// An empty <param/> decodes as value.Nil.
 				return value.Nil{}, nil
 			}
 		}
@@ -388,7 +387,7 @@ func decodeParam(d *xml.Decoder) (value.Value, error) {
 }
 
 // encodeFault writes a <fault> with a struct containing faultCode and
-// faultString, matching the Spec.
+// faultString, as the XML-RPC specification asks.
 func encodeFault(e *xml.Encoder, f *hmrpc.Fault) error {
 	faultStart := xml.StartElement{Name: xml.Name{Local: "fault"}}
 	if err := e.EncodeToken(faultStart); err != nil {

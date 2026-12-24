@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 package occulited
 
@@ -9,12 +9,12 @@ import (
 	"net/url"
 )
 
-// Add-on notices: what an add-on says on the box's Status page, beside
-// the system's own warnings. The routes are open and take the add-on's
-// control token as a Bearer — not an API token and not a session. The
-// token names the add-on, and reaches that add-on's notices alone. The
-// box mints it anew at every start of its service, so each call here
-// carries the token it is given and nothing is kept.
+// Add-on notices, which the box's Status page shows. The calls below take
+// the add-on's control token as a parameter: the token decides whose notices
+// a call reads or writes, and an API token is refused. The client does not
+// store it, because every start of occulited replaces it; a caller reads it
+// again before a call (occulited internal/httpapi/addonnotices.go:12-17,
+// internal/system/addonctl.go:19-21 at 492a141).
 
 const noticesBase = systemBase + "/addon-notices"
 
@@ -38,14 +38,15 @@ type NoticeText struct {
 
 // Notice is one add-on notice as the box holds it.
 type Notice struct {
-	// ID is the add-on's own name for the notice: a-z, 0-9, ".", "_" and
-	// "-", starting with a letter or digit, at most 64 characters.
+	// ID is chosen by the add-on. The box takes up to 64 lower-case
+	// letters, digits, ".", "_" and "-", the first a letter or a digit.
 	ID       string      `json:"id"`
 	Severity string      `json:"severity"`
 	Title    NoticeText  `json:"title"`
 	Text     *NoticeText `json:"text,omitempty"`
-	// Link is an in-app path of the box's shell; empty leads to the
-	// add-on's settings page.
+	// Link is the path, without scheme and host, that the notice's button
+	// opens in the box's web UI. Without one the button opens
+	// /addon-settings/<add-on id>.
 	Link string `json:"link,omitempty"`
 }
 
@@ -59,11 +60,11 @@ type noticeWrite struct {
 }
 
 // NoticeList is GET /addon-notices: the add-on the token names, how many
-// notices it may hold, and the ones it holds in posting order.
+// notices it may hold, and the ones it holds, the first posted first.
 type NoticeList struct {
 	Addon   string   `json:"addon"`
-	Max     int      `json:"max"`
 	Notices []Notice `json:"notices"`
+	Max     int      `json:"max"`
 }
 
 // controlRequest is a request that carries an add-on control token in

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors. Portions derived from aiohomematic, Copyright 2021-2026 SukramJ and Daniel Perna, MIT.
 
 package reliability
 
@@ -41,8 +41,9 @@ type RetryStats struct {
 
 // ExhaustedHook is told about a call that failed on the last attempt
 // [RetryConfig.MaxAttempts] allows: the method, the number of attempts and
-// the error the call returns. It runs on the calling goroutine before the
-// call returns and must not block. A call that stops early (an error a
+// the error the call returns. It runs before the call returns, on the
+// calling goroutine, or for a coalesced read on the goroutine that makes the
+// shared call, and must not block. A call that stops early (an error a
 // repeat cannot change, a lost reply that is not safe to resend, a done
 // context) is not exhausted and not reported.
 type ExhaustedHook func(method string, attempts int, err error)
@@ -51,13 +52,12 @@ type ExhaustedHook func(method string, attempts int, err error)
 // for concurrent use.
 //
 // It repeats only what a repeat can change: a transport failure
-// ([hmrpc.ErrNoConnection]), a fault the catalogue calls transient
-// ([hmrpc.FaultCode.Transient]), a full throttle queue, and, when a
-// [RecoveryWaiter] is set, a breaker rejection. After a lost reply
-// ([hmrpc.ErrReplyLost]) the remote may already have executed the call, so
-// it is sent again only when the method catalogue marks it safe to resend
-// ([hmrpc.MethodInfo.ResendSafe]); a method the catalogue does not know is
-// sent once.
+// ([hmrpc.ErrNoConnection]), a transient fault ([hmrpc.Fault.Transient]), a
+// full throttle queue, and, when a [RecoveryWaiter] is set, a breaker
+// rejection. After a lost reply ([hmrpc.ErrReplyLost]) the remote may
+// already have executed the call, so it is sent again only when the method
+// catalogue marks it safe to resend ([hmrpc.MethodInfo.ResendSafe]); a
+// method the catalogue does not know is sent once.
 type Retrier struct {
 	cfg      RetryConfig
 	recovery RecoveryWaiter
@@ -172,8 +172,8 @@ func (r *Retrier) do(ctx context.Context, method string, recovery RecoveryWaiter
 		if recovery != nil && !fixed {
 			// The next attempt bypasses the breaker, so while it is open
 			// the retrier waits for it instead of sending into a link
-			// another call has just found dead. The wait is never shorter
-			// than the backoff it replaces.
+			// another call has just found dead. The deadline is never
+			// earlier than the end of the backoff the wait replaces.
 			deadline := r.now().Add(max(wait, r.cfg.RecoveryWait))
 			if recovery.WaitForRecovery(ctx, deadline) {
 				r.count(func(s *RetryStats) { s.RecoveryWaits++ })

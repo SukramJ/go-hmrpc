@@ -1,0 +1,3 @@
+# work	notice	licence	texts	named by
+OpenCCU-Base WebUI	OpenCCU-Base WebUI, Copyright eQ-3 AG and OpenCCU Contributors, Apache-2.0	Apache-2.0	licenses/Apache-2.0.txt	\bmethods\.conf\b|\bwww/api/|\.tcl\b
+aiohomematic	aiohomematic, Copyright 2021-2026 SukramJ and Daniel Perna, MIT	MIT	licenses/aiohomematic-MIT.txt	(?i)\baiohomematic\b

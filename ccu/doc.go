@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 // Package ccu turns a configuration into a working, supervised connection
 // to one CCU.
@@ -26,4 +26,8 @@
 // probes, and the boot goroutine that runs readiness and the hook first.
 // [Connection.Close] stops them all, unregisters every interface with
 // deinit and returns once every goroutine has returned.
+//
+// An openccu-lite connection registers nothing with an interface process:
+// one goroutine reads the box's event stream, one per interface follows what
+// the stream says about it, and Close has no deinit to send.
 package ccu

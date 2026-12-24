@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 package ccu
 
@@ -41,16 +41,16 @@ type Lite struct {
 // FirmwareStateHandler is implemented by a [Config.Handler] that wants the
 // firmware messages of an openccu-lite box. The box reports the firmware
 // update state of a device as the string its interface process keeps in
-// the device description's FIRMWARE_UPDATE_STATE; a CCU reports the same
-// change as a numeric firmwareUpdateStatusChanged callback, and no source
-// maps one onto the other, so the string is handed on as it is. A handler
+// the device description's FIRMWARE_UPDATE_STATE. It is handed on as it
+// is, not as the number of a [callback.Handler]'s
+// FirmwareUpdateStatusChanged: nothing maps one onto the other. A handler
 // without this method does not receive firmware messages.
 type FirmwareStateHandler interface {
 	FirmwareUpdateStateChanged(ctx context.Context, interfaceID, address, state string) error
 }
 
 // liteStreamTypes are the stream messages a lite connection consumes. The
-// box's own sweep readings (the state message, source "sweep") are left
+// values occulited read itself (the state message, source "sweep") are left
 // out: no interface process reported them, so they are not callbacks.
 // hello and resync arrive whatever the filter says.
 var liteStreamTypes = []string{
@@ -691,7 +691,7 @@ func (ic *iface) liteReadBack(ctx context.Context, st State, ever bool, attempt 
 // it asks the handler which devices it knows (ListDevices, entries with
 // ADDRESS and VERSION) and announces with NewDevices every description
 // whose address the handler does not know or whose VERSION differs
-// (OpenCCU-Base src/libhsscomm/HSSManager.cpp:282-299). On a box nothing
+// (OpenCCU-Base src/libhsscomm/HSSManager.cpp:282-307). On a box nothing
 // else announces the devices an interface already has.
 func (ic *iface) liteInventory(ctx context.Context) error {
 	known, err := ic.c.cfg.Handler.ListDevices(ctx, ic.id)

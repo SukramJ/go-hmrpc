@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 package occulited
 
@@ -21,8 +21,9 @@ const upnpPath = "/upnp/basic_dev.cgi"
 
 // UPnPDevice is the device element of the box's open UPnP description at
 // /upnp/basic_dev.cgi: manufacturer and model name are "openccu-lite",
-// SerialNumber is the board serial (or the host name when the board has
-// none), FriendlyName the host name.
+// SerialNumber is the HomematicIP radio module's SGTIN, else the board
+// serial, else the host name, and FriendlyName is "openccu-lite - " and the
+// host name (occulited internal/ssdp/ssdp.go:270-275 at 492a141).
 type UPnPDevice struct {
 	DeviceType       string `xml:"deviceType"`
 	FriendlyName     string `xml:"friendlyName"`

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 package value_test
 
@@ -49,8 +49,8 @@ func TestEveryTypeReportsItsKind(t *testing.T) {
 	}
 }
 
-// TestStructGetIsCaseSensitive pins exact member-name matching: the
-// interface processes send VALUE and value as different keys.
+// TestStructGetIsCaseSensitive pins exact member-name matching: VALUE and
+// value are two names.
 func TestStructGetIsCaseSensitive(t *testing.T) {
 	s := value.Struct{Members: []value.Member{{Name: "VALUE", Value: value.Int(1)}}}
 	if _, ok := s.Get("value"); ok {

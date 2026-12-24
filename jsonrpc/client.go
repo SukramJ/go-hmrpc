@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors. Portions derived from aiohomematic, Copyright 2021-2026 SukramJ and Daniel Perna, MIT.
 
 package jsonrpc
 
@@ -24,17 +24,17 @@ import (
 	"sukramj.dev/go-hmrpc/internal/sendtrack"
 )
 
-// DefaultMaxConcurrent caps in-flight requests on a single JSON-RPC client.
-// The CCU's embedded webserver becomes unstable under higher concurrency;
-// 3 concurrent sessions is the safe operational limit observed in practice.
+// DefaultMaxConcurrent caps in-flight requests on a single JSON-RPC client,
+// so one client cannot load the CCU's web server with parallel work. How many
+// it stands is not measured; [WithMaxConcurrent] changes the bound.
 const DefaultMaxConcurrent = 3
 
-// DefaultTimeout is the per-request timeout applied when the caller
-// supplies a ctx without a deadline.
+// DefaultTimeout bounds one request of the client used when no
+// [WithHTTPClient] is given. It holds beside the deadline of the caller's ctx,
+// for a [LongPoll] call too.
 const DefaultTimeout = 30 * time.Second
 
-// sessionParamKey is the parameter name every authenticated CCU
-// JSON-RPC call must carry.
+// sessionParamKey is the parameter that carries the session.
 const sessionParamKey = "_session_id_"
 
 // config holds what the options set.
@@ -54,8 +54,9 @@ type config struct {
 type Option func(*config)
 
 // WithCredentials makes the client log in with Session.login and carry the
-// session on every call. Without credentials, calls go out unauthenticated,
-// which a CCU without WebUI authentication accepts.
+// session on every call. Without credentials, calls go out without a session:
+// the CCU then serves the methods of [LevelNone] and answers any other with
+// [CodeInternalError] (OpenCCU-Base www/api/homematic.cgi:108-117).
 func WithCredentials(username, password string) Option {
 	return func(c *config) { c.username, c.password = username, password }
 }
@@ -86,12 +87,8 @@ func WithResponseLimit(n int64) Option { return func(c *config) { c.responseLimi
 // DefaultResponseLimit bounds a response body, guarding against an
 // oversized or hostile body exhausting memory. It sits far above the
 // XML-RPC limit because the bulk calls (Device.listAllDetail, a bulk-value
-// ReGa script) return every value of every device in one response, which on
-// an installation with thousands of devices runs to tens of MiB. 128 MiB
-// covers any real CCU, itself too memory-constrained to emit a
-// multi-hundred-MiB body, while still bounding what a hostile endpoint could
-// stream.
-// An exceptionally large installation can raise it with [WithResponseLimit].
+// ReGa script) answer for every device in one response, whose size grows with
+// the installation. An exceptionally large one can raise it with [WithResponseLimit].
 const DefaultResponseLimit = 128 * 1024 * 1024
 
 // loginBackoffMultiplier is the exponential factor applied after each failed
@@ -100,7 +97,8 @@ const loginBackoffMultiplier = 2.0
 
 // loginMaxFailedAttempts is the count of consecutive rejected logins past
 // which the rejection is logged at error level. The client never gives up:
-// [loginMaxBackoff], one attempt per 60 s at most, is what protects the CCU.
+// the backoff, which grows to one attempt per [loginMaxBackoff], is what
+// protects the CCU.
 const loginMaxFailedAttempts = 10
 
 // loginBaseBackoff is the initial backoff duration applied after the
@@ -109,21 +107,21 @@ const loginMaxFailedAttempts = 10
 const loginBaseBackoff = 1 * time.Second
 
 // loginMaxBackoff is the upper bound for the exponential backoff applied
-// between failed login attempts. Mirrors LOGIN_MAX_BACKOFF_SECONDS.
+// between failed login attempts.
 const loginMaxBackoff = 60 * time.Second
 
 // jsonSessionAge is the freshness window for session renewal. If the session
-// was renewed within this many seconds, Renew skips the HTTP round-trip.
+// was opened or renewed within this time, Renew skips the HTTP round-trip.
 const jsonSessionAge = 90 * time.Second
 
 // staleLogoutTimeout bounds the best-effort Session.logout the client issues
 // for a session it is about to abandon.
 const staleLogoutTimeout = 5 * time.Second
 
-// jsonRPCAuthRequiredCode and jsonRPCSessionExpiredCode are the standard
-// JSON-RPC 2.0 codes some backends (CCU simulators among them) use for
-// "no session presented" / "session no longer valid"
-// instead of the CCU's own code 400. Without treating these the same as
+// jsonRPCAuthRequiredCode and jsonRPCSessionExpiredCode are accepted for
+// "no session presented" and "session no longer valid" from a backend that
+// does not use the CCU's own code 400. JSON-RPC 2.0 leaves their meaning to the
+// server (-32000 to -32099). Without treating these the same as
 // CodeAccessDenied, a backend that signals expiry this way never
 // re-logs-in: it keeps sending the dead session id until the client's own
 // freshness window elapses, failing every call on it in the meantime.
@@ -153,11 +151,11 @@ type Client struct {
 	logger     *slog.Logger
 	observer   hmrpc.Observer
 	host       string
-	limit      int64 // max response body bytes; from cfg.ResponseLimit or default
+	limit      int64 // max response body bytes; from cfg.responseLimit
 
 	mu                 sync.Mutex
 	sessionID          string    // empty when logged out
-	lastSessionRefresh time.Time // zero when never renewed
+	lastSessionRefresh time.Time // last login or renewal
 
 	// sessionLoginMu serializes the login/renew decision so a cold-start
 	// burst of concurrent callers does not race into multiple parallel
@@ -174,12 +172,12 @@ type Client struct {
 
 	// Login rate-limiting fields.
 	failedLoginAttempts int           // consecutive auth failures
-	currentBackoff      time.Duration // backoff applied after the next failure
+	currentBackoff      time.Duration // backoff set by the latest failure; the next one doubles it
 
 	// nextLoginAttempt is the earliest time a new Session.login round-trip
 	// may run, per the accumulated backoff. Zero means no backoff is
-	// pending. Checked without sessionLoginMu held so a caller arriving
-	// during an active backoff fails fast instead of queueing behind it.
+	// pending. [Client.Login] returns at once while it lies ahead instead of
+	// sleeping, since its callers hold sessionLoginMu.
 	nextLoginAttempt time.Time
 }
 
@@ -220,11 +218,10 @@ func NewClient(endpoint string, opts ...Option) (*Client, error) {
 	}, nil
 }
 
-// envelope is the on-the-wire request shape. We include the jsonrpc
-// Version field because both 1"
-// a real CCU is also documented to accept it. The ID field is always
-// Set to 0 so the CCU treats every request as
-// a call (not a notification) and returns a response body.
+// envelope is the on-the-wire request shape. The CCU reads id, method and
+// params and ignores the version (OpenCCU-Base www/api/eq3/jsonrpc.tcl:20-36);
+// an answer repeats the id only when the request carried one. The client does
+// not match answers by id, so it always sends 0.
 type envelope struct {
 	JSONRPC string         `json:"jsonrpc"`
 	Method  string         `json:"method"`
@@ -249,10 +246,11 @@ type wireError struct {
 // (if non-nil). Session injection, session upkeep, auth retry, and error
 // mapping run here.
 //
-// Session upkeep is two-layered. Proactively, every Call runs
-// [Client.loginOrRenew] so the session never idles into the CCU's
-// inactivity timeout. Reactively, an expired session that still slips
-// through (CCU reboot, ReGa restart) is detected on the reply — the CCU
+// Session upkeep is two-layered. Proactively, a Call that finds the session
+// older than [jsonSessionAge] renews it first ([Client.loginOrRenew]);
+// between calls nothing renews it, so an idle client's session can expire on
+// the CCU. Reactively, a session the CCU no longer holds is detected on the
+// reply — the CCU
 // signals it as HTTP 200 + JSON-RPC error 400 "access denied", not as an
 // HTTP auth status — and the client transparently re-logs in and retries
 // the call once. A 400 that persists after a fresh login is a genuine
@@ -326,12 +324,12 @@ func RepeatAfterLostReply() CallOption {
 // LongPoll marks a call that waits on the CCU by design until something
 // happens, such as [Client.PollValueChanges]. It takes none of the client's
 // in-flight slots ([WithMaxConcurrent]): the bound protects the CCU from
-// parallel work, and a waiting poll does none (the CCU's documentation of
-// the ValueChange methods in src/webui/www/api: "A waiting poll does not
-// block other requests"), while holding a slot for its whole
-// wait would starve every other call. The observer sees the call with
+// parallel work, and a waiting poll holds up no other request there
+// (OpenCCU-Base src/webui/www/api, page ValueChange, lines 11-12 at
+// 29a8db15), while holding a slot for its whole wait would starve the other calls. The observer sees the call with
 // [hmrpc.Context.LongPoll] set, so its duration is not read as latency.
-// The caller bounds the wait through ctx.
+// The wait ends with ctx or with the HTTP client's timeout, [DefaultTimeout]
+// unless [WithHTTPClient] sets another.
 func LongPoll() CallOption {
 	return func(o *callOptions) { o.longPoll = true }
 }
@@ -382,11 +380,10 @@ func (c *Client) callOnce(ctx context.Context, method string, params Params, out
 	if int64(len(raw)) > c.limit {
 		return c.wrap(method, fmt.Errorf("response exceeds limit of %d bytes: %w", c.limit, hmrpc.ErrClientException))
 	}
-	// Some CCU JSON-RPC methods (e.g. Program.getAll / Sysvar names) return an
-	// ISO-8859-1 body despite JSON's UTF-8 requirement; json.Unmarshal would
-	// then replace each high byte with U+FFFD ("Sp�le"). Transcode only
-	// when the body is not already valid UTF-8, so a proper UTF-8 response is
-	// left untouched.
+	// A body that is not valid UTF-8 is read as ISO-8859-1, the charset of
+	// the CCU's own strings; json.Unmarshal would replace each of its high
+	// bytes with U+FFFD. The captured answers are all valid UTF-8
+	// (hmrpctest/golden/jsonrpc).
 	if !utf8.Valid(raw) {
 		raw = []byte(latin1.Decode(raw))
 	}
@@ -445,10 +442,11 @@ func (c *Client) callOnce(ctx context.Context, method string, params Params, out
 	return nil
 }
 
-// Login obtains a session ID via Session.login and stores it. Cheap to call
-// repeatedly; callers usually do so only after 401/403.
+// Login obtains a session ID via Session.login and stores it. Each call opens
+// a new session and hands the current one back; [Client.EnsureSession] is the
+// one that keeps a usable session.
 //
-// Rate-limiting: every failed login sets a deadline using an exponential
+// Rate-limiting: every login the CCU rejects sets a deadline using an exponential
 // backoff, starting at [loginBaseBackoff] = 1 s and doubling each
 // consecutive failure up to [loginMaxBackoff] = 60 s — from the first
 // rejection, not after [loginMaxFailedAttempts] accumulate, or a
@@ -475,8 +473,8 @@ func (c *Client) Login(ctx context.Context) error {
 	//
 	// The wait itself never runs here: Login is reached through
 	// loginOrRenew and reloginLocked, both of which hold sessionLoginMu
-	// across the call, and every other in-flight Call() blocks on that
-	// same lock before its own request. Sleeping here would therefore
+	// across the call, and every other Call() without a fresh session
+	// blocks on that same lock before its own request. Sleeping here would therefore
 	// serialize every caller behind one caller's backoff instead of
 	// just delaying the next actual login attempt. Fail fast instead —
 	// the deadline naturally elapses between calls, and whichever caller
@@ -504,11 +502,11 @@ func (c *Client) Login(ctx context.Context) error {
 	}
 	var session string
 	if err := c.callOnce(ctx, "Session.login", params, &session, false); err != nil {
-		// The CCU signals BOTH wrong credentials and an exhausted session
-		// pool as a JSON-RPC application error ("invalid credentials or too
-		// many sessions"), never as an empty result. Both must engage the
-		// backoff: retrying at full speed against a CCU whose pool is full
-		// is what keeps it full.
+		// The CCU signals wrong credentials and an exhausted session pool
+		// with the same JSON-RPC error 501 (OpenCCU-Base
+		// www/api/methods/session/login.tcl:54-56), and a login page that is
+		// not available with 503 (:50-52). All engage the backoff: retrying at
+		// full speed against a CCU whose pool is full is what keeps it full.
 		if jerr, ok := errors.AsType[*Error](err); ok {
 			attempt := c.noteLoginFailure()
 			c.logger.Log(ctx, loginFailureLevel(attempt), "jsonrpc login rejected by CCU",
@@ -590,8 +588,9 @@ func (c *Client) Logout(ctx context.Context) error {
 //
 // CCU response: the JSON boolean `true`. Session.renew extends the session
 // in place and does NOT mint a new ID — the handler touches the session and
-// answers with a literal `true` (CCU firmware
-// WebUI/www/api/methods/session/renew.tcl). Decoding the reply as anything
+// answers with a literal `true` (OpenCCU-Base
+// www/api/methods/session/renew.tcl:14-19). A session the CCU no longer holds
+// is refused before that, with code 400. Decoding the reply as anything
 // else turns every successful renewal into a decode error, and the caller
 // then abandons a perfectly healthy session and opens a fresh one — one
 // leaked CCU session per freshness window, until the CCU's session pool is
@@ -613,8 +612,8 @@ func (c *Client) Renew(ctx context.Context) error {
 		return err
 	}
 	if !renewed {
-		// CCU rejected the renewal; the session is gone. Force a fresh Login
-		// on the next callOnce by invalidating the cached ID.
+		// No CCU handler answers false; a backend that does has rejected the
+		// renewal. Force a fresh Login on the next Call by dropping the ID.
 		c.invalidateSession()
 		return c.wrap("Session.renew", hmrpc.ErrAuthFailure)
 	}
@@ -805,8 +804,7 @@ func sessionOf(params Params) string {
 // names via system.listMethods, caches the result, and returns the set.
 // Subsequent calls return the cached result without an HTTP round-trip.
 //
-// The caller (coordinator or backend) can pass the returned map to
-// [IsMethodSupported] before invoking niche methods.
+// [Client.IsMethodSupported] answers from the cached set.
 //
 // When system.listMethods itself is not supported or returns an error, the
 // method set is recorded as empty and an error is returned; callers should
@@ -822,7 +820,7 @@ func (c *Client) CheckSupportedMethods(ctx context.Context) (map[string]bool, er
 	c.mu.Unlock()
 
 	// system.listMethods returns either:
-	// - a JSON array of objects with a "name" field (real CCU), or
+	// - a JSON array of objects with a "name" field (the CCU), or
 	// - a JSON array of plain strings.
 	// We decode into []any and handle both shapes.
 	var rawResult []any
@@ -854,7 +852,7 @@ func (c *Client) CheckSupportedMethods(ctx context.Context) (map[string]bool, er
 }
 
 // IsMethodSupported reports whether method is present in the cached
-// supported-methods set. Returns true when [CheckSupportedMethods] has
+// supported-methods set. Returns true when [Client.CheckSupportedMethods] has
 // not yet been called (optimistic: unknown = assume supported), and true
 // when the method was found. Returns false only when the set is populated
 // and the method is absent.

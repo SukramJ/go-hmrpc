@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 package hmrpc
 
@@ -23,11 +23,11 @@ type receipt struct {
 // src/libelvutils/Actor.cpp:62-76), which the server unrolls into one
 // handler call per sub-call; the receipt is stamped once per request,
 // before it is unrolled, so every sub-call of a batch carries the same time
-// and id. A
-// zero at or batch reads as absent: [ReceivedAt] or [Batch] then reports
-// false; a context stamped so is not stamped again. The receiver, [Mux] and an openccu-lite connection stamp it; a
-// handler reads it with [ReceivedAt] and [Batch]. A test or another receive
-// path may stamp it too.
+// and id. A zero at or batch reads as absent: [ReceivedAt] or [Batch] then
+// reports false; a context stamped so is not stamped again. The receiver,
+// [Mux] and an openccu-lite connection stamp it; a handler reads it with
+// [ReceivedAt] and [Batch]. A test or another receive path may stamp it
+// too.
 func WithReceipt(ctx context.Context, at time.Time, batch uint64) context.Context {
 	return context.WithValue(ctx, receiptKey{}, receipt{at: at, batch: batch})
 }
@@ -61,9 +61,9 @@ func hasReceipt(ctx context.Context) bool {
 	return ok
 }
 
-// StampReceipt returns ctx with a receipt of now and the next id of
-// counter, unless ctx already carries one. Servers call it once per
-// request, before unrolling a system.multicall.
+// StampReceipt returns ctx with a receipt of now and the id next returns,
+// unless ctx already carries one. Servers call it once per request, before
+// unrolling a system.multicall.
 func StampReceipt(ctx context.Context, next func() uint64) context.Context {
 	if hasReceipt(ctx) {
 		return ctx

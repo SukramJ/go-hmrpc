@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 package main
 
@@ -26,8 +26,8 @@ import (
 
 // callbackMethods are the calls the callback part sends besides reads:
 // init registers or removes this tool as a callback client, and ping asks
-// the process for a CENTRAL/PONG event. Both change the process's
-// callback table, so the part runs only when named with -only.
+// the process for a CENTRAL/PONG event. init changes the process's callback
+// table, so the part runs only when named with -only.
 var callbackMethods = map[string]bool{"init": true, "ping": true}
 
 // perMethodLimit caps how many callbacks of one method are kept per
@@ -53,7 +53,8 @@ var cuxdWrites = []cuxdWrite{
 	{"setValue_blind_closed", "CUX4000003:1", "LEVEL", value.Double(0)},
 }
 
-// guardCUxDWrite panics unless w is one of cuxdWrites.
+// guardCUxDWrite panics unless w names the address and parameter of one of
+// cuxdWrites; the value is not checked.
 func guardCUxDWrite(w cuxdWrite) {
 	for _, ok := range cuxdWrites {
 		if ok.address == w.address && ok.parameter == w.parameter {
@@ -65,7 +66,7 @@ func guardCUxDWrite(w cuxdWrite) {
 
 // cbTarget is one interface process the callback part registers with: url
 // is its XML-RPC endpoint, or, with bin set, the host:port of its BIN-RPC
-// listener (CUxD speaks nothing else).
+// listener (CUxD).
 type cbTarget struct {
 	iface, url string
 	bin        bool
@@ -185,7 +186,8 @@ func (h *cbRecorder) FirmwareUpdateStatusChanged(_ context.Context, _, a string,
 
 func (h *cbRecorder) Error(context.Context, string, int, string) { h.touch() }
 
-// waitQuiet returns once no callback has arrived for quiet, or after max.
+// waitQuiet returns once no callback has arrived for quiet, or after
+// maxWait.
 func (h *cbRecorder) waitQuiet(quiet, maxWait time.Duration) {
 	end := time.Now().Add(maxWait)
 	for time.Now().Before(end) {

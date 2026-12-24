@@ -18,7 +18,7 @@ session and returns the output alone.
 
 ## How a run is judged
 
-The endpoint answers HTTP 200 whatever the script does, so `Run` appends
+Once the credentials are accepted the endpoint answers HTTP 200 whatever the script does, so `Run` appends
 `\n;\nboolean hmrpc_done_<16 hex> = true;` to the script, with a fresh
 name per run, and reads the marker back from the trailer:
 

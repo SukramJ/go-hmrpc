@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 package jsonrpc
 
@@ -410,7 +410,7 @@ func TestClientCallRenewsStaleSessionProactively(t *testing.T) {
 func TestClientCallFallsBackToLoginWhenRenewRejected(t *testing.T) {
 	var workSeen atomic.Value
 	srv := newTestServer(t, map[string]func(envelope) any{
-		"Session.renew": func(envelope) any { return okResult("") }, // CCU dropped the session
+		"Session.renew": func(envelope) any { return okResult("") }, // no renewal confirmed
 		"Session.login": func(envelope) any { return okResult("fresh") },
 		"Work": func(env envelope) any {
 			workSeen.Store(env.Params[sessionParamKey])
@@ -589,10 +589,10 @@ func TestClientRenewNoOpWhenLoggedOut(t *testing.T) {
 	}
 }
 
-// The CCU signals a dropped session by answering Session.renew with the
-// boolean false (never an empty result) — the client must treat that as an
-// auth failure and clear the cached session id so the next call re-logs in
-// rather than keep sending a session the CCU has already discarded.
+// The CCU's handler answers Session.renew with true and refuses a dropped
+// session with code 400 before it runs. A backend that answers false instead
+// has not renewed the session: the client must treat that as an auth failure
+// and clear the cached session id so the next call re-logs in.
 func TestClientRenewFalseInvalidatesSession(t *testing.T) {
 	srv := newTestServer(t, map[string]func(envelope) any{
 		"Session.login": func(envelope) any { return okResult("sess-1") },

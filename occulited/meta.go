@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 package occulited
 
@@ -16,16 +16,16 @@ import (
 // The metadata API, /api/meta/v1: names, enum trees (rooms, functions,
 // favourites) and per-namespace metadata of devices and channels,
 // addressed by refs "<interface>.<address>". Reads need meta:read,
-// writes meta:write. Every changing write answers {"revision": N} with
-// ETag N; a write that changes nothing answers 304 with an empty body
-// and the revision only in ETag.
+// writes meta:write. A write reports the store revision in its [Mutation]:
+// taken from the body of a 200 or 201, or from the ETag of the 304 that
+// says nothing changed.
 
 // Snapshot is GET /api/meta/v1/snapshot.
 type Snapshot struct {
-	Format   int               `json:"format"`
 	Revision int               `json:"revision"`
-	Objects  map[string]Object `json:"objects"`
+	Format   int               `json:"format"`
 	Enums    map[string]Enum   `json:"enums"`
+	Objects  map[string]Object `json:"objects"`
 }
 
 // Object is the metadata of one device or channel. Enums are full node
@@ -33,9 +33,9 @@ type Snapshot struct {
 // the box when no interface lists the address any more.
 type Object struct {
 	Name     string                     `json:"name"`
+	Orphaned bool                       `json:"orphaned,omitempty"`
 	Enums    []string                   `json:"enums"`
 	Meta     map[string]json.RawMessage `json:"meta"`
-	Orphaned bool                       `json:"orphaned,omitempty"`
 }
 
 // Enum is one enum: a localised name and its node tree.
@@ -48,8 +48,8 @@ type Enum struct {
 type Node struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
-	Icon     string `json:"icon,omitempty"`
 	Children []Node `json:"children,omitempty"`
+	Icon     string `json:"icon,omitempty"`
 }
 
 // ObjectsQuery filters GET /objects: Enum is a node path (a subtree
@@ -67,8 +67,8 @@ type ObjectsPage struct {
 
 // ObjectAnswer is GET /objects/{ref}.
 type ObjectAnswer struct {
-	Revision int    `json:"revision"`
 	Ref      string `json:"ref"`
+	Revision int    `json:"revision"`
 	Object   Object `json:"object"`
 }
 
@@ -80,9 +80,9 @@ type EnumsAnswer struct {
 
 // TreeAnswer is GET /enums/{enum}/tree.
 type TreeAnswer struct {
-	Revision int               `json:"revision"`
 	Enum     string            `json:"enum"`
 	Name     map[string]string `json:"name"`
+	Revision int               `json:"revision"`
 	Tree     []Node            `json:"tree"`
 }
 
@@ -101,18 +101,18 @@ type WriteOptions struct {
 	IfMatch *int
 }
 
-// ObjectWrite is the PUT body: it replaces the object; missing optional
-// members reset.
+// ObjectWrite is the PUT body. It replaces the whole object: enums and
+// metadata the caller leaves out are gone afterwards.
 type ObjectWrite struct {
 	Name  string                     `json:"name"`
 	Enums []string                   `json:"enums,omitempty"`
 	Meta  map[string]json.RawMessage `json:"meta,omitempty"`
 }
 
-// ObjectPatch is the PATCH body: every set member changes, Enums
-// replaces the whole list, Meta merges per namespace (a namespace set to
-// the JSON null is deleted). A PATCH with a name creates a missing
-// object.
+// ObjectPatch is the PATCH body: only what is set is written. Enums is the
+// new list, not an addition to it. Meta is written namespace by namespace:
+// a value replaces the namespace, the JSON null deletes it, the others
+// stay. With a Name the patch also creates an object the store lacks.
 type ObjectPatch struct {
 	Name  *string                    `json:"name,omitempty"`
 	Enums *[]string                  `json:"enums,omitempty"`
@@ -131,27 +131,27 @@ type NodeCreate struct {
 	Parent   *string `json:"parent"`
 	ID       string  `json:"id"`
 	Name     string  `json:"name"`
-	Icon     string  `json:"icon,omitempty"`
 	Position *int    `json:"position,omitempty"`
+	Icon     string  `json:"icon,omitempty"`
 }
 
 // NodePatch is PATCH /enums/{enum}/nodes/{path}. Move with Parent moves
 // the node: Parent "" moves it to the root (sent as null).
 type NodePatch struct {
 	Name     *string
-	Icon     *string
 	Move     bool
 	Parent   string
 	Position *int
+	Icon     *string
 }
 
 // MarshalJSON renders the parent as absent, null or a path.
 func (p NodePatch) MarshalJSON() ([]byte, error) {
 	type wire struct {
 		Name     *string          `json:"name,omitempty"`
-		Icon     *string          `json:"icon,omitempty"`
 		Parent   *json.RawMessage `json:"parent,omitempty"`
 		Position *int             `json:"position,omitempty"`
+		Icon     *string          `json:"icon,omitempty"`
 	}
 	w := wire{Name: p.Name, Icon: p.Icon, Position: p.Position}
 	if p.Move {

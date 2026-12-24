@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 // Package hmrpc is the root of go-hmrpc, a Go implementation of the
 // Homematic RPC interfaces: XML-RPC, BIN-RPC and the CCU's JSON-RPC API,

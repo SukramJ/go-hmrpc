@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 // Tests that exercise write-error branches in the encoder by injecting a
 // failing io.Writer after N bytes.

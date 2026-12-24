@@ -17,7 +17,7 @@ on a classification of its own:
 - the method catalogue ([methods.md](./methods.md), `hmrpc.LookupMethod`):
   `Effect` says whether a method only reads, `ResendSafe` whether it may be
   sent again after its reply was lost;
-- the fault catalogue ([errors.md](./errors.md), `FaultCode.Transient`).
+- the fault catalogue ([errors.md](./errors.md), `Fault.Transient`).
 
 Everything else is an operating choice, collected in `Policy`.
 
@@ -68,7 +68,7 @@ Only a **wire failure** counts (`IsWireFailure`). These do not:
 | `ErrAuthFailure`, `ErrPermissionDenied` | the remote answered and refused; the link is healthy |
 | `ErrUnencodableString` | the request was never sent |
 | `context.Canceled` / `DeadlineExceeded` while the caller's own context is done | the caller left; a transport timeout with a live caller context does count |
-| `ErrQueueFull`, `ErrThrottleClosed`, `ErrSuperseded`, `ErrCoalescerCleared`, `ErrCircuitOpen` | shed by this package, never sent |
+| `ErrQueueFull`, `ErrThrottleClosed`, `ErrSuperseded`, `ErrCoalescerCleared`, `ErrCircuitOpen` | this package ended the call; a read whose coalescer was cleared may have been sent, the others were not |
 
 A `PriorityCritical` call may send one probe through an open breaker (for a
 command that must be attempted even on a link that looks dead). Its success
@@ -114,8 +114,8 @@ A priority-aware semaphore: `MaxInFlight` permits; waiting calls are
 admitted critical first, then high, then low, in arrival order within one
 priority. Optional guards for non-critical calls: a burst window
 (`BurstThreshold` calls per `BurstWindow`), a minimum gap
-(`InterCommandDelay`) and a queue bound (`MaxQueueDepth`, beyond which a call
-fails with `ErrQueueFull`). A critical call passes all three. `Purge(addr…)`
+(`InterCommandDelay`) and a queue bound (with `MaxQueueDepth` calls waiting,
+critical ones counted, a further call fails with `ErrQueueFull`). A critical call passes all three. `Purge(addr…)`
 cancels queued calls for an address with `ErrSuperseded`; `Close` releases
 every waiting call with `ErrThrottleClosed`.
 
@@ -148,9 +148,10 @@ CCU facts**; every one is configurable.
 Where a CCU fact bears on a value, it is stated with its source. BidCos-RF
 raises -8 when a firmware update does not fit the remaining airtime budget
 (OpenCCU-Base `src/rfd/RFDevice.cpp:1492`); no open source states how long
-that budget takes to recover, so the 40 s is an operating value. -10 clears
-when the device next makes contact, not after a set time. openccu-loom never
-enabled the burst guard; pacing radio traffic is a change to measure against
+that budget takes to recover, so the 40 s is an operating value. When a -10
+clears is not witnessed here, so its delay is an operating value too. The burst guard
+and the inter-command delay are off, as openccu-loom ran them:
+pacing radio traffic is a change to measure against
 a real CCU before it becomes a default.
 
 ## Counters
@@ -166,4 +167,6 @@ joining one in flight) and `WithExhaustedHook` (a call that failed on its
 last allowed attempt, with the method, the attempts and the error the
 caller gets). A call that stops early, on an error a repeat cannot change,
 a lost reply that is not safe to resend, or a done context, is not
-exhausted. Each hook runs on the calling goroutine and must not block.
+exhausted. A hook runs on the goroutine that caused the report: the
+calling one, or for a coalesced read the one that makes the shared call. It
+must not block.

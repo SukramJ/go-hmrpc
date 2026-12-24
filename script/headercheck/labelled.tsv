@@ -1,0 +1,3 @@
+# path	reason
+script/headercheck/headercheck_test.go	the labels it refuses
+internal/guards/doc_purity_test.go	the labels it refuses

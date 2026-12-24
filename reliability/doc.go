@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 // Package reliability holds transport-free reliability primitives for calls
 // to the CCU interface processes: a circuit breaker, a retrier, a
@@ -15,7 +15,7 @@
 // not on a second classification of its own: the method catalogue
 // ([hmrpc.LookupMethod]: whether a method only reads, and whether it may be
 // sent again after a lost reply) and the fault catalogue
-// ([hmrpc.FaultCode.Transient]). Every timing value is an operating choice
+// ([hmrpc.Fault.Transient]). Every timing value is an operating choice
 // of the consumer, collected in [Policy]; [DefaultPolicy] carries the values
 // openccu-loom runs with. docs/reliability.md describes the behaviour.
 package reliability

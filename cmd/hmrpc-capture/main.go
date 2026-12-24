@@ -1,18 +1,22 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 // Command hmrpc-capture records the wire bytes a live CCU answers with and
 // writes them, pseudonymised, as golden fixtures.
 //
-// It only reads: every call it makes is on a fixed allowlist of read
+// By default it only reads: every call is on a fixed allowlist of read
 // methods, and the faults it records come from reads of things that do not
-// exist. It never calls init, so no callback is registered.
+// exist. Parts named with -only go further: callback and cbprobe register
+// with init and send ping, cuxdwrite and write switch fixed test channels.
+// The other parts (lite, noauth, tls, rega) read only as well.
 //
-//	go run ./cmd/hmrpc-capture -host 172.0.2.1 -cred ../ccu.cred -out hmrpctest/golden
+//	go run ./cmd/hmrpc-capture -host 192.0.2.1 -cred ../ccu.cred -out hmrpctest/golden
 //
-// The credential file holds CCU_USER=… and CCU_PASS=… lines. The run aborts
-// without writing anything when any original identifying string (address,
-// name, credential, session id, host) survives in any fixture byte.
+// The credential file holds CCU_USER=… and CCU_PASS=… lines, for -only lite
+// the box's token alone. The run aborts without writing anything when a string
+// it replaced (address, name, credential, session id, host) survives in any
+// fixture byte. Strings below three characters, numbers and protocol words are
+// kept, and how many is printed.
 package main
 
 import (
@@ -48,8 +52,8 @@ import (
 	"sukramj.dev/go-hmrpc/xmlrpc"
 )
 
-// readMethods is every method the tool may send. A method outside it is a
-// programming error and stops the run before anything goes out.
+// readMethods is every method the reading parts may send. A method outside
+// it is a programming error and stops the run before the call goes out.
 var readMethods = map[string]bool{
 	"system.listMethods": true, "system.multicall": true, "listDevices": true,
 	"getDeviceDescription": true, "getParamsetDescription": true, "getParamset": true,
@@ -65,7 +69,8 @@ var readMethods = map[string]bool{
 // call, not the run.
 const callTimeout = time.Minute
 
-// readScript is the only ReGa script the tool runs; it writes a constant.
+// readScript is the script the json part sends through ReGa.runScript; it
+// writes a constant. The rega part has its own, regaScripts.
 const readScript = `Write("ok");`
 
 // Exchange is one recorded call.
@@ -134,9 +139,10 @@ func (r *recorder) take() *Exchange {
 var transport http.RoundTripper = &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: x509.NewCertPool()}}
 
 // caTransport trusts exactly the certificates in the PEM file at path. A
-// CCU serves a self-signed certificate marked as a CA and naming its own
-// address, so passing that certificate is enough for the standard chain
-// and host-name verification to succeed, and for nothing else to.
+// CCU creates a self-signed certificate that names its own address (OpenCCU
+// buildroot-external/overlay/base/etc/init.d/S50lighttpd:26-34 at 9d58fa6d), so
+// passing that certificate is enough for the standard chain and host-name
+// verification to succeed, and for nothing else to.
 func caTransport(path string) (http.RoundTripper, error) {
 	pem, err := os.ReadFile(path) //nolint:gosec // the operator names the file on the command line
 	if err != nil {
@@ -261,10 +267,10 @@ func capture(host, credFile, outDir, only string) error {
 		r.xml("VirtualDevices", "http://"+host+":9292/groups")
 	}
 	if on("bin") {
-		// The only BIN-RPC listener a CCU exposes to the LAN is CUxD's. On
+		// CUxD's is the BIN-RPC listener the test CCU offers to the LAN. On
 		// OpenCCU port 2001 is lighttpd proxying XML-RPC over HTTP to rfd
 		// on port 32001 (OpenCCU
-		// buildroot-external/overlay/base/etc/lighttpd/conf.d/webui_remoteapi.conf:118-126),
+		// buildroot-external/overlay/base/etc/lighttpd/conf.d/webui_remoteapi.conf:118-126 at 9d58fa6d),
 		// so a BIN-RPC frame sent there never gets an answer; 32001 itself
 		// did not accept a connection from the LAN on the test CCU.
 		r.bin("CUxD", net.JoinHostPort(host, "8701"))
@@ -372,9 +378,9 @@ func readCred(path string) (user, pass string, err error) {
 	return user, pass, sc.Err()
 }
 
-// The one write the tool may send: STATE of the switch channel the
+// The one write of the write part: STATE of the switch channel the
 // developer sanctioned for live tests, switched on and then, always,
-// explicitly off.
+// explicitly off. The callback part has its own, cuxdWrites.
 const (
 	writeAddress   = "00021BE9957782:4"
 	writeParameter = "STATE"
@@ -388,7 +394,7 @@ func guardWrite(method, address, parameter string, v value.Value) {
 }
 
 // writeSwitch records setValue on and off on the sanctioned channel. The
-// final off is sent even when the on failed, and it is the last call.
+// final off is sent even when the on failed.
 func (r *run) writeSwitch(url string) {
 	c, err := xmlrpc.NewClient(url, xmlrpc.WithHTTPClient(&http.Client{Transport: &r.rec, Timeout: time.Minute}),
 		xmlrpc.WithBasicAuth(r.user, r.pass), xmlrpc.WithInterface("HmIP-RF"))
@@ -683,11 +689,11 @@ func firstKey(v value.Value) string {
 	return s.Members[0].Name
 }
 
-// serial matches device and channel addresses: 10 to 14 letters or digits
-// with at least one digit, optionally a channel suffix.
 // ipv4 matches a bare IPv4 address.
 var ipv4 = regexp.MustCompile(`^(\d{1,3}\.){3}\d{1,3}$`)
 
+// serial matches device and channel addresses: 10 to 14 letters or digits,
+// optionally a channel suffix. Callers also require a digit.
 var serial = regexp.MustCompile(`^[A-Za-z0-9]{10,14}(:\d+)?$`)
 
 // identifyingMembers are the struct members whose string values name a

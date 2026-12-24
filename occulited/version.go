@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 package occulited
 
@@ -46,17 +46,17 @@ const (
 
 // Version is the open GET /api/meta/v1/version answer.
 type Version struct {
-	API            string        `json:"api"`
-	Version        int           `json:"version"`
-	Format         int           `json:"format"`
-	Revision       int           `json:"revision"`
-	Implementation string        `json:"implementation"`
-	HMIP           *hmipKeyMode  `json:"hmip"`
-	Capabilities   *Capabilities `json:"capabilities"`
+	Implementation string `json:"implementation"`
+	API            string `json:"api"`
+	Version        int    `json:"version"`
+	Format         int    `json:"format"`
+	Revision       int    `json:"revision"`
 	// Interfaces names the interfaces the box's RPC proxy offers, sorted.
 	// It is readable without a credential. Nil on a box that does not
 	// name them; an empty list says the box offers none.
-	Interfaces []string `json:"interfaces"`
+	Interfaces   []string      `json:"interfaces"`
+	Capabilities *Capabilities `json:"capabilities"`
+	HMIP         *hmipKeyMode  `json:"hmip"`
 	// Raw is the whole answer.
 	Raw json.RawMessage `json:"-"`
 }
@@ -65,28 +65,28 @@ type Version struct {
 // carries a key. Nil on a box that predates it.
 type hmipKeyMode struct {
 	KeyserverMode  string `json:"keyserver_mode"`
-	DeviceKeys     int    `json:"device_keys"`
 	OfflinePairing bool   `json:"offline_pairing"`
+	DeviceKeys     int    `json:"device_keys"`
 }
 
 // Capabilities is the capabilities member of the version answer. Nil on
 // a box that predates it.
 type Capabilities struct {
+	APIs       map[string]int `json:"apis"`
 	Pairing    bool           `json:"pairing"`
 	State      bool           `json:"state"`
 	History    bool           `json:"history"`
-	APIs       map[string]int `json:"apis"`
+	JSONDouble bool           `json:"json_double"`
 	Transports []string       `json:"transports"`
 	Limits     *streamLimits  `json:"limits"`
-	JSONDouble bool           `json:"json_double"`
 }
 
 // streamLimits are the stream figures the box advertises.
 type streamLimits struct {
-	StreamsPerToken int `json:"streams_per_token"`
 	StreamsTotal    int `json:"streams_total"`
-	BufferSeconds   int `json:"buffer_seconds"`
+	StreamsPerToken int `json:"streams_per_token"`
 	BufferEvents    int `json:"buffer_events"`
+	BufferSeconds   int `json:"buffer_seconds"`
 }
 
 // Majors returns the announced API majors; a box without capabilities
@@ -189,17 +189,18 @@ const (
 // Detection is the result of [Client.Detect].
 type Detection struct {
 	Kind DetectionKind
+	// Pairing reports whether a lite box offers client pairing.
+	Pairing bool
 	// Version is the version answer of a lite box.
 	Version *Version
 	// Majors are the API majors a lite box announces (defaults filled).
 	Majors map[string]int
-	// Pairing reports whether a lite box offers client pairing.
-	Pairing bool
+	// TLSFingerprint is the fingerprint of the certificate the server
+	// presented over HTTPS; "" over plain HTTP and for
+	// [DetectLiteNotReady].
+	TLSFingerprint string
 	// RetryAfter is the Retry-After of a box that is starting.
 	RetryAfter time.Duration
-	// TLSFingerprint is the fingerprint of the certificate the server
-	// presented over HTTPS ("" over plain HTTP).
-	TLSFingerprint string
 }
 
 // Detect classifies the base URL:

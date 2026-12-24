@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
-// Regression tests for the struct/array/param member-count hardening in
+// Tests for the bounds on struct, array and parameter counts in
 // decode.go: a crafted huge element count paired with a truncated payload
 // must fail cleanly instead of panicking make() (32-bit makeslice overflow)
 // or pre-allocating a slice far larger than the payload could ever fill.
@@ -43,7 +43,7 @@ func buildFrame(msgType uint8, payload []byte) []byte {
 
 // TestReadResponseHugeStructMemberCountDoesNotPanic feeds a struct value
 // declaring 0x7FFFFFFF members against an otherwise-empty payload. The
-// member-count guard in readValue (typeStruct branch) must reject it via
+// member-count guard in readStruct must reject it via
 // remaining()/minMemberWireBytes before make() ever sees the raw count.
 func TestReadResponseHugeStructMemberCountDoesNotPanic(t *testing.T) {
 	payload := []byte{
@@ -137,7 +137,7 @@ func TestReadResponseValidSmallStructStillDecodes(t *testing.T) {
 }
 
 // TestReadResponseValidSmallArrayStillDecodes is the array counterpart:
-// a small, fully-populated array must still decode after the hardening fix.
+// a small, fully-populated array must still decode.
 func TestReadResponseValidSmallArrayStillDecodes(t *testing.T) {
 	in := value.Array{
 		value.String("first"),

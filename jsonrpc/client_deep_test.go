@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 package jsonrpc
 
@@ -411,11 +411,8 @@ func TestJSONRPCInvalidateSessionForcesReloginOnNextCall(t *testing.T) {
 		t.Fatal("expected empty session after invalidateSession()")
 	}
 
-	// Now seed a stale session and invalidate, then call — relogin must happen
-	// via the allowRetry path when a 401 is returned.
-	// For this test: just do a clean call after invalidation with no pre-existing
-	// session (Username set, so Login() is a no-op only when username is empty).
-	// The client will not auto-login unless it hits a 401, so let's trigger that.
+	// The next Call logs in on its own, since the client holds no session.
+	// The path below is the other one: a stale session, a 401, a re-login.
 	c.mu.Lock()
 	c.sessionID = "stale-to-invalidate"
 	c.mu.Unlock()
@@ -468,8 +465,8 @@ func TestJSONRPCCallOutNilWorks(t *testing.T) {
 	}
 }
 
-// TestJSONRPCWrapsErrorWithMethodContext verifies that every error returned
-// by Call includes the method name somewhere in its string representation.
+// TestJSONRPCWrapsErrorWithMethodContext verifies that an error returned by
+// Call names the method, in its text and in its [hmrpc.Context].
 func TestJSONRPCWrapsErrorWithMethodContext(t *testing.T) {
 	t.Parallel()
 	const method = "My.SpecialMethod"
@@ -675,7 +672,7 @@ func TestJSONRPCHostDefaultsToEndpointHost(t *testing.T) {
 	}
 	errCtx, ok := hmrpc.ErrorContext(err)
 	if !ok {
-		t.Fatalf("expected ContextualError, got %v", err)
+		t.Fatalf("expected a ContextError, got %v", err)
 	}
 	if want := strings.TrimPrefix(srv.URL, "http://"); errCtx.Host != want {
 		t.Fatalf("Host = %q, want %q (endpoint host fallback)", errCtx.Host, want)
@@ -700,7 +697,7 @@ func TestJSONRPCCustomHostAppearsInErrorContext(t *testing.T) {
 	}
 	errCtx, ok := hmrpc.ErrorContext(err)
 	if !ok {
-		t.Fatalf("expected ContextualError, got %v", err)
+		t.Fatalf("expected a ContextError, got %v", err)
 	}
 	if errCtx.Host != "my-ccu.local" {
 		t.Fatalf("Host = %q, want %q", errCtx.Host, "my-ccu.local")
@@ -777,8 +774,7 @@ func TestClientCheckSupportedMethodsObjectShape(t *testing.T) {
 }
 
 // TestClientCheckSupportedMethodsStringShape verifies that
-// CheckSupportedMethods also handles a plain []string result (some
-// gateways return bare strings, not objects).
+// CheckSupportedMethods also handles a plain []string result.
 func TestClientCheckSupportedMethodsStringShape(t *testing.T) {
 	t.Parallel()
 	srv := newTestServer(t, map[string]func(envelope) any{
@@ -1049,16 +1045,15 @@ func TestCallOnceDecodeResultError(t *testing.T) {
 }
 
 // TestCallOnceReadBodyError verifies the "read response" branch: the handler
-// abruptly closes the connection after writing the status line so
-// io.ReadAll fails.
+// drops the connection after the header, so io.ReadAll fails.
 func TestCallOnceReadBodyError(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		// Declare a huge Content-Length but then hijack and close the connection
-		// so io.ReadAll sees an unexpected EOF.
+		// Declare a huge Content-Length, then drop the connection, so
+		// io.ReadAll sees an unexpected EOF.
 		w.Header().Set("Content-Length", "999999")
 		w.WriteHeader(http.StatusOK)
-		// Flush & immediately close (the hijack path).
+		// Send the header before the connection goes.
 		if fl, ok := w.(http.Flusher); ok {
 			fl.Flush()
 		}
@@ -1081,14 +1076,13 @@ func TestCallOnceReadBodyError(t *testing.T) {
 // Login backoff and error paths
 // ---------------------------------------------------------------------------
 
-// TestLoginBackoffContextCancelledDuringWait verifies that Login honours an
+// TestLoginReportsACancelledContextDespiteAPendingBackoff verifies that Login honours an
 // already-cancelled context even while a backoff from a prior failure is
 // pending — it must surface the context error, not silently fail-fast with
 // an auth error that could be mistaken for a fresh rejection.
-func TestLoginBackoffContextCancelledDuringWait(t *testing.T) {
+func TestLoginReportsACancelledContextDespiteAPendingBackoff(t *testing.T) {
 	t.Parallel()
-	// We need a server that the client will never reach in this test (the
-	// backoff check runs before any HTTP round-trip).
+	// The client never reaches this server: Login checks ctx first.
 	srv := newTestServer(t, map[string]func(envelope) any{
 		"Session.login": func(_ envelope) any { return okResult("session") },
 	})
@@ -1119,12 +1113,11 @@ func TestLoginBackoffContextCancelledDuringWait(t *testing.T) {
 // TestLoginBackoffAppliesFromTheFirstFailure verifies that a pending
 // backoff makes the next Login call fail fast even when far fewer than
 // loginMaxFailedAttempts have accumulated — the very first rejected login
-// must already gate the second one, not just the eleventh. Gating the
-// wait on loginMaxFailedAttempts let the first ten rejected logins fire
-// back-to-back with no delay at all, which is what keeps an exhausted CCU
-// session pool exhausted. The gate itself must never block a caller —
-// Login is reached under sessionLoginMu, and blocking here would
-// serialize every other JSON-RPC call on the central behind the wait.
+// must already gate the second one, not just the eleventh, or the logins in
+// between would run back-to-back against a CCU whose session pool may be
+// exhausted. The gate itself must never block a caller — Login is reached
+// under sessionLoginMu, and blocking here would hold up every other call of
+// the client behind the wait.
 func TestLoginBackoffAppliesFromTheFirstFailure(t *testing.T) {
 	t.Parallel()
 	srv := newTestServer(t, map[string]func(envelope) any{
@@ -1155,10 +1148,9 @@ func TestLoginBackoffAppliesFromTheFirstFailure(t *testing.T) {
 	}
 }
 
-// TestLoginNetworkErrorResetsBackoff verifies that a network error during
-// Session.login (callOnce fails) does NOT increment the failed-login counter
-// (it's a transient outage, not a credentials failure).
-func TestLoginNetworkErrorResetsBackoff(t *testing.T) {
+// TestLoginNetworkErrorLeavesTheFailureCount verifies that a network error
+// during Session.login is not counted as a rejected login.
+func TestLoginNetworkErrorLeavesTheFailureCount(t *testing.T) {
 	t.Parallel()
 	// Port 1 is reserved; connection will fail immediately.
 	c, _ := NewClient("http://127.0.0.1:1", WithCredentials("u", "p"))

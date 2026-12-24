@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 package ccu
 
@@ -28,8 +28,9 @@ import (
 //	HMRPC_LIVE_CRED  optional: a file with CCU_USER= and CCU_PASS= lines
 //
 // and runs with `make ccu-live`. It changes the CCU's state: it registers
-// callbacks, stops and starts rfd and ReGaHss, restarts HMIPServer, inserts a
-// firewall rule it removes again. Never point it at a CCU in use.
+// callbacks, stops and starts rfd, ReGaHss and the CUxD add-on, restarts
+// HMIPServer, inserts firewall rules it removes again. Never point it at a
+// CCU in use.
 
 // liveNames are the interfaces of the main live connection. Restarting
 // HMIPServer takes HmIP-RF and VirtualDevices alike and leaves BidCos-RF

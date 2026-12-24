@@ -58,7 +58,7 @@ is `src/hs485d/XmlRpcMethods.cpp`. Witnesses are files under
 | `RefreshDeployedDeviceFirmwareList` | `refreshDeployedDeviceFirmwareList()` | — | rfd :1210 | — |
 | `ClearConfigCache` | `clearConfigCache(address)` | — | rfd :524, hs485d :430 | — |
 | `RestoreConfigToDevice` | `restoreConfigToDevice(address)` | — | rfd :543, hs485d :448 | — |
-| `AddVirtualDeviceInstance` | `addVirtualDeviceInstance(sysinfo)` | `bool` | rfd :1140-1151 | — |
+| `AddVirtualDeviceInstance` | `addVirtualDeviceInstance(sysinfo)` | `bool` | rfd :1140-1152 | — |
 | `SearchDevices` | `searchDevices()` | `int` | hs485d :65-81 | — |
 | `GetParamsetDescription` | `getParamsetDescription(address, key)` | `ParamsetDescription` | rfd :180, hs485d :115 | `*/getParamsetDescription_*` |
 | `GetParamsetID` | `getParamsetId(address, type)` | `string` | rfd :705, hs485d :135 | — |
@@ -90,8 +90,8 @@ is `src/hs485d/XmlRpcMethods.cpp`. Witnesses are files under
 | `Get/Has/Set/DeleteVolatileMetadata` | `…VolatileMetadata(data_id[, value])` | `value.Value` / `bool` / — / — | rfd :1022, :1037, :1051, :1068 | — |
 | `GetVersion` | `getVersion()` | `string` | rfd :1083 | `xmlrpc/*/getVersion` |
 | `GetLogLevel`, `SetLogLevel` | `logLevel([level])` | `int` | rfd :819, hs485d :566 | — |
-| `ListMethods` | `system.listMethods()` | `[]string` | `src/libXmlRpc/src/XmlRpcServer.cpp:218` | `*/system.listMethods` |
-| `MethodHelp` | `system.methodHelp(method)` | `string` | `src/libXmlRpc/src/XmlRpcServer.cpp:219` | — |
+| `ListMethods` | `system.listMethods()` | `[]string` | `src/libXmlRpc/src/XmlRpcServer.cpp:229-232` | `*/system.listMethods` |
+| `MethodHelp` | `system.methodHelp(method)` | `string` | `src/libXmlRpc/src/XmlRpcServer.cpp:244-254` | — |
 
 Request bytes: every typed call that has a golden capture is encoded and
 compared with the captured request (`proc/golden_test.go`), over XML-RPC
@@ -104,7 +104,7 @@ which answers only byte-identical requests.
 | --- | --- |
 | `changeKey`, `setTempKey` | they carry the AES passphrase; secret handling is out of this package's scope |
 | `system.multicall` | `hmrpc.Multicall` / `hmrpc.MulticallFlat` already cover it |
-| `getSuppressedServiceMessages`, `installFirmware`, `setInstallModeWithWhitelist`, `suppressServiceMessages` | served by HmIP-RF only; no open source and no capture states their arguments |
+| `getSuppressedServiceMessages`, `installFirmware`, `setInstallModeWithWhitelist`, `suppressServiceMessages` | served by HmIP-RF only; no capture holds them. The WebUI shows the arguments it sends: OpenCCU-Base `www/api/methods/interface/getsuppressedservicemessages.tcl:15`, `www/config/ic_ifacecmd.cgi:367`, `www/api/methods/interface/setinstallmodehmip.tcl:55-65`, `www/api/methods/interface/suppressservicemessages.tcl:20`. |
 
 ## Decoding tolerances
 
@@ -124,16 +124,25 @@ kind it carries.
 
 ## Kept raw for lack of a source
 
-- `FirmwareUpdateState`: the HMIPServer's state names (`UP_TO_DATE` is
-  witnessed); no open source lists them.
+- `FirmwareUpdateState`: the HMIPServer's state names. `UP_TO_DATE` is
+  witnessed; the WebUI also handles `NEW_FIRMWARE_AVAILABLE`,
+  `DELIVER_FIRMWARE_IMAGE`, `READY_FOR_UPDATE`, `DO_UPDATE_PENDING` and
+  `PERFORMING_UPDATE` (OpenCCU-Base `src/webui/www/config/ic_deviceparameters.cgi:1358-1382`)
+  and names with a `LIVE_` prefix (`src/webui/www/config/ic_ifacecmd.cgi:405-419`).
+  Whether that list is complete is not known.
 - `DescriptionFlags` bits of HmIP-RF / VirtualDevices descriptions: the
   constants are rfd's and hs485d's.
 - `LinkSourceRoles` / `LinkTargetRoles`: kept as the string sent; the format
   of a list of roles is not split.
 - The `mode` argument of `getParamset` / `getValue`: rfd refuses values above
   1 and 1 for any paramset but `VALUES` (`src/rfd/RFManager.cpp:69-72`,
-  `:81-84`, `:154-157`), but does not state what 1 changes.
-- Log levels of `logLevel`: the values are not listed in the open source.
-- `rssiInfo`: the source states that each entry holds the strengths of both
-  directions in dBm and that 65536 means no data, but not which element is
-  which direction; the struct is returned as received.
+  `:81-84`, `:154-157`). With 1 a value arrives as a struct
+  `{VALUE, UNDEFINED}`, and a parameter marked undefined that has no value as
+  its default with `UNDEFINED` true
+  (`src/libhsscomm/HSSParameter.cpp:252-282`).
+- Log levels of `logLevel`: 0 (everything) to 6 (fatal errors only), in the
+  order of `src/libelvutils/Logger.h:25`.
+- `rssiInfo`: the entry `[a][b]` holds two strengths in dBm, first what `a`
+  received from `b`, then what `b` received from `a`; 65536 means no data
+  (`src/rfd/RFManager.cpp:1148-1171`, `:1293-1295`). No capture holds an
+  answer, so the struct is returned as received.

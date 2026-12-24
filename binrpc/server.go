@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 package binrpc
 
@@ -462,11 +462,11 @@ func nextAcceptRetryDelay(prev time.Duration) time.Duration {
 
 // isRecoverableAcceptError reports whether an Accept failure leaves the
 // listening socket healthy, so the accept loop backs off and retries
-// instead of ending. The set is what net/http's Server.Serve retries: a
-// peer that reset between SYN and accept (ECONNABORTED, ECONNRESET), a
-// transient descriptor or buffer shortage (EMFILE, ENFILE, ENOBUFS), an
-// interrupted syscall (EINTR) and a listener deadline (Timeout) say
-// nothing about the socket.
+// instead of ending: a peer that reset between SYN and accept
+// (ECONNABORTED, ECONNRESET), a transient descriptor or buffer shortage
+// (EMFILE, ENFILE, ENOBUFS), an interrupted syscall (EINTR) and a listener
+// deadline (Timeout) say nothing about the socket. net/http's Server.Serve
+// retries on the timeouts, EINTR and the descriptor shortages too.
 func isRecoverableAcceptError(err error) bool {
 	if netErr, ok := errors.AsType[net.Error](err); ok && netErr.Timeout() {
 		return true

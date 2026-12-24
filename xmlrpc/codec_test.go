@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 package xmlrpc
 
@@ -79,9 +79,8 @@ func TestEncodeWritesEachValueKindInItsWireForm(t *testing.T) {
 	}
 }
 
-// Both forms below are accepted by every CCU-side parser, so this is a
-// determinism choice rather than a firmware requirement. Nothing else would
-// notice the encoder changing, hence the pin.
+// XML-RPC has two names for an integer and lets a double go without a
+// fraction. This pins the forms the encoder writes.
 func TestEncodeIntegersAsIntAndWholeDoublesWithFraction(t *testing.T) {
 	t.Parallel()
 	if got := encodeParam(t, value.Int(1)); got != "<value><int>1</int></value>" {
@@ -442,10 +441,9 @@ func roundTripResponse(t *testing.T, mr *MethodResponse) *MethodResponse {
 	return out
 }
 
-// The module's multicall answers a void sub-call with true because the HmIP
-// server cannot read a <nil> inside a result array when another element
-// follows. This pins the encoder half of that rule: whatever the mux returns
-// is written as-is, so the answer on the wire carries no <nil>.
+// The module's multicall answers a void sub-call with true, never nil. This
+// pins the encoder half of that rule: whatever the mux returns is written
+// as-is, so the answer on the wire carries no <nil>.
 func TestMulticallAnswerOverTheWireCarriesNoNil(t *testing.T) {
 	t.Parallel()
 	m := hmrpc.NewMux()

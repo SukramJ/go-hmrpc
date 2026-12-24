@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors. Portions derived from OpenCCU-Base WebUI, Copyright eQ-3 AG and OpenCCU Contributors, Apache-2.0.
 
 package jsonrpc
 
@@ -87,13 +87,12 @@ type uncataloguedWrapper struct {
 	args []string
 }
 
-// uncataloguedWrappers are the typed wrappers of methods that are in
-// OpenCCU-Base's development tree only: the catalogue follows the released
-// www/ tree, and ValueChange.* are in src/webui/www/api/methods.conf:637-663
-// (since 29a8db15, read at c28a8f20) but in no release. Once a release
-// carries them, the catalogue lists them and
-// TestUncataloguedWrappersAreNotInTheCatalogue asks to move the rows into
-// wrapperTable.
+// uncataloguedWrappers are the typed wrappers of methods newer than the
+// revision the catalogue is generated from: ValueChange.* are in OpenCCU-Base
+// src/webui/www/api/methods.conf:637-663 since 29a8db15 (read at c28a8f20)
+// and released since 3.89.15. Once the catalogue is generated from such a
+// revision, TestUncataloguedWrappersAreNotInTheCatalogue asks to move the
+// rows into wrapperTable.
 var uncataloguedWrappers = []uncataloguedWrapper{
 	{wrapperCall{"SubscribeValueChanges", "", func(ctx context.Context, c *Client) error {
 		_, err := c.SubscribeValueChanges(ctx, ValueChangeOptions{})
@@ -163,7 +162,7 @@ func recordingCCU(t *testing.T) (srv *httptest.Server, recorded func() []wireCal
 }
 
 // Every typed wrapper must send each argument the method table declares for
-// the wire method it calls, and the session only where the table says so. A
+// the wire method it calls, and the session when the client has credentials. A
 // wrapper that forgets an argument is refused with code 402 on a real CCU,
 // which no mock of the wrapper itself would show.
 func TestTypedMethodsSendEveryDeclaredArgument(t *testing.T) {
@@ -291,7 +290,7 @@ func TestUncataloguedWrappersSendTheirArguments(t *testing.T) {
 	}
 }
 
-// When a release brings these methods into the catalogue, their rows move
+// When a newer revision brings these methods into the catalogue, their rows move
 // to wrapperTable, where the catalogue's own arguments are checked.
 func TestUncataloguedWrappersAreNotInTheCatalogue(t *testing.T) {
 	t.Parallel()

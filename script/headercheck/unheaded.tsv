@@ -1,0 +1,14 @@
+# path	work	reason
+.claude/	-	configuration of a tool
+*.md	-	a page has no head
+.gitattributes	-	a list of patterns
+AUTHORS	-	the list the heads name
+LICENSE	-	the licence text
+licenses/	-	licence texts of others, verbatim
+go.mod	-	written by the go command
+script/headercheck/*.tsv	-	a list a check reads
+.gitignore	-	a list of patterns
+binrpc/testdata/datetime-binary/	-	bytes a CCU or this module sent, recorded
+hmrpctest/golden/	-	bytes a CCU, CUxD, an openccu-lite box or this module sent, recorded and made anonymous; index.json lists them
+internal/gen/jsonrpcmethods/effects.json	-	JSON has no comments: the effect of each method, with the line that shows it
+internal/gen/xmlrpcmethods/sources.json	-	JSON has no comments: names, arguments and effect of each method, with the line that shows them

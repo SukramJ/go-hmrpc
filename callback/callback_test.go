@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 package callback_test
 
@@ -190,8 +190,7 @@ func TestMalformedCallbacksAreFaults(t *testing.T) {
 
 // TestLenientArgumentsAreDeliveredEmpty pins the other side: the methods
 // that read their string arguments leniently deliver a call whose interface
-// id has the wrong kind, with the id empty, instead of answering a fault
-// the interface process would count against the client.
+// id has the wrong kind, with the id empty, instead of answering a fault.
 func TestLenientArgumentsAreDeliveredEmpty(t *testing.T) {
 	cases := map[string][]value.Value{
 		"deleteDevices":               {value.Int(1), value.Array{s("A")}},

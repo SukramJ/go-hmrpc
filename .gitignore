@@ -27,7 +27,7 @@ profile.cov
 /private/
 
 # Raw captures before anonymisation (cmd/hmrpc-capture writes here);
-# only the anonymised corpus under testdata/ is committed.
+# only the anonymised corpus under hmrpctest/golden/ is committed.
 /captures/
 
 # Dependency directories (remove the comment below to include it)

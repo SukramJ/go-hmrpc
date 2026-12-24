@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 // Package occulited is the wire client for an openccu-lite box: the HTTP
 // API that occulited, the box's API service, serves behind the box's web
 // server.
 //
 // On an openccu-lite box, occulited holds the callback subscription of
-// every interface process itself (it refuses a client's init) and offers
+// every interface process it offers (it refuses a client's init) and gives
 // a client one XML-RPC proxy per interface; what the processes report
 // arrives on a server-sent event stream instead of a callback. Beside the RPC
 // surface it serves a metadata API (names, rooms and functions, per-object
@@ -38,19 +38,26 @@
 //
 // # Errors
 //
-// Every error of a call carries an [hmrpc.Context] with protocol
-// [hmrpc.Occulited], the HTTP path as the method and the box's host. The
-// box's refusals match the module's sentinels: a stopped or starting
-// service matches [hmrpc.ErrNoConnection], 401 [hmrpc.ErrAuthFailure], a
-// 403 naming a scope unwraps to [*ScopeMissingError] (which matches
+// An error of the HTTP exchange (transport, refusal, a body that does not
+// decode) carries an [hmrpc.Context] with protocol [hmrpc.Occulited], the
+// HTTP path as the method and the box's host. An error found before the
+// request or in the decoded answer ([ErrPairingFingerprintMismatch],
+// [ErrNoParamsetRoute], [*MajorError]) carries none. The box's refusals
+// match the module's sentinels: a stopped or starting service matches
+// [hmrpc.ErrNoConnection], 401 [hmrpc.ErrAuthFailure], a 403 naming a scope
+// unwraps to [*ScopeMissingError] (which matches
 // [hmrpc.ErrPermissionDenied]).
 //
 // # Typing
 //
 // Only the members whose type the contract states (or that a consumer
-// branches on) are typed. Everything else stays available as the raw
-// JSON of the answer, so a box that grows or reshapes a member the client
-// does not read never fails a call. Values of datapoints stay JSON as the
+// branches on) are typed. A type with a Raw member keeps the whole answer
+// there. A box that grows or reshapes a member the client does not read
+// fails no call. Values of datapoints stay JSON as the
 // stream sent them ([json.RawMessage]); a consumer types them from the
 // paramset description.
+//
+// The fields of the message types follow one order: what a value identifies
+// comes first, then its state, then the details, and optional or raw members
+// last.
 package occulited
