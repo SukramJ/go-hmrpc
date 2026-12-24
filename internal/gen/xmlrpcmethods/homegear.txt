@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 The go-hmrpc Authors.
+
 # The CCU interface-process methods Homegear documents as client-callable,
 # read from the method index of https://ref.homegear.eu/rpc.html (each
 # method at https://ref.homegear.eu/rpc.html#<name>). Homegear-only

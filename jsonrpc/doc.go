@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 // Package jsonrpc is a client for the CCU WebUI's JSON-RPC API
 // (/api/homematic.cgi), the interface the WebUI itself uses for the ReGa

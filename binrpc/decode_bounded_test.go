@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 // Tests for readFrame's bounded incremental payload read (io.CopyN into a
 // bytes.Buffer seeded with initialPayloadCap) — see wire.go's

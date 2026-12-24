@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 // Package latin1 converts between Go's UTF-8 strings and ISO-8859-1, the
 // character set the CCU interface processes speak on XML-RPC and BIN-RPC.

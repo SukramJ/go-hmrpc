@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 // Package callback is the method set a CCU interface process calls on a
 // client that registered with init: value events, device announcements and

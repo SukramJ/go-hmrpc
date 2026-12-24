@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 // Package receiver holds the callback listeners one process shares between
 // all of its CCU connections: XML-RPC over HTTP, routed by the request path

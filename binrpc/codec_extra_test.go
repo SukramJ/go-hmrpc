@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 // Codec tests for the encode and decode error branches: nil values,
 // truncated bodies, bad tags and size limits.

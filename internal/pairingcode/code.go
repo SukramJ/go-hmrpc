@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 // Package pairingcode holds the six-digit code derivation of the
 // openccu-lite client pairing protocol. It is a stdlib-only leaf so every

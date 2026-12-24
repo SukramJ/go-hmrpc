@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 // Package hmrpctest carries what a test of Homematic RPC code needs: the
 // golden corpus of wire exchanges captured from live CCUs and an

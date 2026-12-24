@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 // Package rega runs ReGa scripts through the CCU's /tclrega.exe endpoint
 // (port 8181, TLS 48181), which needs HTTP Basic credentials where the CCU

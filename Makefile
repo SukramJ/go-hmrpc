@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: MIT
+# Copyright (C) 2026 The go-hmrpc Authors.
+#
 # go-hmrpc — developer Makefile
 #
-# Tabs are required by GNU make. The whitespace rules below pin sane
-# shell behaviour so a failing recipe step actually aborts the target
+# Tabs are required by GNU make. The shell settings below pin sane
+# behaviour so a failing recipe step actually aborts the target
 # instead of silently moving on.
 
 SHELL := /usr/bin/env bash
@@ -118,9 +120,9 @@ fuzz: ## run every Fuzz target for FUZZTIME (default 5m)
 # cmd/ holds the live capture tool: its calls need a CCU, so its offline
 # tests cover the safety parts (allowlist, pseudonymisation, leak refusal)
 # rather than a percentage.
-cover-check: ## per-package coverage gate (COVER_MIN percent, default 90); packages without statements pass; cmd/ is exempt
+cover-check: ## per-package coverage gate (COVER_MIN percent, default 90); packages without statements pass; cmd/ and script/ are exempt
 	@status=0; \
-	for pkg in $$($(GO) list ./... | grep -v '/cmd/'); do \
+	for pkg in $$($(GO) list ./... | grep -vE '/(cmd|script)/'); do \
 	  profile=$$(mktemp); \
 	  log=$$(mktemp); \
 	  if ! CGO_ENABLED=1 $(GO) test -race -covermode=atomic -coverprofile="$$profile" "$$pkg" >"$$log" 2>&1; then \

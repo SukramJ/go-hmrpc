@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 // Command hmrpc-capture records the wire bytes a live CCU answers with and
 // writes them, pseudonymised, as golden fixtures.

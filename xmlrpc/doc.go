@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 // Package xmlrpc implements XML-RPC as the Homematic interface processes
 // speak it: the codec, a [Client] for calls into a CCU's interface

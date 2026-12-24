@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-hmrpc Authors.
 
 // Package occulited is the wire client for an openccu-lite box: the HTTP
 // API that occulited, the box's API service, serves behind the box's web
