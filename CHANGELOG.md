@@ -6,6 +6,8 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.15] - 2026-12-24
+
 ### Changed
 
 - The heads of the files name "The go-hmrpc Authors" (`AUTHORS`), and the
