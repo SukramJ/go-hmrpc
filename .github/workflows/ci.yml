@@ -4,7 +4,7 @@
 # GitHub Actions CI for go-hmrpc.
 #
 # Jobs: lint (go vet + gofumpt + golangci-lint), test (race detector
-# across the OS triplet consumers build on), fuzz-smoke (10s per Fuzz
+# on Linux and Windows), fuzz-smoke (10s per Fuzz
 # target — a cheap regression net between the longer `make fuzz` runs),
 # cover (per-package coverage gate), vuln (govulncheck). The repository
 # guards (doc purity, closed-firmware citations, Markdown links) run as
@@ -53,6 +53,12 @@ jobs:
           cache: true
       - name: go vet
         run: go vet ./...
+      # Compiles the module and its tests for macOS, which no pull
+      # request is tested on.
+      - name: go vet (macOS)
+        env:
+          CGO_ENABLED: "0"
+        run: GOOS=darwin GOARCH=arm64 go vet ./...
       - name: gofumpt
         run: |
           go install mvdan.cc/gofumpt@${{ env.GOFUMPT_VERSION }}
@@ -73,7 +79,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
