@@ -6,8 +6,18 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `ccu.Config.CallbackPathSecret` puts the XML-RPC callback route on a path
+  segment only the consumer and the CCU know, instead of the connection's
+  name; `receiver.WithSecretSegment` does it for one route. Unset, nothing
+  changes. docs/ccu.md, "Callbacks from other hosts", says what supervision
+  rests on and what protects BIN-RPC, which has no path.
+
 ### Changed
 
+- `receiver`: the log line of a callback on an unrouted path no longer names
+  the segment after `/RPC2/`.
 - `reliability`: a write that waits, in the queue or for its next attempt, is
   no longer sent once a newer write to the same target was sent. It fails
   with `ErrSuperseded` where it was sent after the newer one before, and a

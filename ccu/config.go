@@ -81,7 +81,7 @@ type Interface struct {
 // Config configures a [Connection].
 type Config struct {
 	// Name identifies the connection: the routing key of its XML-RPC
-	// callback route (/RPC2/<Name>) and, by default, part of every
+	// callback route (/RPC2/<Name> without a CallbackPathSecret) and, by default, part of every
 	// interface id. It must be a [receiver.ValidName] and unique per
 	// receiver.
 	Name string
@@ -116,7 +116,7 @@ type Config struct {
 
 	// Lite configures the connection to an openccu-lite box; required for
 	// [SystemLite] and refused otherwise. A lite connection ignores Host,
-	// Receiver and CallbackHost and refuses Credentials, TLS and
+	// Receiver, CallbackHost and CallbackPathSecret and refuses Credentials, TLS and
 	// HTTPClient: the box's client carries its address, token and TLS pin,
 	// and nothing calls back.
 	Lite *Lite
@@ -142,6 +142,29 @@ type Config struct {
 	// init. Empty asks [receiver.Receiver.AdvertisedHost] for the address
 	// the CCU reaches this process at, at every registration.
 	CallbackHost string
+	// CallbackPathSecret, when set, is the path segment of the XML-RPC
+	// callback route in place of Name: the URL announced in init is
+	// /RPC2/<CallbackPathSecret>, and a callback to /RPC2/<Name> is
+	// answered 404. Empty keeps /RPC2/<Name>.
+	//
+	// The callback protocols carry no authentication, and supervision
+	// rests on callbacks, so only the CCU should reach the route. Name and
+	// interface id are no secret. A segment nobody else knows keeps other
+	// hosts from the route.
+	//
+	// It must be a [receiver.ValidName], differ from Name and not be part
+	// of an interface id; take at least 128 random bits, such as
+	// crypto/rand.Text returns. It must be stable across restarts, like
+	// the interface id: the deinit that precedes init names the URL, so a
+	// new value leaves a registration that an unclean stop left behind in
+	// place until the process drops it. The connection and the receiver do
+	// not log it, but it is no secret to the CCU, which logs callback URLs
+	// (OpenCCU-Base src/libhsscomm/HSSManager.cpp:123, :138), nor to
+	// whoever reads the unencrypted callbacks on the network.
+	//
+	// BIN-RPC has no path: for a BIN-RPC interface this field changes
+	// nothing, and [receiver.Config.PeerAllowlist] is the protection.
+	CallbackPathSecret string
 
 	// CallbackObserver sees every callback dispatched to the connection's
 	// routes on the receiver, PONGs included; nil sees none. It is passed
@@ -324,6 +347,14 @@ func (cfg *Config) validate() ([]string, error) {
 	if idOf == nil {
 		idOf = DefaultInterfaceID
 	}
+	// The messages about the secret leave its value out.
+	secret := cfg.CallbackPathSecret
+	if secret != "" && !receiver.ValidName(secret) {
+		return fail("CallbackPathSecret is not a path segment (letters, digits, - and _ only)")
+	}
+	if secret == cfg.Name {
+		return fail("CallbackPathSecret must not be the connection's name")
+	}
 	urls := make([]string, 0, len(cfg.Interfaces))
 	names := make(map[string]struct{}, len(cfg.Interfaces))
 	ids := make(map[string]struct{}, len(cfg.Interfaces))
@@ -345,6 +376,9 @@ func (cfg *Config) validate() ([]string, error) {
 			return fail("interface id %q built twice", id)
 		}
 		ids[id] = struct{}{}
+		if secret != "" && strings.Contains(id, secret) {
+			return fail("CallbackPathSecret must not be part of an interface id, which every client of the CCU receives (%q)", itf.Name)
+		}
 		u := itf.URL
 		if u == "" {
 			if cfg.SystemType == SystemHomegear {
