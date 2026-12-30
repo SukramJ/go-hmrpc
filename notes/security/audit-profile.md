@@ -98,8 +98,8 @@ parsers, F injection, H outbound, I secrets, J concurrency, K supply chain.
 
 | # | Slice | Files | Topics | Last audit |
 | --- | --- | --- | --- | --- |
-| 1 | Callback listeners and wire decoders | `receiver/`, `callback/`, `binrpc/`, `xmlrpc/`, `value/`, `internal/latin1/`, `rpc.go`, `fault.go`, `receipt.go` | C, D, E, J | |
-| 2 | Clients of a CCU: calls, sessions, scripts | `jsonrpc/`, `rega/`, `proc/`, `redact.go`, `internal/httpx/`, `internal/sendtrack/` | E, F, H, I, J | |
-| 3 | Client of an openccu-lite box | `occulited/`, `internal/pairingcode/` | A, E, H, I, J | |
-| 4 | Connection life cycle | `ccu/`, `reliability/` | D, I, J | |
-| 5 | Delivery and the capture tool | `.github/`, `.githooks/`, `cmd/`, `internal/anon/`, `internal/gen/`, `hmrpctest/` | I, K | |
+| 1 | Callback listeners and wire decoders | `receiver/`, `callback/`, `binrpc/`, `xmlrpc/`, `value/`, `internal/latin1/`, `rpc.go`, `fault.go`, `receipt.go` | C, D, E, J | 2026-12-30, `dd06f04` |
+| 2 | Clients of a CCU: calls, sessions, scripts | `jsonrpc/`, `rega/`, `proc/`, `redact.go`, `internal/httpx/`, `internal/sendtrack/` | E, F, H, I, J | 2026-12-30, `dd06f04` |
+| 3 | Client of an openccu-lite box | `occulited/`, `internal/pairingcode/` | A, E, H, I, J | 2026-12-30, `dd06f04` |
+| 4 | Connection life cycle | `ccu/`, `reliability/` | D, I, J | 2026-12-30, `dd06f04` |
+| 5 | Delivery and the capture tool | `.github/`, `.githooks/`, `cmd/`, `internal/anon/`, `internal/gen/`, `hmrpctest/` | I, K | 2026-12-30, `dd06f04` |
