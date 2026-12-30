@@ -93,6 +93,8 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   introduced is ignored, and the connection keeps at most 256 interface names
   it does not carry and the value types of at most 8192 addresses per
   interface.
+- `ccu`: the errors of `New` show `xxxxx` in place of the user and password of
+  an interface URL or host.
 - `reliability`: a `PriorityCritical` call is sent while the breaker's probe
   waits for its next attempt; it failed with `ErrCircuitOpen` before. A call
   that panics no longer keeps the probe slot.

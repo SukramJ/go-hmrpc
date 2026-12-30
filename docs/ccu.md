@@ -205,8 +205,8 @@ all its HTTP requests:
   on (OpenCCU
   `buildroot-external/overlay/base/etc/lighttpd/conf.d/httpsredirect.conf:1-3`).
   Any other redirect is not followed, nor is a 301, 302 or 303 answer to a
-  call (a POST), which net/http would repeat without its body; the call fails with its HTTP status
-  (`hmrpc.ErrClientException`).
+  call (a POST), which net/http would repeat without its body; the call fails
+  with its HTTP status (`hmrpc.ErrClientException`).
 
 A client passed in `Config.HTTPClient` is used as it is. Without a `Timeout`,
 a call without a deadline to a process that never answers keeps its place in

@@ -239,3 +239,35 @@ func TestEnumStrings(t *testing.T) {
 		t.Error("WatcherFunc")
 	}
 }
+
+// TestConfigErrorsHideTheUserinfoOfAURL: the errors of New end in logs.
+func TestConfigErrorsHideTheUserinfoOfAURL(t *testing.T) {
+	r, err := receiver.New(receiver.Config{XMLRPC: &receiver.Listen{Host: "127.0.0.1"}, BINRPC: &receiver.Listen{Host: "127.0.0.1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close() })
+	const user, pass = "someuser", "s3cret/@x"
+	for name, mutate := range map[string]func(*Config){
+		"host":       func(c *Config) { c.Host = user + ":" + pass + "@ccu" },
+		"scheme":     func(c *Config) { c.Interfaces[0].URL = "ftp://" + user + ":" + pass + "@ccu:2010/" },
+		"unparsable": func(c *Config) { c.Interfaces[0].URL = "http://" + user + ":" + pass + "@ccu:x/%zz" },
+		"no scheme":  func(c *Config) { c.Interfaces[0].URL = user + ":" + pass + "@ccu" },
+		"bin-rpc":    func(c *Config) { c.Interfaces[0].URL = "xmlrpc_bin://" + user + ":" + pass + "@ccu:8701" },
+		"shared twice": func(c *Config) {
+			u := "http://" + user + ":s3cret@ccu:2010/"
+			c.Interfaces = []Interface{{Name: "HmIP-RF", URL: u}, {Name: "BidCos-RF", URL: u}}
+		},
+	} {
+		cfg := Config{Name: "c", Host: "ccu", Receiver: r, Handler: callback.Unimplemented{}, Interfaces: []Interface{{Name: "HmIP-RF"}}}
+		mutate(&cfg)
+		_, err := New(cfg)
+		if !errors.Is(err, ErrInvalidConfig) || !strings.Contains(err.Error(), "ccu") {
+			t.Errorf("%s: err = %v, want ErrInvalidConfig naming the host", name, err)
+			continue
+		}
+		if strings.Contains(err.Error(), user) || strings.Contains(err.Error(), "s3cret") {
+			t.Errorf("%s: the error shows the userinfo: %v", name, err)
+		}
+	}
+}
