@@ -18,7 +18,6 @@ import (
 
 	"sukramj.dev/go-hmrpc"
 	"sukramj.dev/go-hmrpc/binrpc"
-	"sukramj.dev/go-hmrpc/internal/httpx"
 	"sukramj.dev/go-hmrpc/jsonrpc"
 	"sukramj.dev/go-hmrpc/occulited"
 	"sukramj.dev/go-hmrpc/proc"
@@ -31,7 +30,8 @@ import (
 
 // Hooks are the two places where the consumer's own order enters. Both
 // run on the connection's goroutines with a context that ends on
-// [Connection.Close]; nil skips a hook.
+// [Connection.Close]; nil skips a hook. A panic counts as an error: it is
+// logged with its stack and reported as [HookFailed].
 type Hooks struct {
 	// BeforeRegister runs once, after the readiness gate and before the
 	// first interface is registered: what must exist before devices are
@@ -140,9 +140,7 @@ func New(cfg Config) (*Connection, error) {
 	}
 	c.log = c.log.With(slog.String("ccu", cfg.Name))
 	if c.hc == nil {
-		tr := httpx.OwnTransport()
-		tr.TLSClientConfig = cfg.TLS
-		c.hc = &http.Client{Transport: tr}
+		c.hc = newHTTPClient(cfg.TLS)
 	}
 
 	if cfg.SystemType == SystemLite {
@@ -252,6 +250,9 @@ func (c *Connection) newIface(name, id, rawURL string) (*iface, error) {
 	} else {
 		xopts := []xmlrpc.Option{xmlrpc.WithHTTPClient(c.hc), xmlrpc.WithInterface(name)}
 		if cr := c.cfg.Credentials; cr != nil {
+			if c.cfg.TLS != nil && !isHTTPS(rawURL) {
+				c.log.Warn("credentials are sent over plain HTTP: the interface has an http URL although TLS is set", slog.String("interface", name))
+			}
 			xopts = append(xopts, xmlrpc.WithBasicAuth(cr.Username, cr.Password))
 		}
 		if c.cfg.Observer != nil {
@@ -431,7 +432,7 @@ func (c *Connection) boot(ctx context.Context) {
 		return
 	}
 	if h := c.cfg.Hooks.BeforeRegister; h != nil {
-		if err := h(ctx); err != nil && ctx.Err() == nil {
+		if err := c.guard("BeforeRegister", func() error { return h(ctx) }); err != nil && ctx.Err() == nil {
 			c.log.Warn("before-register hook failed", slog.Any("err", err))
 			c.emit(HookFailed{Base: c.base(), Hook: "BeforeRegister", Err: err})
 		}
@@ -508,6 +509,14 @@ func (c *Connection) probes(ctx context.Context) {
 // www/api/methods/interface/listinterfaces.tcl:18-30), which need not name
 // every process a consumer registers with; one it never named is not
 // judged by it.
+//
+// An empty list judges nothing: the CCU answers one, without an error, when
+// it cannot read its interface file (OpenCCU-Base www/api/eq3/ipc.tcl:25-71,
+// www/api/eq3/common.tcl:59-69), which says nothing about a process.
+//
+// An interface lost this way counts as never listed until the CCU lists it
+// again: a process that takes a new registration is there, and would
+// otherwise be dropped again at every check.
 func (c *Connection) checkInterfaceList(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, c.pol.CallTimeout)
 	defer cancel()
@@ -518,6 +527,10 @@ func (c *Connection) checkInterfaceList(ctx context.Context) {
 		}
 		return
 	}
+	if len(entries) == 0 {
+		c.log.Debug("interface list probe: empty list ignored")
+		return
+	}
 	listed := make(map[string]struct{}, len(entries))
 	for _, e := range entries {
 		listed[strings.ToLower(e.Address)] = struct{}{}
@@ -525,12 +538,12 @@ func (c *Connection) checkInterfaceList(ctx context.Context) {
 	for _, ic := range c.ifaces() {
 		_, ok := listed[strings.ToLower(ic.name)]
 		ic.mu.Lock()
-		gone := !ok && ic.listed
-		if ok {
-			ic.listed = true
+		gone := !ok && ic.listed && ic.state == StateConnected
+		if ok || gone {
+			ic.listed = ok
 		}
 		ic.mu.Unlock()
-		if gone && ic.State() == StateConnected {
+		if gone {
 			ic.signal(loss{cause: CauseNotListed, reason: "interface no longer in the CCU's interface list"})
 		}
 	}
@@ -687,5 +700,8 @@ func (c *Connection) emit(e Event) {
 	}
 	c.notifyMu.Lock()
 	defer c.notifyMu.Unlock()
-	c.cfg.Watcher.Notify(e)
+	_ = c.guard("Watcher", func() error {
+		c.cfg.Watcher.Notify(e)
+		return nil
+	})
 }

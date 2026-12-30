@@ -13,6 +13,12 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `occulited.ErrPathSegment` reports a value that cannot stand in a request
   path.
 - `SECURITY.md`: how to report a vulnerability privately, and the scope.
+- `receiver.Config.MaxConnectionsPerPeer` caps the connections one source
+  address holds at once on each listener, so that one host cannot take all of
+  `MaxConnections`. Unset, nothing changes. docs/receiver.md, "Listener
+  hygiene", says what is known about the number a CCU needs.
+- `occulited.ErrFrameTooLong` reports an event-stream frame above the limit
+  named under "Changed".
 - `hmrpc.Mux.SetBatchAnswerLimit` and `xmlrpc.WithAnswerLimit` set the limits
   named under "Changed".
 - `ccu.Config.CallbackPathSecret` puts the XML-RPC callback route on a path
@@ -36,12 +42,36 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `InsecureSkipVerify`, and follow no redirect. Another certificate is
   `ErrPairingFingerprintMismatch`, and the poll secret and the nonce are not
   sent. A box that changes its certificate during a pairing needs a new one.
+- `occulited.Client` follows a redirect only on the same scheme, host and port,
+  and from HTTP to HTTPS on the same host, as the box's own HTTPS redirect does,
+  and none that would turn a POST into a GET. Any other redirect is the answer: an `*APIError` with
+  the 3xx status, or the response itself from `HTTPClient()`. The token, a
+  password or a recovery key does not go to another server.
+- `occulited`: an event-stream frame is limited as a whole, comments included,
+  to the line limit and another 1 MiB (2 MiB for the stream readers). A longer
+  one ends the connection with `ErrProtocol`.
+- `occulited.Backoff`: a `Retry-After` of the box counts up to `Max`, or up to
+  60 s where `Max` is shorter; `APIError.RetryAfter` still has the value the box
+  sent.
+- `occulited.New` refuses a `TLSFingerprint` with an `http://` base URL, where
+  the pin was never checked.
+- `occulited.Client.Detect` and `UPnP` send no token. They work without a
+  readable token file, and `Detect` no longer says anything about the token.
+- `occulited.FileToken` reads a regular file of at most 1 KiB, directly or
+  through links, and refuses a pipe, a device and a larger file.
+- `occulited.Config`, `LoginResult`, `Pairing`, `PairingResult` and
+  `RestoreApplyRequest` mask their credential when `fmt` prints or `slog` logs
+  them. The error of a call that got no answer names the address without its
+  query.
 - `cmd/hmrpc-capture` replaces a name, an address or a credential also where the
   captured body writes it with JSON or XML escapes, and checks the strings
   decoded from a fixture before it writes one.
 - The golden `Device.listAllDetail` answer in `hmrpctest` has other pseudonyms
   for the eleven channel names with a slash; its structure and length are the
   same.
+- The golden openccu-lite answers `enums`, `objects` and `snapshot` in
+  `hmrpctest` have pseudonyms for the ids of the enum nodes, too; structure and
+  length are the same.
 - A method name, an interface id or a path a peer sent is shortened to 64
   bytes, with its full length behind it (`abc...(1048576 bytes)`), in the log
   records of the `receiver`, `xmlrpc` and `binrpc` servers and in the fault
@@ -64,6 +94,10 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `xmlrpc.Server` answers a fault when a response exceeds 10 MiB
   (`xmlrpc.DefaultResponseLimit`). A server that has to send more, such as a
   simulator with a very large inventory, sets `xmlrpc.WithAnswerLimit`.
+- `xmlrpc.Server`, and with it the XML-RPC listener of `receiver`, answers a
+  request that carries an `Origin` or a `Sec-Fetch-Site` header with HTTP 403:
+  only a browser sends them, and no web page is meant to make calls. To serve
+  browsers on purpose, remove both headers in a handler in front of the server.
 - `receiver` logs the failed sub-calls of a BIN-RPC `system.multicall` in one
   record, `receiver: binrpc multicall sub-calls failed`, with `failed`, `calls`
   and the first failure, instead of one record for each.
@@ -77,9 +111,79 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   different parameters do not affect each other. A `putParamset` that shares
   one member with a newer write fails as a whole. docs/reliability.md, "Order
   of writes", has the rule.
+- `ccu`: the HTTP client a connection builds without `Config.HTTPClient`
+  bounds each request to 60 s (`xmlrpc.DefaultTimeout`), also for a call with
+  a longer deadline, and follows a redirect only to the same server or from
+  http to https on the same host. Any other redirect fails the call with its
+  HTTP status. A consumer that needs something else passes its own client.
+- `ccu`: a panic in a hook, in the watcher, or, on an openccu-lite
+  connection, in the handler or `Lite.TypeValue` is logged with its stack
+  instead of ending the process; a hook is reported as `HookFailed`.
+- `ccu`: an interface that is lost because the CCU's interface list dropped it
+  is lost once, not at every check, until the CCU lists it again. An empty
+  list is ignored.
+- `ccu`: `New` logs a warning for an interface with an `http://` URL when both
+  `TLS` and `Credentials` are set.
+- The `jsonrpc`, `rega` and `xmlrpc` clients follow no redirect: a 3xx answer
+  is `ErrClientException` (`ErrInternalBackendException` for
+  `jsonrpc.Client.DownloadBackup`). A client given with `WithHTTPClient` that
+  has a `CheckRedirect` keeps it, now also for `DownloadBackup`. An endpoint
+  that answers with a redirect to its real address has to be configured with
+  that address.
+- `jsonrpc.Client.DownloadBackup` returns an error instead of the bytes for an
+  empty answer, an HTML page and the CCU's "ERROR: creating backup", and does
+  not read the body of an error answer.
+- The errors of `NewClient` in `jsonrpc`, `rega` and `xmlrpc` name what is
+  wrong with the endpoint and no longer repeat it, and a transport error of
+  `DownloadBackup` no longer holds the URL: both can carry a credential.
+- `jsonrpc`: a login answered with HTTP 401 or 403 starts the login back-off
+  like one the CCU rejects; until it elapses, calls fail with `ErrAuthFailure`
+  and send nothing.
+- `jsonrpc.Substitute` refuses a value with a character outside ISO-8859-1 with
+  `ErrScriptParam`, which then also matches `hmrpc.ErrUnencodableString`. The
+  template itself is not checked.
+- `jsonrpc.Error`, `hmrpc.Fault` and the login log record shorten the text of the
+  CCU to 512 bytes and add its full length; the fields `Message` and `Data` stay
+  as received. Other errors of `jsonrpc`, `rega` and `proc` quote at most 64
+  bytes of an answer.
 
 ### Fixed
 
+- `binrpc`: the memory for decoding a message follows its size at every
+  nesting depth. The elements an array or a struct declares count against
+  the same payload bytes as those of the containers around it; a message that
+  declares more is refused with `hmrpc.ErrMalformed` before memory is
+  reserved for them.
+- `binrpc.Server` recovers from a panic in the handler: it logs the panic with
+  its stack, answers fault -1 `internal error` and keeps serving the
+  connection. A panic elsewhere on a connection closes that connection only.
+- `binrpc.Server` gives the write of an answer the full I/O timeout. A handler
+  that took longer than what was left of it had its answer lost although the
+  call had run.
+- `xmlrpc` refuses a `dateTime.iso8601` that Go cannot write as JSON, as sent
+  or in UTC: an offset of 24 hours, or a year outside 0 to 9999. All others
+  decode as before, their offset included.
+- `occulited`: an error answer whose body does not end holds a stream reader, a
+  backup or a restore for at most 15 s instead of until the context ends.
+- `occulited`: a `Retry-After` too large for a `time.Duration` no longer wraps to
+  a short or a negative wait.
+- `occulited`: an event id that cannot go into a request header, or is longer
+  than 128 bytes, is refused with `ErrProtocol` instead of being kept as the
+  resume position, which failed every later connection. Such an
+  `EventsOptions.LastEventID` leads to a resync.
+- `jsonrpc.Client`: `Login`, `Renew` and `Logout` run one after the other with
+  the logins the client does itself. Concurrent logins leave one session open on
+  the CCU, and `Logout` ends the session it was called for, also one whose login
+  was still under way. Waiting for another caller's login ends with `ctx`.
+- `proc`: a list or a paramset description with an element of the wrong kind is
+  refused before memory for the decoded result is allocated.
+- `cmd/hmrpc-capture` replaces IP and hardware addresses wherever they stand in
+  an exchange, the ids of openccu-lite enum nodes, the serial number and the host
+  name of a UPnP description, and every session of a run. It names the members
+  whose strings it kept, for review.
+- `cmd/hmrpc-capture`: Ctrl-C or the end of the ten minutes ends a run in order:
+  the callback registration is removed, a switched test device is set back, the
+  session is logged out, and no fixture is written.
 - `reliability.CallOptions.Supersede` also ends older calls that wait for
   their next attempt, and a repeated call no longer cancels newer ones.
   `Caller.Purge` ends calls that wait for their next attempt too.
@@ -87,6 +191,11 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   introduced is ignored, and the connection keeps at most 256 interface names
   it does not carry and the value types of at most 8192 addresses per
   interface.
+- `ccu`: the errors of `New` show `xxxxx` in place of the user and password of
+  an interface URL or host.
+- `reliability`: a `PriorityCritical` call is sent while the breaker's probe
+  waits for its next attempt; it failed with `ErrCircuitOpen` before. A call
+  that panics no longer keeps the probe slot.
 
 ## [0.2.15] - 2026-12-24
 

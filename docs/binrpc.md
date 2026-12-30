@@ -41,7 +41,7 @@ caller.
 | Strings are ISO-8859-1; a character outside it is refused with `hmrpc.ErrUnencodableString`. | package doc of binrpc |
 | CUxD closes its end after one request/response cycle, so the client dials per call. | `binrpc.Client` |
 | The CCU's own BIN-RPC client keeps its socket open across calls, so the server answers any number of requests per connection until the peer closes or the I/O timeout lapses. A server that closes after the first request turns every later call on that socket into a failed write and a reconnect, or a lost event. | OpenCCU-Base `src/libXmlRpc/src/XmlRpcClient.cpp:81`, `:552` |
-| Nesting deeper than `MaxDecodeDepth` (64) and a payload above `MaxMessageSize` (10 MiB) are refused. | `binrpc` constants |
+| Nesting deeper than `MaxDecodeDepth` (64) and a payload above `MaxMessageSize` (10 MiB) are refused, and so is a count that declares more elements than the bytes no enclosing array or struct needs can hold. Memory for a message therefore follows its size, not its nesting. | `binrpc` constants; `TestDecodeAllocationDoesNotGrowWithNesting` |
 
 The golden corpus holds BIN-RPC from both directions: calls to CUxD
 (`hmrpctest/golden/binrpc/CUxD/`) and the callbacks rfd and CUxD sent to a
@@ -75,7 +75,9 @@ Every error of `Client.Call` is a `*hmrpc.ContextError` with protocol
 A request that cannot be encoded fails before anything is dialled and is not
 reported to the observer. A decoder error from the underlying reader is
 returned wrapped, without `ErrMalformed`. On the server side a handler error
-is answered with `hmrpc.FaultFrom`.
+is answered with `hmrpc.FaultFrom`. A panic in the handler is logged with its
+stack and answered with fault -1, `internal error`; the connection stays open.
+A panic outside the handler closes that connection only.
 
 ## Example
 

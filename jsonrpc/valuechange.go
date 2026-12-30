@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"sukramj.dev/go-hmrpc/internal/clip"
 )
 
 // With the ValueChange methods a caller keeps up with system variables without
@@ -235,7 +237,7 @@ func clientID(raw json.RawMessage) (string, error) {
 		}
 	}
 	if _, err := strconv.ParseUint(s, 10, 64); err != nil {
-		return "", fmt.Errorf("jsonrpc: %s answered no client id: %s", MethodValueChangeSubscribe, raw)
+		return "", fmt.Errorf("jsonrpc: %s answered no client id: %s", MethodValueChangeSubscribe, clip.Name(string(raw)))
 	}
 	return s, nil
 }

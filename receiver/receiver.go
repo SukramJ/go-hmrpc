@@ -87,6 +87,17 @@ type Config struct {
 	// MaxConnections caps the connections each listener serves at once;
 	// zero or less means no cap.
 	MaxConnections int
+	// MaxConnectionsPerPeer caps the connections one source address holds at
+	// once on each listener; zero or less means no cap of its own. With it
+	// below MaxConnections one host cannot take every slot and keep the CCU
+	// out. A connection above it is closed at once, not left waiting.
+	//
+	// There is no default, because the number a CCU needs is not fixed: a
+	// CCU opens connections per registration, so it grows with the
+	// interfaces and consumers registered here, and every CCU behind one NAT
+	// address shares that address's count. docs/receiver.md, "Listener
+	// hygiene", has what is known.
+	MaxConnectionsPerPeer int
 	// RequestLimit bounds a request in bytes on both listeners; zero or
 	// less keeps each protocol's default.
 	RequestLimit int64
@@ -183,8 +194,9 @@ func New(cfg Config) (*Receiver, error) {
 		}
 		r.xmlrpcLn = ln
 		r.xmlrpcAddr = addrPort(ln)
-		// Refuse peers first, then cap: the cap wraps the filter, so a
-		// refused peer never holds a slot.
+		// Refuse peers first, then cap: the caps wrap the filter, so a
+		// refused peer never holds a slot, and the cap of the listener wraps
+		// that of a peer, so neither does a connection above a peer's share.
 		wrapped := ln
 		if cfg.PeerAllowlist != nil {
 			wrapped = &peerFilterListener{
@@ -193,6 +205,9 @@ func New(cfg Config) (*Receiver, error) {
 				refused:  refusedFunc(cfg.OnPeerRefused, ListenerXMLRPC),
 				logger:   r.logger,
 			}
+		}
+		if cfg.MaxConnectionsPerPeer > 0 {
+			wrapped = newPeerLimitListener(wrapped, cfg.MaxConnectionsPerPeer, ListenerXMLRPC, r.logger)
 		}
 		if cfg.MaxConnections > 0 {
 			wrapped = newLimitListener(wrapped, cfg.MaxConnections)
@@ -217,6 +232,9 @@ func New(cfg Config) (*Receiver, error) {
 		}
 		r.binrpcLn = ln
 		r.binrpcAddr = addrPort(ln)
+		if cfg.MaxConnectionsPerPeer > 0 {
+			r.binrpcLn = newPeerLimitListener(ln, cfg.MaxConnectionsPerPeer, ListenerBINRPC, r.logger)
+		}
 		opts := []binrpc.ServerOption{
 			binrpc.WithLogger(r.logger),
 			binrpc.WithMaxConnections(cfg.MaxConnections),

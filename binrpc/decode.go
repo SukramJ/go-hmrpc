@@ -227,16 +227,15 @@ func readStruct(r *bytesReader, depth int) (value.Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	// int(count) can wrap negative on 32-bit builds for count > 2^31, so
-	// validate the non-negative domain and bound by the minimum wire
-	// footprint per member before allocating; otherwise make() either
-	// panics or over-allocates.
+	// int(count) can wrap negative on 32-bit builds for count > 2^31;
+	// claim refuses that too.
 	n := int(count)
-	if n < 0 || n > r.remaining()/minMemberWireBytes {
-		return nil, malformed("struct member count %d exceeds remaining %d bytes", count, r.remaining())
+	if !r.claim(n, minMemberWireBytes) {
+		return nil, malformed("struct member count %d exceeds remaining %d bytes", count, r.unclaimed())
 	}
 	members := make([]value.Member, n)
 	for i := range n {
+		r.claimed -= minMemberWireBytes
 		name, err := readRawString(r)
 		if err != nil {
 			return nil, fmt.Errorf("struct member %d name: %w", i, err)
@@ -251,16 +250,12 @@ func readStruct(r *bytesReader, depth int) (value.Value, error) {
 }
 
 func readNValues(r *bytesReader, n, depth int) ([]value.Value, error) {
-	if n < 0 {
-		return nil, malformed("negative value count %d", n)
-	}
-	// Bound by the minimum wire footprint per value so a crafted count
-	// cannot pre-allocate a slice far larger than the payload can fill.
-	if n > r.remaining()/minValueWireBytes {
-		return nil, malformed("value count %d exceeds remaining %d bytes", n, r.remaining())
+	if !r.claim(n, minValueWireBytes) {
+		return nil, malformed("value count %d exceeds remaining %d bytes", n, r.unclaimed())
 	}
 	out := make([]value.Value, n)
 	for i := range n {
+		r.claimed -= minValueWireBytes
 		v, err := readValue(r, depth)
 		if err != nil {
 			return nil, err
@@ -289,12 +284,33 @@ func malformed(format string, args ...any) error {
 	return fmt.Errorf("binrpc: %w: %s", hmrpc.ErrMalformed, fmt.Sprintf(format, args...))
 }
 
-// bytesReader reads a decoded payload and reports how much of it is left,
-// which the count bounds above need.
+// bytesReader reads a decoded payload and keeps account of the bytes that
+// declared counts have claimed.
 type bytesReader struct {
 	b   []byte
 	off int
+	// claimed is the smallest number of bytes the elements still to be read
+	// of every open array and struct take on the wire.
+	claimed int
 }
+
+// claim reserves the bytes that n elements of at least size bytes each need,
+// before a slice for them is allocated; the caller gives an element's share
+// back as it starts to read it. It refuses a count the unclaimed bytes
+// cannot hold. The bytes an element claims belong to it alone, so the slices
+// of all open containers together stay in proportion to the payload however
+// deep they nest: checked against the remaining bytes only, every level could
+// declare the whole rest again.
+func (r *bytesReader) claim(n, size int) bool {
+	if n < 0 || n > r.unclaimed()/size {
+		return false
+	}
+	r.claimed += n * size
+	return true
+}
+
+// unclaimed returns how many of the remaining bytes no open container needs.
+func (r *bytesReader) unclaimed() int { return max(r.remaining()-r.claimed, 0) }
 
 func (r *bytesReader) uint32() (uint32, error) {
 	b, err := r.readN(4)

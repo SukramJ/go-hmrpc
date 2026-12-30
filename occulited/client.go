@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -43,12 +44,18 @@ const (
 	// streamHeaderTimeout bounds connect, TLS and the response header of
 	// a stream request; the body itself is unbounded.
 	streamHeaderTimeout = 15 * time.Second
+	// errorBodyTimeout bounds the wait for the body of an error answer, which
+	// the box sends together with its headers. A stream request has no other
+	// bound at that point: its heartbeat watch begins with a 200.
+	errorBodyTimeout = streamHeaderTimeout
 	// errorBodyLimit caps how much of an error answer is read.
 	errorBodyLimit = 64 << 10
 	// answerBodyLimit caps a success answer. Every JSON answer is
 	// buffered whole before decoding, so without a cap a misbehaving or
 	// compromised box could make the client allocate without bound.
 	answerBodyLimit = 16 << 20
+	// tokenFileLimit caps what [FileToken] reads: a token is 36 bytes long.
+	tokenFileLimit = 1 << 10
 )
 
 // Config configures a [Client].
@@ -67,6 +74,8 @@ type Config struct {
 	// TLSFingerprint pins the server certificate: the hex SHA-256 of the
 	// leaf certificate's DER, colons and case ignored. When set, the
 	// certificate chain is not verified against a CA; only the pin is.
+	// It needs an https BaseURL: over plain HTTP there is no certificate to
+	// compare, and [New] refuses the combination.
 	TLSFingerprint string
 	// InsecureSkipVerify accepts any certificate. Ignored when a
 	// fingerprint is set (the pin is the stronger check).
@@ -82,7 +91,6 @@ type Config struct {
 // Client talks to one openccu-lite box. Safe for concurrent use.
 type Client struct {
 	base   *url.URL
-	cfg    Config
 	logger *slog.Logger
 	calls  *http.Client
 	stream *http.Client
@@ -113,6 +121,9 @@ func New(cfg Config) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	if cfg.TLSFingerprint != "" && base.Scheme != "https" {
+		return nil, errors.New("occulited: Config.TLSFingerprint needs an https base URL: a plain HTTP connection has no certificate to compare")
+	}
 	tlsCfg, err := tlsConfig(cfg)
 	if err != nil {
 		return nil, err
@@ -136,10 +147,9 @@ func New(cfg Config) (*Client, error) {
 	}
 	return &Client{
 		base:   base,
-		cfg:    cfg,
 		logger: logger,
-		calls:  &http.Client{Timeout: timeout, Transport: NewTransport(callT, source)},
-		stream: &http.Client{Transport: NewTransport(streamT, source)},
+		calls:  &http.Client{Timeout: timeout, Transport: NewTransport(callT, source), CheckRedirect: httpx.StayOnHost},
+		stream: &http.Client{Transport: NewTransport(streamT, source), CheckRedirect: httpx.StayOnHost},
 	}, nil
 }
 
@@ -245,7 +255,10 @@ func (c *Client) BaseURL() string { return c.base.String() }
 
 // HTTPClient returns the client for ordinary calls, carrying the bearer
 // credential, the body rule, the error classification and the TLS pin.
-// The XML-RPC client for the lite-rpc proxy uses it as its HTTP client.
+// The XML-RPC client for the lite-rpc proxy uses it as its HTTP client. It
+// follows a redirect only on the same host and port, or from HTTP to HTTPS on
+// the same host, and none that turns a POST into a GET; any other redirect is
+// the answer.
 func (c *Client) HTTPClient() *http.Client { return c.calls }
 
 // XMLRPCURL returns the lite-rpc proxy endpoint of an interface. iface is
@@ -314,16 +327,17 @@ var fileTokenShape = regexp.MustCompile(`^olt_[0-9a-f]{32}$`)
 // the file lives on a tmpfs and the box replaces it whenever occulited
 // mints anew. The path must be absolute and the content must be an
 // occulited API token; anything else fails the request naming the file
-// — never quoting its content.
+// — never quoting its content. The path has to name a regular file of at most
+// 1 KiB, directly or through links: reading a pipe or a device might not end.
 func FileToken(path string) TokenSource {
 	clean := filepath.Clean(path)
 	return func() (string, error) {
 		if !filepath.IsAbs(clean) {
 			return "", fmt.Errorf("occulited: token file %s: an absolute path is required", clean)
 		}
-		raw, err := os.ReadFile(clean) //nolint:gosec // an admin-configured absolute path; the content is shape-checked below
+		raw, err := readTokenFile(clean)
 		if err != nil {
-			return "", fmt.Errorf("occulited: token file %s: %w", clean, err)
+			return "", err
 		}
 		token := strings.TrimSpace(string(raw))
 		if !fileTokenShape.MatchString(token) {
@@ -331,6 +345,31 @@ func FileToken(path string) TokenSource {
 		}
 		return token, nil
 	}
+}
+
+// readTokenFile reads a small regular file. The type is looked up before the
+// file is opened, because opening a pipe waits for a writer.
+func readTokenFile(path string) ([]byte, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, fmt.Errorf("occulited: token file %s: %w", path, err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("occulited: token file %s is not a regular file", path)
+	}
+	f, err := os.Open(path) //nolint:gosec // an admin-configured absolute path; the caller checks the content's shape
+	if err != nil {
+		return nil, fmt.Errorf("occulited: token file %s: %w", path, err)
+	}
+	defer func() { _ = f.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(f, tokenFileLimit+1))
+	if err != nil {
+		return nil, fmt.Errorf("occulited: token file %s: %w", path, err)
+	}
+	if len(raw) > tokenFileLimit {
+		return nil, fmt.Errorf("occulited: token file %s is larger than %d bytes", path, tokenFileLimit)
+	}
+	return raw, nil
 }
 
 type roundTripper struct {
@@ -341,8 +380,9 @@ type roundTripper struct {
 type noAuthKey struct{}
 
 // withoutCredential marks a request context so the transport does not
-// attach the token; used for probes that may reach a system that is not
-// the box (a CCU during detection).
+// attach the token; used for a request with a credential of its own, for open
+// routes, and for probes that may reach a system that is not the box (a CCU
+// during detection).
 func withoutCredential(ctx context.Context) context.Context {
 	return context.WithValue(ctx, noAuthKey{}, true)
 }
@@ -425,7 +465,7 @@ func refusal(resp *http.Response, req *http.Request) *APIError {
 	default:
 		return nil
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, errorBodyLimit))
+	raw, err := readErrorBody(resp.Body, errorBodyTimeout)
 	rest := resp.Body
 	if err != nil {
 		raw = nil
@@ -446,6 +486,15 @@ func refusal(resp *http.Response, req *http.Request) *APIError {
 	}
 	resp.Body = readCloser{Reader: io.MultiReader(bytes.NewReader(raw), rest), Closer: rest}
 	return nil
+}
+
+// readErrorBody reads the body of an error answer up to its size limit, for at
+// most wait: closing the body ends a Read that still waits. It returns what
+// arrived, with an error when the body did not end properly.
+func readErrorBody(body io.ReadCloser, wait time.Duration) ([]byte, error) {
+	t := time.AfterFunc(wait, func() { _ = body.Close() })
+	defer t.Stop()
+	return io.ReadAll(io.LimitReader(body, errorBodyLimit))
 }
 
 type readCloser struct {
@@ -601,11 +650,17 @@ func retryAfter(h http.Header) time.Duration {
 	if s == "" {
 		return 0
 	}
-	n, err := strconv.Atoi(s)
+	n, err := strconv.ParseInt(s, 10, 64)
 	if err != nil || n < 0 {
 		return 0
 	}
-	return time.Duration(n) * time.Second
+	return seconds(n)
+}
+
+// seconds is n seconds as a duration, from zero to the longest one: the product
+// would wrap to a short or a negative time.
+func seconds(n int64) time.Duration {
+	return time.Duration(min(max(n, 0), math.MaxInt64/int64(time.Second))) * time.Second
 }
 
 // ----------------------------------------------------------------------
@@ -650,13 +705,18 @@ func (c *Client) send(ctx context.Context, hc *http.Client, r request) (*http.Re
 		if apiErr, ok := errors.AsType[*APIError](err); ok {
 			return nil, c.withContext(apiErr, r.path)
 		}
+		// net/http names the whole address, and a pairing's query carries
+		// its nonce.
+		if ue, ok := errors.AsType[*url.Error](err); ok {
+			ue.URL, _, _ = strings.Cut(ue.URL, "?")
+		}
 		return nil, c.withContext(fmt.Errorf("occulited: %s %s: %w: %w", r.method, req.URL.Path, hmrpc.ErrNoConnection, err), r.path)
 	}
 	if resp.StatusCode/100 == 2 || r.allow304 && resp.StatusCode == http.StatusNotModified {
 		return resp, nil
 	}
 	defer func() { _ = resp.Body.Close() }()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, errorBodyLimit))
+	raw, _ := readErrorBody(resp.Body, errorBodyTimeout)
 	return nil, c.withContext(parseAPIError(resp, req, raw), r.path)
 }
 

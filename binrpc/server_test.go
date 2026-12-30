@@ -871,3 +871,26 @@ func TestServerDropsTheConnectionWhenTheHandlerAsksTo(t *testing.T) {
 	}
 	expectClosed(t, conn)
 }
+
+// TestServerAnswersAfterAHandlerSlowerThanTheIOTimeout: the I/O timeout
+// bounds reads and writes, not the handler, so an answer that comes later is
+// still delivered.
+func TestServerAnswersAfterAHandlerSlowerThanTheIOTimeout(t *testing.T) {
+	t.Parallel()
+	const ioTimeout = 250 * time.Millisecond
+	mux := hmrpc.NewMux()
+	mux.Handle("slow", func(context.Context, []value.Value) (value.Value, error) {
+		time.Sleep(2 * ioTimeout)
+		return value.Int(7), nil
+	})
+	_, addr := startServer(t, mux, WithServerIOTimeout(ioTimeout))
+	c, err := NewClient(addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if v, err := c.Call(ctx, "slow"); err != nil || v != value.Int(7) {
+		t.Errorf("Call = %v, %v; want the answer", v, err)
+	}
+}

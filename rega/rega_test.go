@@ -174,3 +174,16 @@ func TestRunIsObserved(t *testing.T) {
 		t.Errorf("observer %+v", obs)
 	}
 }
+
+func TestParseErrorsStayShort(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("a", 1<<20)
+	for _, raw := range []string{
+		"<xml><exec>x</exec><" + long + "></" + long + "></xml>",
+		trailer + "<" + long + ">1</xml>",
+	} {
+		if _, err := Parse([]byte(raw)); !errors.Is(err, hmrpc.ErrMalformed) || len(err.Error()) > 1024 {
+			t.Errorf("error of %d bytes", len(err.Error()))
+		}
+	}
+}

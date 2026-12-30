@@ -54,7 +54,8 @@ type iface struct {
 	// accepted it although the call was cut short, so Close deinits it too.
 	pendingURL string
 	// listed is set once the CCU's interface list has named the
-	// interface; only an interface that was listed can go missing.
+	// interface, and cleared when the interface is lost for missing in it;
+	// only an interface that was listed can go missing.
 	listed       bool
 	lastCallback time.Time
 	// lite is the event stream's latest verdict on the interface, and
@@ -509,7 +510,7 @@ func (ic *iface) attempt(ctx context.Context, n int) (Stage, error) {
 	ic.mu.Unlock()
 	if h := ic.c.cfg.Hooks.AfterReconnect; h != nil && again {
 		enter(StageAfterReconnect)
-		if err := h(ctx, ic.name); err != nil {
+		if err := ic.c.guard("AfterReconnect", func() error { return h(ctx, ic.name) }); err != nil {
 			if ctx.Err() == nil {
 				ic.c.emit(HookFailed{Base: ic.c.base(), Hook: "AfterReconnect", Interface: ic.name, Err: err})
 			}

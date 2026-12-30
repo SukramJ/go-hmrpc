@@ -16,7 +16,7 @@ import (
 )
 
 // ErrScriptParam marks a script parameter [Substitute] refused: missing, or
-// carrying a control character. Nothing was sent.
+// carrying a control character or one ReGa cannot store. Nothing was sent.
 var ErrScriptParam = errors.New("jsonrpc: unusable script parameter")
 
 // placeholder matches a ##NAME## token in a script template.
@@ -46,7 +46,7 @@ func (c *Client) RunScriptJSON(ctx context.Context, script string, out any, opts
 		return err
 	}
 	if err := json.Unmarshal([]byte(SanitizeJSON(raw)), out); err != nil {
-		return fmt.Errorf("parse script output: %w: %w", err, hmrpc.ErrClientException)
+		return fmt.Errorf("parse script output: %w: %w", decodeCause(err), hmrpc.ErrClientException)
 	}
 	return nil
 }
@@ -63,20 +63,32 @@ func (c *Client) RunScriptJSON(ctx context.Context, script string, out any, opts
 // the value would run as script on the CCU. Escaping cannot prevent that,
 // and no encoding of a line break is known to survive the ReGa tokeniser,
 // so the value is refused rather than re-encoded.
+//
+// So is a value with a character outside ISO-8859-1, which also matches
+// [hmrpc.ErrUnencodableString]. A script is ISO-8859-1 (docs/rega.md), so ReGa
+// cannot get the character as it is, and no capture shows what the CCU's JSON-RPC
+// API makes of it. A conversion that keeps the low byte would turn U+0122 into a
+// double quote and U+010A into a line break, after the escaping. Only values are
+// checked: such a character in the template, in a comment as a rule, is the
+// author's own.
 func Substitute(template string, params map[string]string, lists map[string][]string) (string, error) {
 	values := make(map[string]string, len(params)+len(lists))
-	unsafe := map[string]rune{}
-	for k, v := range params {
+	unsafe, foreign := map[string]rune{}, map[string]rune{}
+	check := func(k, v string) {
 		if r, bad := firstControl(v); bad {
 			unsafe[k] = r
 		}
+		if r, bad := firstForeign(v); bad {
+			foreign[k] = r
+		}
+	}
+	for k, v := range params {
+		check(k, v)
 		values[k] = v
 	}
 	for k, elems := range lists {
 		for _, e := range elems {
-			if r, bad := firstControl(e); bad {
-				unsafe[k] = r
-			}
+			check(k, e)
 		}
 		values[k] = strings.Join(elems, "\n")
 	}
@@ -94,14 +106,22 @@ func Substitute(template string, params map[string]string, lists map[string][]st
 		return "", fmt.Errorf("%w: missing %s", ErrScriptParam, strings.Join(sortedKeys(missing), ", "))
 	}
 	if len(unsafe) > 0 {
-		names := make([]string, 0, len(unsafe))
-		for n, r := range unsafe {
-			names = append(names, fmt.Sprintf("%s (U+%04X)", n, r))
-		}
-		sort.Strings(names)
-		return "", fmt.Errorf("%w: control character in %s", ErrScriptParam, strings.Join(names, ", "))
+		return "", fmt.Errorf("%w: control character in %s", ErrScriptParam, namesWithRunes(unsafe))
+	}
+	if len(foreign) > 0 {
+		return "", fmt.Errorf("%w: %s: %w", ErrScriptParam, namesWithRunes(foreign), hmrpc.ErrUnencodableString)
 	}
 	return out, nil
+}
+
+// namesWithRunes lists each parameter with the character it was refused for.
+func namesWithRunes(m map[string]rune) string {
+	names := make([]string, 0, len(m))
+	for n, r := range m {
+		names = append(names, fmt.Sprintf("%s (U+%04X)", n, r))
+	}
+	sort.Strings(names)
+	return strings.Join(names, ", ")
 }
 
 func sortedKeys(m map[string]bool) []string {
@@ -125,6 +145,17 @@ func EscapeString(v string) string {
 func firstControl(v string) (rune, bool) {
 	for _, r := range v {
 		if r < 0x20 || r == 0x7f {
+			return r, true
+		}
+	}
+	return 0, false
+}
+
+// firstForeign reports the first character of v ISO-8859-1 has no form for; a
+// byte that is not UTF-8 counts as U+FFFD.
+func firstForeign(v string) (rune, bool) {
+	for _, r := range v {
+		if r > 0xFF {
 			return r, true
 		}
 	}

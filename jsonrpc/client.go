@@ -14,12 +14,12 @@ import (
 	"maps"
 	"math"
 	"net/http"
-	"net/url"
 	"sync"
 	"time"
 	"unicode/utf8"
 
 	hmrpc "sukramj.dev/go-hmrpc"
+	"sukramj.dev/go-hmrpc/internal/clip"
 	"sukramj.dev/go-hmrpc/internal/httpx"
 	"sukramj.dev/go-hmrpc/internal/latin1"
 	"sukramj.dev/go-hmrpc/internal/sendtrack"
@@ -64,6 +64,13 @@ func WithCredentials(username, password string) Option {
 
 // WithHTTPClient sets the HTTP client, and with it TLS, proxy and timeout
 // settings. The default has a [DefaultTimeout] timeout.
+//
+// The default takes a proxy from the environment (HTTP_PROXY, HTTPS_PROXY,
+// NO_PROXY), and over plain HTTP that proxy sees the credentials. An hc whose
+// Transport has no Proxy uses none.
+//
+// No redirect is followed unless hc has a CheckRedirect of its own: the call
+// fails with the error of the HTTP status.
 func WithHTTPClient(hc *http.Client) Option { return func(c *config) { c.httpClient = hc } }
 
 // WithMaxConcurrent bounds the calls in flight on this client. The default is
@@ -149,6 +156,29 @@ func isStaleSessionCode(code int) bool {
 	}
 }
 
+// ctxMutex is a mutex a caller waits for no longer than its context lives: its
+// holder may be waiting for the CCU. A free mutex is taken whatever the state of
+// the context.
+type ctxMutex chan struct{}
+
+func newCtxMutex() ctxMutex { return make(ctxMutex, 1) }
+
+func (m ctxMutex) lock(ctx context.Context) error {
+	select {
+	case m <- struct{}{}:
+		return nil
+	default:
+	}
+	select {
+	case m <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (m ctxMutex) unlock() { <-m }
+
 // Client is a CCU JSON-RPC client. Safe for concurrent use.
 type Client struct {
 	cfg        config
@@ -169,7 +199,9 @@ type Client struct {
 	// and trip the CCU's "too many sessions" limit. It guards only the
 	// establish-a-session critical section; ordinary field access stays on
 	// mu. Lock order is always sessionLoginMu → mu, never the reverse.
-	sessionLoginMu sync.Mutex
+	// The exported Login, Renew and Logout take it too, or a login running
+	// beside them would open a second session or be ended by their logout.
+	sessionLoginMu ctxMutex
 
 	// supportedMethods caches the result of CheckSupportedMethods. nil
 	// means "not yet probed"; non-nil is the set of method names the CCU
@@ -182,17 +214,17 @@ type Client struct {
 
 	// nextLoginAttempt is the earliest time a new Session.login round-trip
 	// may run, per the accumulated backoff. Zero means no backoff is
-	// pending. [Client.Login] returns at once while it lies ahead instead of
-	// sleeping, since its callers hold sessionLoginMu.
+	// pending. A login returns at once while it lies ahead instead of
+	// sleeping, since it runs under sessionLoginMu.
 	nextLoginAttempt time.Time
 }
 
 // NewClient returns a client for the JSON-RPC endpoint, normally
 // "http://ccu/api/homematic.cgi".
 func NewClient(endpoint string, opts ...Option) (*Client, error) {
-	u, err := url.Parse(endpoint)
-	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return nil, fmt.Errorf("jsonrpc: endpoint %q is not an http(s) URL", endpoint)
+	u, err := httpx.ParseEndpoint(endpoint)
+	if err != nil {
+		return nil, fmt.Errorf("jsonrpc: %w", err)
 	}
 	cfg := config{endpoint: endpoint, host: u.Host}
 	for _, o := range opts {
@@ -215,12 +247,14 @@ func NewClient(endpoint string, opts ...Option) (*Client, error) {
 	}
 	return &Client{
 		cfg:        cfg,
-		httpClient: cfg.httpClient,
+		httpClient: httpx.WithoutRedirects(cfg.httpClient),
 		sem:        make(chan struct{}, cfg.maxConcurrent),
 		logger:     cfg.logger,
 		observer:   cfg.observer,
 		host:       cfg.host,
 		limit:      cfg.responseLimit,
+
+		sessionLoginMu: newCtxMutex(),
 	}, nil
 }
 
@@ -326,7 +360,7 @@ func (c *Client) Call(ctx context.Context, method string, params Params, out any
 	span := c.observer.Start(ctx, hmrpc.Context{Protocol: hmrpc.JSONRPC, Method: method, Host: c.host, LongPoll: o.longPoll})
 	start := time.Now()
 
-	w := wire{c.httpClient, c.limit}
+	w := wire{hc: c.httpClient, limit: c.limit}
 	if o.limit > 0 {
 		w.limit = o.limit
 	}
@@ -401,16 +435,19 @@ func LimitResponse(n int64) CallOption {
 }
 
 // callOnce is [Client.roundTrip] with the client's own HTTP client and
-// without the retry, for the session calls.
+// without the retry, for the session calls. They act on the session named in
+// params, which need not be the client's current one, so none is injected.
 func (c *Client) callOnce(ctx context.Context, method string, params Params, out any) error {
-	return c.roundTrip(ctx, wire{c.httpClient, c.limit}, method, params, out, false)
+	return c.roundTrip(ctx, wire{hc: c.httpClient, limit: c.limit, sessionCall: true}, method, params, out, false)
 }
 
-// wire is what a round trip goes through: the HTTP client, and the bound on
-// the response body in bytes.
+// wire is what a round trip goes through: the HTTP client, the bound on the
+// response body in bytes, and whether the parameters are sent as they are
+// instead of with the client's session.
 type wire struct {
-	hc    *http.Client
-	limit int64
+	hc          *http.Client
+	limit       int64
+	sessionCall bool
 }
 
 // roundTrip performs one round trip through w. If allowRetry is true and the CCU
@@ -425,7 +462,10 @@ type wire struct {
 // log it out on the CCU — killing a live session and sending every
 // concurrent caller through its own login.
 func (c *Client) roundTrip(ctx context.Context, w wire, method string, params Params, out any, allowRetry bool) error {
-	merged := c.paramsWithSession(params)
+	merged := params
+	if !w.sessionCall {
+		merged = c.paramsWithSession(params)
+	}
 
 	body, err := json.Marshal(envelope{JSONRPC: "1.1", Method: method, Params: merged})
 	if err != nil {
@@ -491,7 +531,7 @@ func (c *Client) roundTrip(ctx context.Context, w wire, method string, params Pa
 	}
 	replyErr, err := decodeError(raw)
 	if err != nil {
-		return c.wrap(method, fmt.Errorf("decode response: %w", err))
+		return c.wrap(method, fmt.Errorf("decode response: %w", decodeCause(err)))
 	}
 	if replyErr != nil {
 		// The CCU reports an invalid/expired session as HTTP 200 + error
@@ -515,7 +555,7 @@ func (c *Client) roundTrip(ctx context.Context, w wire, method string, params Pa
 
 	if out != nil {
 		if err := decodeResult(raw, out); err != nil {
-			return c.wrap(method, fmt.Errorf("decode result: %w", err))
+			return c.wrap(method, fmt.Errorf("decode result: %w", decodeCause(err)))
 		}
 	}
 	return nil
@@ -525,7 +565,8 @@ func (c *Client) roundTrip(ctx context.Context, w wire, method string, params Pa
 // a new session and hands the current one back; [Client.EnsureSession] is the
 // one that keeps a usable session.
 //
-// Rate-limiting: every login the CCU rejects sets a deadline using an exponential
+// Rate-limiting: every login that is rejected, by the CCU or with HTTP 401 or
+// 403, sets a deadline using an exponential
 // backoff, starting at [loginBaseBackoff] = 1 s and doubling each
 // consecutive failure up to [loginMaxBackoff] = 60 s — from the first
 // rejection, not after [loginMaxFailedAttempts] accumulate, or a
@@ -539,6 +580,16 @@ func (c *Client) Login(ctx context.Context) error {
 	if c.cfg.username == "" {
 		return nil
 	}
+	if err := c.sessionLoginMu.lock(ctx); err != nil {
+		return err
+	}
+	defer c.sessionLoginMu.unlock()
+	return c.login(ctx)
+}
+
+// login is [Client.Login] for a caller that holds sessionLoginMu and has
+// credentials.
+func (c *Client) login(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -550,8 +601,7 @@ func (c *Client) Login(ctx context.Context) error {
 	// (every immediate retry claims the slot a concurrent WebUI session
 	// just freed).
 	//
-	// The wait itself never runs here: Login is reached through
-	// loginOrRenew and reloginLocked, both of which hold sessionLoginMu
+	// The wait itself never runs here: the caller holds sessionLoginMu
 	// across the call, and every other Call() without a fresh session
 	// blocks on that same lock before its own request. Sleeping here would therefore
 	// serialize every caller behind one caller's backoff instead of
@@ -568,8 +618,8 @@ func (c *Client) Login(ctx context.Context) error {
 	// A login that displaces a live session must hand the old slot back: the
 	// CCU's session pool is small and shared with its WebUI. The ladder's own
 	// callers (loginOrRenew, reloginLocked) have already released and cleared
-	// the session they abandoned, so this is a no-op for them — it exists to
-	// catch callers that reach for Login directly.
+	// the session they abandoned, so this is a no-op for them — it exists for
+	// [Client.Login].
 	c.mu.Lock()
 	displaced := c.sessionID
 	c.mu.Unlock()
@@ -595,9 +645,18 @@ func (c *Client) Login(ctx context.Context) error {
 			c.logger.Log(ctx, loginFailureLevel(attempt), "jsonrpc login rejected by CCU",
 				slog.String("host", c.host),
 				slog.Int("code", jerr.Code),
-				slog.String("message", jerr.Message),
+				slog.String("message", clip.Message(jerr.Message)),
 				slog.Int("attempt", attempt))
-			return c.wrap("Session.login", fmt.Errorf("%w: %s", hmrpc.ErrAuthFailure, jerr.Message))
+			return c.wrap("Session.login", fmt.Errorf("%w: %s", hmrpc.ErrAuthFailure, clip.Message(jerr.Message)))
+		}
+		if errors.Is(err, hmrpc.ErrAuthFailure) {
+			// HTTP 401 or 403: whatever answers in front of the API refused
+			// the login, and the next call would only send the password again.
+			attempt := c.noteLoginFailure()
+			c.logger.Log(ctx, loginFailureLevel(attempt), "jsonrpc login refused over HTTP (401 or 403)",
+				slog.String("host", c.host),
+				slog.Int("attempt", attempt))
+			return err
 		}
 		// Transport/server error — not the credentials' fault; leave the
 		// auth-failure counter alone so a transient outage is not penalised.
@@ -650,8 +709,13 @@ func (c *Client) noteLoginFailure() int {
 }
 
 // Logout releases the session on the CCU and clears local state.
-// Safe to call when no session is active.
+// Safe to call when no session is active. It waits for a login that is under
+// way, as long as ctx allows, and ends the session that login opened.
 func (c *Client) Logout(ctx context.Context) error {
+	if err := c.sessionLoginMu.lock(ctx); err != nil {
+		return err
+	}
+	defer c.sessionLoginMu.unlock()
 	c.mu.Lock()
 	session := c.sessionID
 	c.sessionID = ""
@@ -679,6 +743,15 @@ func (c *Client) Logout(ctx context.Context) error {
 // leaked CCU session per freshness window, until the CCU's session pool is
 // exhausted and no one (including the WebUI) can log in any more.
 func (c *Client) Renew(ctx context.Context) error {
+	if err := c.sessionLoginMu.lock(ctx); err != nil {
+		return err
+	}
+	defer c.sessionLoginMu.unlock()
+	return c.renew(ctx)
+}
+
+// renew is [Client.Renew] for a caller that holds sessionLoginMu.
+func (c *Client) renew(ctx context.Context) error {
 	c.mu.Lock()
 	session := c.sessionID
 	recentlyRefreshed := !c.lastSessionRefresh.IsZero() && time.Since(c.lastSessionRefresh) < jsonSessionAge
@@ -722,9 +795,8 @@ func (c *Client) logoutStale(ctx context.Context, session string) {
 	if session == "" || c.cfg.username == "" {
 		return
 	}
-	// Drop the cached ID first: paramsWithSession injects the *current*
-	// session over any explicit one, which would otherwise send the fresh
-	// session ID to a logout meant for the stale one.
+	// Drop the cached ID first, so that no call takes a session that is
+	// about to end.
 	c.invalidateSession()
 
 	logoutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), staleLogoutTimeout)
@@ -767,8 +839,10 @@ func (c *Client) loginOrRenew(ctx context.Context) error {
 	// Serialize so a burst of concurrent callers at cold start does not
 	// race into multiple parallel Session.login calls, which would create
 	// several CCU sessions at once and trip the "too many sessions" limit.
-	c.sessionLoginMu.Lock()
-	defer c.sessionLoginMu.Unlock()
+	if err := c.sessionLoginMu.lock(ctx); err != nil {
+		return err
+	}
+	defer c.sessionLoginMu.unlock()
 	// Re-check under the lock: another goroutine may have logged in or
 	// renewed the session while we were waiting for it.
 	if c.hasFreshSession() {
@@ -778,16 +852,16 @@ func (c *Client) loginOrRenew(ctx context.Context) error {
 	session := c.sessionID
 	c.mu.Unlock()
 	if session == "" {
-		return c.Login(ctx)
+		return c.login(ctx)
 	}
-	if err := c.Renew(ctx); err != nil {
+	if err := c.renew(ctx); err != nil {
 		// The CCU dropped the session (reboot, inactivity timeout) or the
 		// renewal round-trip failed — a fresh login either recovers the
 		// auth plane or surfaces the real connectivity problem. Release the
 		// old slot first so a session the CCU still holds does not linger
 		// until its idle timeout.
 		c.logoutStale(ctx, session)
-		return c.Login(ctx)
+		return c.login(ctx)
 	}
 	return nil
 }
@@ -809,8 +883,10 @@ func (c *Client) hasFreshSession() bool {
 // is a no-op so a burst of simultaneous auth failures triggers a single
 // Session.login rather than one per caller.
 func (c *Client) reloginLocked(ctx context.Context, staleSession string) error {
-	c.sessionLoginMu.Lock()
-	defer c.sessionLoginMu.Unlock()
+	if err := c.sessionLoginMu.lock(ctx); err != nil {
+		return err
+	}
+	defer c.sessionLoginMu.unlock()
 	c.mu.Lock()
 	current := c.sessionID
 	c.mu.Unlock()
@@ -823,7 +899,7 @@ func (c *Client) reloginLocked(ctx context.Context, staleSession string) error {
 	// privilege mismatch leaves it very much alive — and abandoning it would
 	// burn a slot for nothing.
 	c.logoutStale(ctx, staleSession)
-	return c.Login(ctx)
+	return c.login(ctx)
 }
 
 // SessionID returns the currently cached session ID (empty when logged out).

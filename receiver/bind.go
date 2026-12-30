@@ -231,6 +231,88 @@ func (l *limitListener) Close() error {
 	return err
 }
 
+// peerLimitListener caps the connections one source address holds at once. A
+// connection above the cap is closed inside Accept rather than left waiting:
+// the connection that waits is the one at the head of the queue, and every
+// other peer would wait behind it.
+type peerLimitListener struct {
+	net.Listener
+	limit  int
+	kind   ListenerKind
+	logger *slog.Logger
+
+	mu    sync.Mutex
+	peers map[netip.Addr]*peerConns
+}
+
+// peerConns counts the open connections of one address. The entry lives as
+// long as the address holds a connection, so the map is no larger than the
+// number of open connections.
+type peerConns struct {
+	open int
+	// told is set once a refusal was logged at warn, so that a peer that
+	// keeps dialling does not fill the log.
+	told bool
+}
+
+func newPeerLimitListener(ln net.Listener, limit int, kind ListenerKind, logger *slog.Logger) *peerLimitListener {
+	return &peerLimitListener{Listener: ln, limit: limit, kind: kind, logger: logger, peers: make(map[netip.Addr]*peerConns)}
+}
+
+func (l *peerLimitListener) Accept() (net.Conn, error) {
+	for {
+		c, err := l.Listener.Accept()
+		if err != nil {
+			return nil, err
+		}
+		// Unmapped, so that one IPv4 address is one peer on a dual-stack
+		// listener too.
+		addr := remoteAddrPort(c.RemoteAddr()).Addr()
+		ok, first := l.acquire(addr)
+		if ok {
+			return &limitConn{Conn: c, release: func() { l.release(addr) }}, nil
+		}
+		log := l.logger.Debug
+		if first {
+			log = l.logger.Warn
+		}
+		log("receiver: peer holds its share of connections, closing a further one",
+			slog.String("listener", l.kind.String()),
+			slog.String("remote", c.RemoteAddr().String()),
+			slog.Int("limit", l.limit))
+		_ = c.Close()
+	}
+}
+
+// acquire counts a connection of addr, or reports ok false when addr holds
+// its share; first is then true for the first refusal since addr last held
+// no connection.
+func (l *peerLimitListener) acquire(addr netip.Addr) (ok, first bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	p := l.peers[addr]
+	if p == nil {
+		p = &peerConns{}
+		l.peers[addr] = p
+	}
+	if p.open >= l.limit {
+		first, p.told = !p.told, true
+		return false, first
+	}
+	p.open++
+	return true, false
+}
+
+func (l *peerLimitListener) release(addr netip.Addr) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	p := l.peers[addr]
+	p.open--
+	if p.open == 0 {
+		delete(l.peers, addr)
+	}
+}
+
 // limitConn frees its slot once, on the first Close.
 type limitConn struct {
 	net.Conn

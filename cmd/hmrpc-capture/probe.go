@@ -44,6 +44,9 @@ func (r *run) callbackProbes(host string, targets []cbTarget) error {
 		if t.bin {
 			panic("hmrpc-capture: the callback probes speak XML-RPC only")
 		}
+		if err := r.over(); err != nil {
+			return err
+		}
 		inv := r.inventory(t)
 		if len(inv) == 0 {
 			fmt.Fprintf(os.Stderr, "%s: no inventory, probes skipped\n", t.iface)
@@ -149,7 +152,7 @@ func (p *probeRound) since() *int64 {
 // receiver starts a local XML-RPC receiver answering listDevices with k.
 func (p *probeRound) receiver(label string, k []value.Value) *probeRx {
 	var lc net.ListenConfig
-	ln, err := lc.Listen(p.r.ctx, "tcp", net.JoinHostPort(p.local, "0"))
+	ln, err := lc.Listen(context.WithoutCancel(p.r.ctx), "tcp", net.JoinHostPort(p.local, "0"))
 	if err != nil {
 		panic(err)
 	}
@@ -175,7 +178,7 @@ func (p *probeRound) call(name, method string, params ...value.Value) error {
 	if !callbackMethods[method] {
 		panic("hmrpc-capture: " + method + " is not a callback method")
 	}
-	ctx, cancel := context.WithTimeout(p.r.ctx, callTimeout)
+	ctx, cancel := p.r.callbackCall(method, params)
 	e, err := p.ctl(ctx, method, params...)
 	cancel()
 	e.AtMillis = p.since()

@@ -8,7 +8,7 @@ import "net/http"
 
 // OwnTransport returns a transport of the caller's own, cloned from
 // [http.DefaultTransport] so it keeps the standard proxy, dial and idle
-// settings.
+// settings. The proxy is therefore the one the environment names (HTTP_PROXY).
 //
 // A client must not use http.DefaultTransport itself: anything else in
 // the process may call its CloseIdleConnections (httptest.Server.Close

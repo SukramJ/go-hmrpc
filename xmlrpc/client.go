@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -46,6 +45,13 @@ type Option func(*Client)
 // WithHTTPClient sets the HTTP client, and with it TLS, proxy and timeout
 // settings. The default is a client with [DefaultTimeout] and a
 // transport of its own, cloned from the standard one.
+//
+// The default takes a proxy from the environment (HTTP_PROXY, HTTPS_PROXY,
+// NO_PROXY), and over plain HTTP that proxy sees the credentials. An hc whose
+// Transport has no Proxy uses none.
+//
+// No redirect is followed unless hc has a CheckRedirect of its own: the call
+// fails with the error of the HTTP status.
 func WithHTTPClient(hc *http.Client) Option { return func(c *Client) { c.hc = hc } }
 
 // WithBasicAuth sends HTTP Basic credentials with every call. A CCU with
@@ -75,9 +81,9 @@ func WithResponseLimit(n int64) Option { return func(c *Client) { c.limit = n } 
 
 // NewClient returns a client for the endpoint rawURL.
 func NewClient(rawURL string, opts ...Option) (*Client, error) {
-	u, err := url.Parse(rawURL)
-	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return nil, fmt.Errorf("xmlrpc: endpoint %q is not an http(s) URL", rawURL)
+	u, err := httpx.ParseEndpoint(rawURL)
+	if err != nil {
+		return nil, fmt.Errorf("xmlrpc: %w", err)
 	}
 	c := &Client{
 		url:      rawURL,
@@ -92,6 +98,7 @@ func NewClient(rawURL string, opts ...Option) (*Client, error) {
 	if c.hc == nil {
 		return nil, errors.New("xmlrpc: WithHTTPClient(nil)")
 	}
+	c.hc = httpx.WithoutRedirects(c.hc)
 	if c.observer == nil {
 		c.observer = hmrpc.NopObserver{}
 	}

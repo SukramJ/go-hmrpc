@@ -168,7 +168,10 @@ or `removed` (occulited `internal/rpcsub/rpcsub.go:433-479` at
 
    Connection-wide: with credentials, JSON-RPC `Interface.listInterfaces`;
    a connected interface the CCU listed before and no longer lists is lost,
-   a failing probe is only logged. The answer is the WebUI's
+   once; it is judged again only after the CCU has listed it again. A failing
+   probe is only logged, and an empty list is ignored: the CCU answers one,
+   without an error, when it cannot read its interface file (OpenCCU-Base
+   `www/api/eq3/ipc.tcl:25-71`, `www/api/eq3/common.tcl:59-69`). The answer is the WebUI's
    `INTERFACE_LIST` (OpenCCU-Base
    `www/api/methods/interface/listinterfaces.tcl:18-30`), which need not
    name every process a consumer registers with; one it never named is not
@@ -192,6 +195,40 @@ or `removed` (occulited `internal/rpcsub/rpcsub.go:433-479` at
    (`RecoveryFailed`) and gets one more attempt every `HeartbeatInterval`. A
    success is `RecoveryCompleted` and state `Connected`.
 6. **Close**: see the API table.
+
+## The HTTP client
+
+Without `Config.HTTPClient` the connection builds one from `Config.TLS` for
+all its HTTP requests:
+
+- It bounds each request to 60 s (`xmlrpc.DefaultTimeout`), a call with a
+  longer deadline included. The shorter deadline of a call wins.
+- It follows a redirect to the same server, and from http to https on the
+  same host, which a CCU answers on port 80 with its HTTPS redirect switched
+  on (OpenCCU
+  `buildroot-external/overlay/base/etc/lighttpd/conf.d/httpsredirect.conf:1-3`).
+  Any other redirect is not followed, nor is a 301, 302 or 303 answer to a
+  call (a POST), which net/http would repeat without its body; the call fails
+  with its HTTP status (`hmrpc.ErrClientException`).
+
+A client passed in `Config.HTTPClient` is used as it is. Without a `Timeout`,
+a call without a deadline to a process that never answers keeps its place in
+the throttle, and later writes to that interface wait behind it. Without a
+`CheckRedirect`, the calls follow no redirect, and the readiness probe, which
+carries no call, follows one to any host.
+
+`Credentials` go to every interface URL. An explicit `http://` URL is used
+although `TLS` is set; the credentials then cross the network readable, and
+`New` logs a warning that names the interface.
+
+## Panics in consumer code
+
+A panic in a hook, in the watcher, or, on an openccu-lite connection, in the
+handler or `Lite.TypeValue` is logged as an error with its stack and does not
+end the process. A hook counts as failed (`HookFailed`); the watcher loses
+that event; the handler loses that call, and a failed inventory exchange is
+repeated. On a CCU or Homegear the handler runs under the receiver's
+listeners.
 
 ## Callbacks from other hosts
 
