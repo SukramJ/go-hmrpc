@@ -84,6 +84,9 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the same payload bytes as those of the containers around it; a message that
   declares more is refused with `hmrpc.ErrMalformed` before memory is
   reserved for them.
+- `binrpc.Server` recovers from a panic in the handler: it logs the panic with
+  its stack, answers fault -1 `internal error` and keeps serving the
+  connection. A panic elsewhere on a connection closes that connection only.
 - `reliability.CallOptions.Supersede` also ends older calls that wait for
   their next attempt, and a repeated call no longer cancels newer ones.
   `Caller.Purge` ends calls that wait for their next attempt too.

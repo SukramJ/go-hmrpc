@@ -75,7 +75,9 @@ Every error of `Client.Call` is a `*hmrpc.ContextError` with protocol
 A request that cannot be encoded fails before anything is dialled and is not
 reported to the observer. A decoder error from the underlying reader is
 returned wrapped, without `ErrMalformed`. On the server side a handler error
-is answered with `hmrpc.FaultFrom`.
+is answered with `hmrpc.FaultFrom`. A panic in the handler is logged with its
+stack and answered with fault -1, `internal error`; the connection stays open.
+A panic outside the handler closes that connection only.
 
 ## Example
 

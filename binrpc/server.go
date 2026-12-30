@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -18,6 +19,7 @@ import (
 
 	hmrpc "sukramj.dev/go-hmrpc"
 	"sukramj.dev/go-hmrpc/internal/clip"
+	"sukramj.dev/go-hmrpc/value"
 )
 
 // DefaultServerIOTimeout bounds each read and write on a connection the
@@ -99,7 +101,8 @@ func WithLogger(l *slog.Logger) ServerOption {
 }
 
 // Server serves BIN-RPC calls to one [hmrpc.Handler]. A handler error is
-// answered with [hmrpc.FaultFrom]. system.multicall and the introspection
+// answered with [hmrpc.FaultFrom]; a panic in the handler is logged and
+// answered with [hmrpc.FaultGeneral]. system.multicall and the introspection
 // methods are the handler's to serve; [hmrpc.Mux] serves them.
 //
 // A connection carries any number of requests in sequence: the server
@@ -378,6 +381,13 @@ func (s *Server) releaseSlot() {
 func (s *Server) handleConn(c *serverConn) {
 	defer s.untrackConn(c)
 	defer func() { _ = c.Close() }()
+	// A panic on this goroutine would end the process, and with it every
+	// other connection. net/http does the same for the XML-RPC listener.
+	defer func() {
+		if v := recover(); v != nil {
+			s.logPanic("binrpc server: connection panicked", c, v)
+		}
+	}()
 
 	for {
 		// Mark idle before looking at the shutdown flag: a graceful
@@ -407,7 +417,7 @@ func (s *Server) handleConn(c *serverConn) {
 // serveRequest dispatches one request and writes its answer. It returns
 // false when no answer could be written, which ends the connection.
 func (s *Server) serveRequest(c net.Conn, req *Request) bool {
-	result, err := s.handler.ServeRPC(s.baseCtx, req.Method, req.Params)
+	result, err := s.dispatch(c, req)
 	if errors.Is(err, hmrpc.ErrDropConnection) {
 		s.logger.Debug("binrpc server: dropping connection",
 			slog.String("method", clip.Name(req.Method)),
@@ -446,6 +456,31 @@ func (s *Server) serveRequest(c net.Conn, req *Request) bool {
 		return false
 	}
 	return true
+}
+
+// dispatch calls the handler and turns a panic in it into a fault without
+// the panic's text. A fault, not a closed connection: rfd and hs485d count a
+// call without an answer toward removing the client, a fault answer not
+// (docs/ccu.md, "Wire facts the connection rests on").
+func (s *Server) dispatch(c net.Conn, req *Request) (result value.Value, err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			s.logPanic("binrpc server: handler panicked", c, v, slog.String("method", clip.Name(req.Method)))
+			result, err = nil, &hmrpc.Fault{Code: hmrpc.FaultGeneral, Message: "internal error"}
+		}
+	}()
+	return s.handler.ServeRPC(s.baseCtx, req.Method, req.Params)
+}
+
+// logPanic logs the recovered value v with the stack. It must be called from
+// the deferred function that recovered v. v is any because recover returns
+// any, attrs because [slog.Logger.Error] takes any.
+func (s *Server) logPanic(msg string, c net.Conn, v any, attrs ...any) {
+	attrs = append(attrs,
+		slog.String("remote", c.RemoteAddr().String()),
+		slog.String("panic", clip.Message(fmt.Sprint(v))),
+		slog.String("stack", string(debug.Stack())))
+	s.logger.Error(msg, attrs...)
 }
 
 // nextAcceptRetryDelay doubles the previous backoff within the
