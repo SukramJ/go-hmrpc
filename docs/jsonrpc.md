@@ -66,6 +66,7 @@ ended before the request, is returned without one. An error object of the API ar
 | transport failure before the request was written | `ErrNoConnection` |
 | transport failure after it | `ErrReplyLost`; resent once when `Lookup(method).ResendSafe` or with `RepeatAfterLostReply` |
 | script parameter missing or carrying a control character | `ErrScriptParam`, nothing sent |
+| script parameter with a character outside ISO-8859-1 | `ErrScriptParam`, matches `ErrUnencodableString`, nothing sent |
 | `SetSystemVariable` with a string value | `ErrUnsupported` |
 
 ## Example
