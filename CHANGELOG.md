@@ -90,6 +90,9 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `binrpc.Server` gives the write of an answer the full I/O timeout. A handler
   that took longer than what was left of it had its answer lost although the
   call had run.
+- `xmlrpc` refuses a `dateTime.iso8601` that Go cannot write as JSON, as sent
+  or in UTC: an offset of 24 hours, or a year outside 0 to 9999. All others
+  decode as before, their offset included.
 - `reliability.CallOptions.Supersede` also ends older calls that wait for
   their next attempt, and a repeated call no longer cancels newer ones.
   `Caller.Purge` ends calls that wait for their next attempt too.

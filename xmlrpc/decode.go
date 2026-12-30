@@ -154,9 +154,14 @@ func decodeTypedValue(d *xml.Decoder, start xml.StartElement, depth int) (value.
 		// that parses wins.
 		layouts := []string{ISO8601CompactLayout, time.RFC3339}
 		for _, l := range layouts {
-			if t, err := time.Parse(l, s); err == nil {
-				return value.DateTime(t), nil
+			t, err := time.Parse(l, s)
+			if err != nil {
+				continue
 			}
+			if !hasJSONForm(t) {
+				return nil, fmt.Errorf("xmlrpc: dateTime.iso8601 out of range %q", clip.Name(s))
+			}
+			return value.DateTime(t), nil
 		}
 		return nil, fmt.Errorf("xmlrpc: invalid dateTime.iso8601 %q", clip.Name(s))
 
@@ -404,6 +409,16 @@ type shortenedError struct {
 
 func (e *shortenedError) Error() string { return e.text }
 func (e *shortenedError) Unwrap() error { return e.err }
+
+// hasJSONForm reports whether t can be written as JSON, as it is and in UTC.
+// An offset of 24 hours, or one that moves the first or last day of the
+// range into another year in UTC, parses but has no such form, and would
+// break the encoding of everything around it, as a non-finite double does.
+func hasJSONForm(t time.Time) bool {
+	_, errRead := t.MarshalJSON()
+	_, errUTC := t.UTC().MarshalJSON()
+	return errRead == nil && errUTC == nil
+}
 
 // numberCause returns why strconv refused a number, [strconv.ErrSyntax] or
 // [strconv.ErrRange], without the number, which the error's own text
