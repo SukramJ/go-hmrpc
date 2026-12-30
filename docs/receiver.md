@@ -117,6 +117,9 @@ socket without sending. An IPv6 host is bracketed in the URL.
   concurrent use. The receiver neither rate-limits nor deduplicates: a retrying peer or a port
   scan produces one call per connection, and counting and judging them is
   the consumer's.
+- **Browsers.** An XML-RPC callback with an `Origin` or a `Sec-Fetch-Site`
+  header is answered 403 ([xmlrpc.md](./xmlrpc.md), "Errors").
+  `Config.Fallback` is not affected.
 - **Connection cap.** `Config.MaxConnections` caps each listener. Accept
   waits for a free slot; a refused peer never holds one.
 - **Limits and timeouts.** `Config.RequestLimit` bounds a request on both

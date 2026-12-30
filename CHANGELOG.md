@@ -63,6 +63,10 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `xmlrpc.Server` answers a fault when a response exceeds 10 MiB
   (`xmlrpc.DefaultResponseLimit`). A server that has to send more, such as a
   simulator with a very large inventory, sets `xmlrpc.WithAnswerLimit`.
+- `xmlrpc.Server`, and with it the XML-RPC listener of `receiver`, answers a
+  request that carries an `Origin` or a `Sec-Fetch-Site` header with HTTP 403:
+  only a browser sends them, and no web page is meant to make calls. To serve
+  browsers on purpose, remove both headers in a handler in front of the server.
 - `receiver` logs the failed sub-calls of a BIN-RPC `system.multicall` in one
   record, `receiver: binrpc multicall sub-calls failed`, with `failed`, `calls`
   and the first failure, instead of one record for each.

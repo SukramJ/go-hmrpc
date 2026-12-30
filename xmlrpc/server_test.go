@@ -415,3 +415,44 @@ func TestServerAnswersAFaultInsteadOfAnAnswerAboveTheLimit(t *testing.T) {
 		}
 	}
 }
+
+// TestServerRefusesARequestABrowserSends: a browser adds Origin to a POST,
+// and Sec-Fetch-Site to a request it considers secure, and a page cannot
+// suppress either. The requests rfd sends (OpenCCU-Base
+// src/libXmlRpc/src/XmlRpcClient.cpp:402-422) and those captured without a
+// Content-Type (hmrpctest/golden/callback-xmlrpc/HmIP-RF) are served.
+func TestServerRefusesARequestABrowserSends(t *testing.T) {
+	t.Parallel()
+	const call = `<?xml version="1.0"?><methodCall><methodName>ping</methodName><params/></methodCall>`
+	for _, tc := range []struct {
+		name   string
+		header http.Header
+		want   int
+	}{
+		{"page of another site", http.Header{"Origin": {"https://example.org"}, "Content-Type": {"text/plain"}}, http.StatusForbidden},
+		{"opaque origin", http.Header{"Origin": {"null"}, "Content-Type": {"text/xml"}}, http.StatusForbidden},
+		{"empty origin", http.Header{"Origin": {""}}, http.StatusForbidden},
+		{"fetch metadata only", http.Header{"Sec-Fetch-Site": {"cross-site"}}, http.StatusForbidden},
+		{"rfd", http.Header{"User-Agent": {"XMLRPC++ 0.13"}, "Content-Type": {"text/xml; charset=iso-8859-1"}}, http.StatusOK},
+		{"no content type", http.Header{}, http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var calls atomic.Int64
+			h := hmrpc.HandlerFunc(func(context.Context, string, []value.Value) (value.Value, error) {
+				calls.Add(1)
+				return value.Bool(true), nil
+			})
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader(call))
+			req.Header = tc.header
+			rec := httptest.NewRecorder()
+			NewServer(h).ServeHTTP(rec, req)
+			if rec.Code != tc.want {
+				t.Errorf("status = %d, want %d", rec.Code, tc.want)
+			}
+			if served := calls.Load() == 1; served != (tc.want == http.StatusOK) {
+				t.Errorf("handler called %d times with status %d", calls.Load(), rec.Code)
+			}
+		})
+	}
+}

@@ -68,6 +68,15 @@ On the server side a handler error is answered through `hmrpc.FaultFrom`: a
 `*hmrpc.Fault` passes through, anything else becomes fault -1 with the
 error's text. A nil result is answered as `<nil/>`.
 
+A request that carries an `Origin` or a `Sec-Fetch-Site` header comes from a
+browser and is answered with HTTP 403 before its body is read, so a web page
+open in the local network makes no calls. rfd and hs485d send neither header
+(OpenCCU-Base `src/libXmlRpc/src/XmlRpcClient.cpp:402-422`); of HmIP-RF and
+VirtualDevices the corpus records only that they send no `Content-Type`,
+which is why that header is no criterion. A refusal is logged at warn. A
+program that means to serve browsers, a simulator for one, removes both
+headers in a handler in front of the server.
+
 A request that cannot be read or decoded is answered with HTTP 400 and a
 fixed text. The reason goes to the debug log; it and every decode error quote
 at most 64 bytes of a value or an element name.
