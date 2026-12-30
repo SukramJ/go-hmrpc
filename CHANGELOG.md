@@ -32,6 +32,10 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `reliability.CallOptions.Supersede` also ends older calls that wait for
   their next attempt, and a repeated call no longer cancels newer ones.
   `Caller.Purge` ends calls that wait for their next attempt too.
+- `ccu`, openccu-lite: a state message for an interface the box never
+  introduced is ignored, and the connection keeps at most 256 interface names
+  it does not carry and the value types of at most 8192 addresses per
+  interface.
 
 ## [0.2.15] - 2026-12-24
 

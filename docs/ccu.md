@@ -71,6 +71,12 @@ or `removed` (occulited `internal/rpcsub/rpcsub.go:433-479` at
   the box no longer reports: a `removed` message, or a name the hello
   after a reconnect leaves out. The interface is lost
   (`interface_down`) and stays on the connection until `RemoveInterface`.
+- `added` introduces a name. `up`, `down` and `restarted` for a name that
+  neither a hello nor an `added` message introduced and the connection does
+  not carry are ignored. The connection keeps at most 256 names it does not
+  carry; further ones are ignored, not reported, and logged once per hello.
+  The number is an operating choice far above a real box (a captured one
+  lists three interfaces, `hmrpctest/golden/occulited/lite/interfaces.response`).
 - Neither event changes the connection. The event carries the name only;
   whether the interface runs and which add-on provides it is
   `occulited.Client.Interfaces` (`RPCInterface.Running`, `IsAddon`).

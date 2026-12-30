@@ -9,6 +9,13 @@ import (
 	"strings"
 )
 
+// maxLiteInterfaces bounds the names of box interfaces a connection keeps
+// besides those it carries. It is an operating choice, no limit of the box:
+// an interface is a process with an endpoint of its own, a captured box
+// lists three (hmrpctest/golden/occulited/lite/interfaces.response), and
+// add-ons bring one each.
+const maxLiteInterfaces = 256
+
 // liteBox is what the event stream last said about the box's interfaces.
 type liteBox struct {
 	// known is set by a hello and cleared when the stream closes: only
@@ -18,6 +25,23 @@ type liteBox struct {
 	// It is kept across a closed stream, so the next hello can tell what
 	// changed meanwhile.
 	ifaces map[string]boxIface
+	// full is set when a name found no place ([maxLiteInterfaces]).
+	full bool
+}
+
+// keep stores the box's word on an interface; carried says whether the
+// connection carries it. A new name the connection does not carry finds no
+// place beyond maxLiteInterfaces; keep then returns false.
+func (b *liteBox) keep(key string, i boxIface, carried bool) bool {
+	if _, known := b.ifaces[key]; !known && !carried && len(b.ifaces) >= maxLiteInterfaces {
+		b.full = true
+		return false
+	}
+	if b.ifaces == nil {
+		b.ifaces = map[string]boxIface{}
+	}
+	b.ifaces[key] = i
+	return true
 }
 
 // boxIface is one interface as the box reports it: its name as the box
