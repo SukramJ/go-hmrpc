@@ -122,7 +122,9 @@ type Config struct {
 	Lite *Lite
 
 	// Credentials authenticate every HTTP call; nil sends none. BIN-RPC
-	// carries no credentials.
+	// carries no credentials. Every HTTP call includes those to an
+	// [Interface.URL] with http:// or on another host than Host; an http://
+	// one is logged as a warning when TLS is set.
 	Credentials *Credentials
 	// TLS, when set, makes every default endpoint use its TLS port and the
 	// connection's HTTP client use this configuration. Ignored for the
@@ -131,7 +133,12 @@ type Config struct {
 	TLS *tls.Config
 	// HTTPClient carries every HTTP request of the connection: interface
 	// calls, JSON-RPC, ReGa and the readiness probe. Nil builds one from
-	// TLS. Proxies and dialers are the consumer's to set here.
+	// TLS that bounds each request to [xmlrpc.DefaultTimeout] and follows a
+	// redirect only to the same server or from http to https on the same
+	// host. Proxies and dialers are the consumer's to set here, and so is
+	// then a Timeout: a call without a deadline to a process that never
+	// answers otherwise holds up every later write to it. The client's own
+	// CheckRedirect applies; net/http's default follows a redirect anywhere.
 	HTTPClient *http.Client
 
 	// Receiver is the shared callback receiver. Required, with its XML-RPC
@@ -286,6 +293,12 @@ func DefaultHomegearURL(host string, useTLS bool) string {
 func isBINRPC(rawURL string) bool {
 	scheme, _, ok := strings.Cut(rawURL, "://")
 	return ok && strings.EqualFold(scheme, binrpcScheme)
+}
+
+// isHTTPS reports whether rawURL names an endpoint reached over TLS.
+func isHTTPS(rawURL string) bool {
+	scheme, _, ok := strings.Cut(rawURL, "://")
+	return ok && strings.EqualFold(scheme, "https")
 }
 
 // validHostPort reports whether addr is host:port with a host and a port

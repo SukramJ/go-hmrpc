@@ -193,6 +193,30 @@ or `removed` (occulited `internal/rpcsub/rpcsub.go:433-479` at
    success is `RecoveryCompleted` and state `Connected`.
 6. **Close**: see the API table.
 
+## The HTTP client
+
+Without `Config.HTTPClient` the connection builds one from `Config.TLS` for
+all its HTTP requests:
+
+- It bounds each request to 60 s (`xmlrpc.DefaultTimeout`), a call with a
+  longer deadline included. The shorter deadline of a call wins.
+- It follows a redirect to the same server, and from http to https on the
+  same host, which a CCU answers on port 80 with its HTTPS redirect switched
+  on (OpenCCU
+  `buildroot-external/overlay/base/etc/lighttpd/conf.d/httpsredirect.conf:1-3`).
+  Any other redirect is not followed, nor is a 301, 302 or 303 answer to a
+  call (a POST), which net/http would repeat without its body; the call fails with its HTTP status
+  (`hmrpc.ErrClientException`).
+
+A client passed in `Config.HTTPClient` is used as it is. Without a `Timeout`,
+a call without a deadline to a process that never answers keeps its place in
+the throttle, and later writes to that interface wait behind it; without a
+`CheckRedirect`, net/http follows a redirect to any host.
+
+`Credentials` go to every interface URL. An explicit `http://` URL is used
+although `TLS` is set; the credentials then cross the network readable, and
+`New` logs a warning that names the interface.
+
 ## Callbacks from other hosts
 
 The callback protocols carry no authentication, and supervision rests on

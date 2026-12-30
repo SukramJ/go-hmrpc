@@ -76,6 +76,13 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   different parameters do not affect each other. A `putParamset` that shares
   one member with a newer write fails as a whole. docs/reliability.md, "Order
   of writes", has the rule.
+- `ccu`: the HTTP client a connection builds without `Config.HTTPClient`
+  bounds each request to 60 s (`xmlrpc.DefaultTimeout`), also for a call with
+  a longer deadline, and follows a redirect only to the same server or from
+  http to https on the same host. Any other redirect fails the call with its
+  HTTP status. A consumer that needs something else passes its own client.
+- `ccu`: `New` logs a warning for an interface with an `http://` URL when both
+  `TLS` and `Credentials` are set.
 
 ### Fixed
 
@@ -86,6 +93,9 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   introduced is ignored, and the connection keeps at most 256 interface names
   it does not carry and the value types of at most 8192 addresses per
   interface.
+- `reliability`: a `PriorityCritical` call is sent while the breaker's probe
+  waits for its next attempt; it failed with `ErrCircuitOpen` before. A call
+  that panics no longer keeps the probe slot.
 
 ## [0.2.15] - 2026-12-24
 
@@ -99,9 +109,6 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   names has to be written with them.
 - Comments and pages: statements about the CCU, openccu-lite and this module
   checked against the lines and captures they describe, and corrected.
-- `reliability`: a `PriorityCritical` call is sent while the breaker's probe
-  waits for its next attempt; it failed with `ErrCircuitOpen` before. A call
-  that panics no longer keeps the probe slot.
 
 ### Fixed
 

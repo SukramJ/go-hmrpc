@@ -18,7 +18,6 @@ import (
 
 	"sukramj.dev/go-hmrpc"
 	"sukramj.dev/go-hmrpc/binrpc"
-	"sukramj.dev/go-hmrpc/internal/httpx"
 	"sukramj.dev/go-hmrpc/jsonrpc"
 	"sukramj.dev/go-hmrpc/occulited"
 	"sukramj.dev/go-hmrpc/proc"
@@ -140,9 +139,7 @@ func New(cfg Config) (*Connection, error) {
 	}
 	c.log = c.log.With(slog.String("ccu", cfg.Name))
 	if c.hc == nil {
-		tr := httpx.OwnTransport()
-		tr.TLSClientConfig = cfg.TLS
-		c.hc = &http.Client{Transport: tr}
+		c.hc = newHTTPClient(cfg.TLS)
 	}
 
 	if cfg.SystemType == SystemLite {
@@ -252,6 +249,9 @@ func (c *Connection) newIface(name, id, rawURL string) (*iface, error) {
 	} else {
 		xopts := []xmlrpc.Option{xmlrpc.WithHTTPClient(c.hc), xmlrpc.WithInterface(name)}
 		if cr := c.cfg.Credentials; cr != nil {
+			if c.cfg.TLS != nil && !isHTTPS(rawURL) {
+				c.log.Warn("credentials are sent over plain HTTP: the interface has an http URL although TLS is set", slog.String("interface", name))
+			}
 			xopts = append(xopts, xmlrpc.WithBasicAuth(cr.Username, cr.Password))
 		}
 		if c.cfg.Observer != nil {
