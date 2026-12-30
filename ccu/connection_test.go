@@ -515,3 +515,57 @@ func TestReconnectBeforeBootIsNotALoss(t *testing.T) {
 		t.Fatalf("a reconnect requested before boot dropped the first registration: %+v", lost)
 	}
 }
+
+// TestInterfaceThatStaysUnlistedIsLostOnce: a process that registers again
+// although the list left it out is there, whatever the list says.
+func TestInterfaceThatStaysUnlistedIsLostOnce(t *testing.T) {
+	f := newFakeCCU(t, "HmIP-RF", "BidCos-RF")
+	w := &watch{}
+	cfg := testConfig(t, f, newReceiver(t), callback.Unimplemented{}, w)
+	cfg.Credentials = &Credentials{Username: "u", Password: "p"}
+	c := startConn(t, cfg)
+	waitListed(t, c, "BidCos-RF")
+	f.setListed("HmIP-RF")
+	eventually(t, "recovered", func() bool { return len(eventsOf[RecoveryCompleted](w)) > 0 })
+	pings := f.proc("BidCos-RF").count("ping")
+	eventually(t, "five more checks", func() bool { return f.proc("BidCos-RF").count("ping") >= pings+5 })
+	if l := eventsOf[ConnectionLost](w); len(l) != 1 {
+		t.Fatalf("losses = %+v, want one", l)
+	}
+	f.setListed("HmIP-RF", "BidCos-RF")
+	waitListed(t, c, "BidCos-RF")
+	f.setListed("HmIP-RF")
+	eventually(t, "lost after it was listed again", func() bool { return len(eventsOf[ConnectionLost](w)) == 2 })
+}
+
+// TestEmptyInterfaceListIsNoVerdict: the CCU also answers an empty list when
+// it cannot read its interface file.
+func TestEmptyInterfaceListIsNoVerdict(t *testing.T) {
+	f := newFakeCCU(t, "HmIP-RF")
+	w := &watch{}
+	cfg := testConfig(t, f, newReceiver(t), callback.Unimplemented{}, w)
+	cfg.Credentials = &Credentials{Username: "u", Password: "p"}
+	c := startConn(t, cfg)
+	waitListed(t, c, "HmIP-RF")
+	f.setListed()
+	pings := f.proc("HmIP-RF").count("ping")
+	eventually(t, "five more checks", func() bool { return f.proc("HmIP-RF").count("ping") >= pings+5 })
+	if l := eventsOf[ConnectionLost](w); len(l) != 0 {
+		t.Fatalf("losses = %+v, want none", l)
+	}
+}
+
+// waitListed waits until the interface is connected and the list probe has
+// seen it.
+func waitListed(t *testing.T, c *Connection, name string) {
+	t.Helper()
+	ic, ok := c.find(name)
+	if !ok {
+		t.Fatalf("no interface %s", name)
+	}
+	eventually(t, name+" connected and listed", func() bool {
+		ic.mu.Lock()
+		defer ic.mu.Unlock()
+		return ic.listed && ic.state == StateConnected
+	})
+}

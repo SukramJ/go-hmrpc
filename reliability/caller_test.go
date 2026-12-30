@@ -192,7 +192,7 @@ func TestCallerWaitsForBreakerRecovery(t *testing.T) {
 		if n.Add(1) == 1 {
 			// Another call has meanwhile found the link dead.
 			for range 5 {
-				c.Breaker().record(context.Background(), errWire, false)
+				c.Breaker().record(context.Background(), errWire, nil)
 			}
 			return nil, errWire
 		}
@@ -383,5 +383,62 @@ func TestCallerReportsOnlyExhaustedCallsToTheHook(t *testing.T) {
 	}
 	if s := c.Stats(); s.Retry.Exhausted != 1 {
 		t.Fatalf("stats %+v", s)
+	}
+}
+
+// TestCallerCriticalCallPassesAProbeThatWaits: the probe slot limits what is
+// on the wire. A probe between two attempts is not, so it does not hold up a
+// critical call; another ordinary call still waits for its outcome.
+func TestCallerCriticalCallPassesAProbeThatWaits(t *testing.T) {
+	t.Parallel()
+	p := fastPolicy()
+	p.Breaker = BreakerConfig{FailureThreshold: 1, OpenTimeout: time.Millisecond, SuccessesToClose: 5}
+	p.Retry.MaxAttempts = 2
+	p.Retry.DutyCycleDelay = time.Hour
+	answered := make(chan struct{})
+	var calls atomic.Int64
+	next := callerFunc(func(_ context.Context, _ string, params ...value.Value) (value.Value, error) {
+		if params[0] == value.String("LOW:1") {
+			calls.Add(1)
+			close(answered)
+			return nil, &hmrpc.Fault{Code: hmrpc.FaultDutyCycle}
+		}
+		return value.Nil{}, nil
+	})
+	c := Wrap(next, WithPolicy(p))
+	defer c.Close()
+	_ = c.Breaker().Do(context.Background(), PriorityLow, fail(errWire))
+	time.Sleep(5 * time.Millisecond)
+
+	lowCtx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	set := func(ctx context.Context, addr string) error {
+		_, err := c.Call(ctx, "setValue", value.String(addr), value.String("STATE"), value.Bool(true))
+		return err
+	}
+	go func() { done <- set(lowCtx, "LOW:1") }()
+	<-answered
+	deadline := time.Now().Add(5 * time.Second)
+	for c.Stats().Retry.Retries == 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if err := set(context.Background(), "OTHER:1"); !errors.Is(err, ErrCircuitOpen) {
+		t.Errorf("ordinary call while the probe waits: %v, want ErrCircuitOpen", err)
+	}
+	critical := WithCallOptions(context.Background(), CallOptions{Priority: PriorityCritical})
+	for range 2 {
+		if err := set(critical, "SIREN:1"); err != nil {
+			t.Errorf("critical call while the probe waits: %v", err)
+		}
+	}
+	cancel()
+	if err := <-done; err == nil {
+		t.Error("the cancelled probe succeeded")
+	}
+	if err := set(context.Background(), "OTHER:1"); err != nil {
+		t.Errorf("call after the probe ended: %v", err)
+	}
+	if n := calls.Load(); n != 1 {
+		t.Errorf("the waiting probe was sent %d times", n)
 	}
 }

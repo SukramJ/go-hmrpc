@@ -112,7 +112,10 @@ Only a **wire failure** counts (`IsWireFailure`). These do not:
 
 A `PriorityCritical` call may send one probe through an open breaker (for a
 command that must be attempted even on a link that looks dead). Its success
-does not close the breaker. State listeners run in order, outside the lock;
+does not close the breaker. It uses the same single slot as half-open, but
+a probe that waits for its next attempt does not keep it out: nothing is on
+the wire then. A call that panics frees the slot and counts neither way.
+State listeners run in order, outside the lock;
 a panicking listener is recovered so the others still run.
 
 ## Retrier

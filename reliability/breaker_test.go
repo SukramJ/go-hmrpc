@@ -372,3 +372,27 @@ func waitFor(t *testing.T, cond func() bool) {
 		time.Sleep(time.Millisecond)
 	}
 }
+
+// TestBreakerProbeSlotSurvivesAPanic: a panic says nothing about the remote,
+// so it neither opens nor closes the breaker, but the next call may probe.
+func TestBreakerProbeSlotSurvivesAPanic(t *testing.T) {
+	t.Parallel()
+	b, clk := newTestBreaker(BreakerConfig{FailureThreshold: 1, OpenTimeout: time.Second})
+	ctx := context.Background()
+	_ = b.Do(ctx, PriorityLow, fail(errWire))
+	clk.Advance(time.Second)
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("the panic was swallowed")
+			}
+		}()
+		_ = b.Do(ctx, PriorityLow, func(context.Context) error { panic("boom") })
+	}()
+	if got := b.State(); got != StateHalfOpen {
+		t.Fatalf("state after the panic = %v, want half-open", got)
+	}
+	if err := b.Do(ctx, PriorityLow, ok); err != nil {
+		t.Fatalf("call after the panic: %v", err)
+	}
+}

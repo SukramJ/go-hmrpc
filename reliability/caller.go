@@ -128,6 +128,7 @@ func (c *Caller) Call(ctx context.Context, method string, params ...value.Value)
 		var out value.Value
 		tk, waits := c.order.enter(ctx, throttle, opts.Address, targets)
 		defer c.order.leave(tk)
+		var slot *probe
 		attempt := func(ctx context.Context, n int) error {
 			// Once: what is older than this call now is all there will be,
 			// and a repeat must not touch the calls made since.
@@ -145,6 +146,8 @@ func (c *Caller) Call(ctx context.Context, method string, params ...value.Value)
 				return ErrSuperseded
 			}
 			defer c.order.sent(tk)
+			slot.setWaiting(false)
+			defer slot.setWaiting(true)
 			v, err := c.next.Call(ctx, method, params...)
 			if err != nil {
 				return err
@@ -158,7 +161,8 @@ func (c *Caller) Call(ctx context.Context, method string, params ...value.Value)
 			// it either: it is what re-establishes the link.
 			err = c.retrier.do(ctx, waits, method, nil, attempt)
 		} else {
-			err = c.breaker.Do(ctx, opts.Priority, func(ctx context.Context) error {
+			err = c.breaker.do(ctx, opts.Priority, func(ctx context.Context, p *probe) error {
+				slot = p
 				return c.retrier.do(ctx, waits, method, c.breaker, attempt)
 			})
 		}

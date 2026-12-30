@@ -122,7 +122,9 @@ type Config struct {
 	Lite *Lite
 
 	// Credentials authenticate every HTTP call; nil sends none. BIN-RPC
-	// carries no credentials.
+	// carries no credentials. Every HTTP call includes those to an
+	// [Interface.URL] with http:// or on another host than Host; an http://
+	// one is logged as a warning when TLS is set.
 	Credentials *Credentials
 	// TLS, when set, makes every default endpoint use its TLS port and the
 	// connection's HTTP client use this configuration. Ignored for the
@@ -131,7 +133,12 @@ type Config struct {
 	TLS *tls.Config
 	// HTTPClient carries every HTTP request of the connection: interface
 	// calls, JSON-RPC, ReGa and the readiness probe. Nil builds one from
-	// TLS. Proxies and dialers are the consumer's to set here.
+	// TLS that bounds each request to [xmlrpc.DefaultTimeout] and follows a
+	// redirect only to the same server or from http to https on the same
+	// host. Proxies and dialers are the consumer's to set here, and so is
+	// then a Timeout: a call without a deadline to a process that never
+	// answers otherwise holds up every later write to it. The client's own
+	// CheckRedirect applies; net/http's default follows a redirect anywhere.
 	HTTPClient *http.Client
 
 	// Receiver is the shared callback receiver. Required, with its XML-RPC
@@ -174,10 +181,14 @@ type Config struct {
 
 	// Handler receives the CCU's callbacks for every interface. PONG events
 	// never reach it; they are the connection's own keep-alive. Required.
+	// On an openccu-lite connection, where it runs on the connection's own
+	// goroutines, a panic in it is logged and ends only the call it
+	// happened in.
 	Handler callback.Handler
 	// Hooks are where the consumer's own order enters.
 	Hooks Hooks
-	// Watcher receives every [Event]; nil drops them.
+	// Watcher receives every [Event]; nil drops them. A panic in it is
+	// logged and loses that event.
 	Watcher Watcher
 	// Observer sees the calls of the connection's clients (interface
 	// processes, JSON-RPC, ReGa), not its requests to checkrega.cgi or to
@@ -288,6 +299,32 @@ func isBINRPC(rawURL string) bool {
 	return ok && strings.EqualFold(scheme, binrpcScheme)
 }
 
+// isHTTPS reports whether rawURL names an endpoint reached over TLS.
+func isHTTPS(rawURL string) bool {
+	scheme, _, ok := strings.Cut(rawURL, "://")
+	return ok && strings.EqualFold(scheme, "https")
+}
+
+// redactUserinfo hides the user and password of a URL or host for an error
+// message. It works on the text, because the messages are about values
+// [url.Parse] may refuse, and hides everything up to the last "@": rather
+// too much than a part of a password that was not escaped.
+func redactUserinfo(raw string) string {
+	scheme, rest, ok := strings.Cut(raw, "://")
+	if !ok {
+		scheme, rest = "", raw
+	}
+	at := strings.LastIndex(rest, "@")
+	if at < 0 {
+		return raw
+	}
+	rest = "xxxxx" + rest[at:]
+	if !ok {
+		return rest
+	}
+	return scheme + "://" + rest
+}
+
 // validHostPort reports whether addr is host:port with a host and a port
 // in 1..65535, and nothing else.
 func validHostPort(addr string) bool {
@@ -332,7 +369,7 @@ func (cfg *Config) validate() ([]string, error) {
 		return fail("no host")
 	}
 	if strings.ContainsAny(cfg.Host, "/@?#") {
-		return fail("host %q must be a bare host name or address", cfg.Host)
+		return fail("host %q must be a bare host name or address", redactUserinfo(cfg.Host))
 	}
 	if cfg.Receiver == nil {
 		return fail("no receiver")
@@ -392,7 +429,7 @@ func (cfg *Config) validate() ([]string, error) {
 		}
 		if isBINRPC(u) {
 			if !validHostPort(binrpcAddr(u)) {
-				return fail("interface %q: URL %q is not xmlrpc_bin://host:port", itf.Name, u)
+				return fail("interface %q: URL %q is not xmlrpc_bin://host:port", itf.Name, redactUserinfo(u))
 			}
 			if !cfg.Receiver.BINRPCAddr().IsValid() {
 				return fail("interface %q speaks BIN-RPC, but the receiver has no BIN-RPC listener", itf.Name)
@@ -400,7 +437,7 @@ func (cfg *Config) validate() ([]string, error) {
 		} else {
 			pu, err := url.Parse(u)
 			if err != nil || (pu.Scheme != "http" && pu.Scheme != "https") || pu.Host == "" {
-				return fail("interface %q: URL %q is neither an http(s) nor an xmlrpc_bin URL", itf.Name, u)
+				return fail("interface %q: URL %q is neither an http(s) nor an xmlrpc_bin URL", itf.Name, redactUserinfo(u))
 			}
 			if !cfg.Receiver.XMLRPCAddr().IsValid() {
 				return fail("interface %q speaks XML-RPC, but the receiver has no XML-RPC listener", itf.Name)
@@ -409,7 +446,7 @@ func (cfg *Config) validate() ([]string, error) {
 		// One process registered twice under the same callback URL: the
 		// second registration's deinit before init removes the first.
 		if prev, dup := endpoints[strings.ToLower(u)]; dup {
-			return fail("interfaces %q and %q share the endpoint %s; list the process once", prev, itf.Name, u)
+			return fail("interfaces %q and %q share the endpoint %s; list the process once", prev, itf.Name, redactUserinfo(u))
 		}
 		endpoints[strings.ToLower(u)] = itf.Name
 		urls = append(urls, u)

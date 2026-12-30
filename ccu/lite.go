@@ -139,7 +139,7 @@ func (c *Connection) liteHello(ctx context.Context, h *occulited.Hello, reconnec
 	}
 	if !reconnect {
 		if hook := c.cfg.Hooks.BeforeRegister; hook != nil {
-			if err := hook(ctx); err != nil && ctx.Err() == nil {
+			if err := c.guard("BeforeRegister", func() error { return hook(ctx) }); err != nil && ctx.Err() == nil {
 				c.log.Warn("before-register hook failed", slog.Any("err", err))
 				c.emit(HookFailed{Base: c.base(), Hook: "BeforeRegister", Err: err})
 			}
@@ -303,7 +303,7 @@ func (c *Connection) liteEvent(ctx context.Context, e *occulited.Event) {
 	// The box's receive time and multicall, so the events of one multicall
 	// share them however late they are read from the stream.
 	ctx = hmrpc.WithReceipt(ctx, e.TS, e.Batch)
-	if err := c.cfg.Handler.Event(ctx, ic.id, e.Address, e.Key, v); err != nil {
+	if err := c.guard("Handler", func() error { return c.cfg.Handler.Event(ctx, ic.id, e.Address, e.Key, v) }); err != nil {
 		c.log.Debug("handler refused event", slog.String("interface", ic.name), slog.Any("err", err))
 	}
 }
@@ -327,10 +327,10 @@ func (c *Connection) liteDevices(ctx context.Context, kind occulited.Kind, d *oc
 	switch kind {
 	case occulited.KindNewDevices:
 		if descs := c.liteDescribe(ctx, ic, d.Addresses); len(descs) > 0 {
-			err = h.NewDevices(ctx, ic.id, descs)
+			err = c.guard("Handler", func() error { return h.NewDevices(ctx, ic.id, descs) })
 		}
 	case occulited.KindDeleteDevices:
-		err = h.DeleteDevices(ctx, ic.id, d.Addresses)
+		err = c.guard("Handler", func() error { return h.DeleteDevices(ctx, ic.id, d.Addresses) })
 	case occulited.KindUpdateDevice:
 		if d.Hint == nil {
 			// A box that does not pass the hint on gives no hint to hand
@@ -339,7 +339,7 @@ func (c *Connection) liteDevices(ctx context.Context, kind occulited.Kind, d *oc
 			return
 		}
 		for _, a := range d.Addresses {
-			if e := h.UpdateDevice(ctx, ic.id, a, *d.Hint); e != nil {
+			if e := c.guard("Handler", func() error { return h.UpdateDevice(ctx, ic.id, a, *d.Hint) }); e != nil {
 				err = e
 			}
 		}
@@ -353,9 +353,9 @@ func (c *Connection) liteDevices(ctx context.Context, kind occulited.Kind, d *oc
 		}
 		ic.forgetTypes(oldA)
 		ic.forgetTypes(newA)
-		err = h.ReplaceDevice(ctx, ic.id, oldA, newA)
+		err = c.guard("Handler", func() error { return h.ReplaceDevice(ctx, ic.id, oldA, newA) })
 	case occulited.KindReaddedDevice:
-		err = h.ReaddedDevice(ctx, ic.id, d.Addresses)
+		err = c.guard("Handler", func() error { return h.ReaddedDevice(ctx, ic.id, d.Addresses) })
 	default:
 		// runLite routes only the device lifecycle kinds here.
 	}
@@ -417,7 +417,7 @@ func (c *Connection) liteFirmware(ctx context.Context, f *occulited.FirmwareChan
 	if !ok {
 		return
 	}
-	if err := fh.FirmwareUpdateStateChanged(ctx, ic.id, f.Address, f.UpdateState); err != nil {
+	if err := c.guard("Handler", func() error { return fh.FirmwareUpdateStateChanged(ctx, ic.id, f.Address, f.UpdateState) }); err != nil {
 		c.log.Debug("handler refused firmware message", slog.String("interface", ic.name), slog.Any("err", err))
 	}
 }
@@ -425,7 +425,12 @@ func (c *Connection) liteFirmware(ctx context.Context, f *occulited.FirmwareChan
 // liteValue rebuilds the wire type of a stream value.
 func (c *Connection) liteValue(ctx context.Context, ic *iface, address, parameter string, raw json.RawMessage) (value.Value, error) {
 	if f := c.cfg.Lite.TypeValue; f != nil {
-		return f(ctx, ic.name, address, parameter, raw)
+		var v value.Value
+		err := c.guard("TypeValue", func() (err error) {
+			v, err = f(ctx, ic.name, address, parameter, raw)
+			return err
+		})
+		return v, err
 	}
 	return jsonValue(raw, ic.paramType(ctx, address, parameter))
 }
@@ -708,7 +713,7 @@ func (ic *iface) liteReadBack(ctx context.Context, st State, ever bool, attempt 
 		return 0, nil
 	}
 	enter(StageAfterReconnect)
-	if err := hook(ctx, ic.name); err != nil {
+	if err := ic.c.guard("AfterReconnect", func() error { return hook(ctx, ic.name) }); err != nil {
 		if ctx.Err() == nil {
 			ic.c.emit(HookFailed{Base: ic.c.base(), Hook: "AfterReconnect", Interface: ic.name, Err: err})
 		}
@@ -724,7 +729,11 @@ func (ic *iface) liteReadBack(ctx context.Context, st State, ever bool, attempt 
 // (OpenCCU-Base src/libhsscomm/HSSManager.cpp:282-307). On a box nothing
 // else announces the devices an interface already has.
 func (ic *iface) liteInventory(ctx context.Context) error {
-	known, err := ic.c.cfg.Handler.ListDevices(ctx, ic.id)
+	var known []value.Value
+	err := ic.c.guard("Handler", func() (err error) {
+		known, err = ic.c.cfg.Handler.ListDevices(ctx, ic.id)
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("handler listDevices: %w", err)
 	}
@@ -767,7 +776,7 @@ func (ic *iface) liteInventory(ctx context.Context) error {
 	if len(announce) == 0 {
 		return nil
 	}
-	if err := ic.c.cfg.Handler.NewDevices(ctx, ic.id, announce); err != nil {
+	if err := ic.c.guard("Handler", func() error { return ic.c.cfg.Handler.NewDevices(ctx, ic.id, announce) }); err != nil {
 		return fmt.Errorf("handler newDevices: %w", err)
 	}
 	return nil
