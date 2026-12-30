@@ -13,6 +13,10 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `occulited.ErrPathSegment` reports a value that cannot stand in a request
   path.
 - `SECURITY.md`: how to report a vulnerability privately, and the scope.
+- `receiver.Config.MaxConnectionsPerPeer` caps the connections one source
+  address holds at once on each listener, so that one host cannot take all of
+  `MaxConnections`. Unset, nothing changes. docs/receiver.md, "Listener
+  hygiene", says what is known about the number a CCU needs.
 - `hmrpc.Mux.SetBatchAnswerLimit` and `xmlrpc.WithAnswerLimit` set the limits
   named under "Changed".
 - `ccu.Config.CallbackPathSecret` puts the XML-RPC callback route on a path
@@ -64,6 +68,10 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `xmlrpc.Server` answers a fault when a response exceeds 10 MiB
   (`xmlrpc.DefaultResponseLimit`). A server that has to send more, such as a
   simulator with a very large inventory, sets `xmlrpc.WithAnswerLimit`.
+- `xmlrpc.Server`, and with it the XML-RPC listener of `receiver`, answers a
+  request that carries an `Origin` or a `Sec-Fetch-Site` header with HTTP 403:
+  only a browser sends them, and no web page is meant to make calls. To serve
+  browsers on purpose, remove both headers in a handler in front of the server.
 - `receiver` logs the failed sub-calls of a BIN-RPC `system.multicall` in one
   record, `receiver: binrpc multicall sub-calls failed`, with `failed`, `calls`
   and the first failure, instead of one record for each.
@@ -80,6 +88,20 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- `binrpc`: the memory for decoding a message follows its size at every
+  nesting depth. The elements an array or a struct declares count against
+  the same payload bytes as those of the containers around it; a message that
+  declares more is refused with `hmrpc.ErrMalformed` before memory is
+  reserved for them.
+- `binrpc.Server` recovers from a panic in the handler: it logs the panic with
+  its stack, answers fault -1 `internal error` and keeps serving the
+  connection. A panic elsewhere on a connection closes that connection only.
+- `binrpc.Server` gives the write of an answer the full I/O timeout. A handler
+  that took longer than what was left of it had its answer lost although the
+  call had run.
+- `xmlrpc` refuses a `dateTime.iso8601` that Go cannot write as JSON, as sent
+  or in UTC: an offset of 24 hours, or a year outside 0 to 9999. All others
+  decode as before, their offset included.
 - `reliability.CallOptions.Supersede` also ends older calls that wait for
   their next attempt, and a repeated call no longer cancels newer ones.
   `Caller.Purge` ends calls that wait for their next attempt too.

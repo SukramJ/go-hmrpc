@@ -31,7 +31,7 @@ the `*http.Client` passed to `WithHTTPClient`.
 | --- | --- |
 | Requests and responses are written in ISO-8859-1, the character set the interface processes store strings in; the request carries `Content-Type: text/xml; charset=ISO-8859-1`. A string with a rune outside it fails with `hmrpc.ErrUnencodableString` before anything is sent. | package doc of xmlrpc, `xmlrpc.Client.Call`; every request under `hmrpctest/golden/xmlrpc` |
 | The decoder accepts ISO-8859-1 and UTF-8 documents, an untyped `<value>text</value>` as a string, `<i4>` and `<int>`, the `<nil/>` extension and an empty `<param/>` as nil. | package doc of xmlrpc |
-| Integers are 32-bit. `dateTime.iso8601` is written in the compact form without a zone (`20060102T15:04:05`); RFC 3339 is accepted on decode. | package doc of xmlrpc, `xmlrpc.ISO8601CompactLayout` |
+| Integers are 32-bit. `dateTime.iso8601` is written in the compact form without a zone (`20060102T15:04:05`); RFC 3339 is accepted on decode, unless the time has no JSON form as sent or in UTC (an offset of 24 hours, a year outside 0 to 9999). | package doc of xmlrpc, `xmlrpc.ISO8601CompactLayout` |
 | Nesting deeper than `MaxDecodeDepth` (64) is refused. | package doc of xmlrpc, `xmlrpc.MaxDecodeDepth` |
 | The `methodName` of a `system.multicall` entry goes out untyped, `<value>name</value>`. On a live CCU HmIP-RF and VirtualDevices left a batch whose `methodName` was a typed `<string>` without an answer and answered the same batch with the name untyped at once. Typed strings elsewhere, sub-call parameters included, are read. | the unanswered form measured by hand; the answered one in `hmrpctest/golden/xmlrpc/HmIP-RF/system.multicall_valid.request` |
 | HmIP-RF and VirtualDevices answer `system.multicall` with bare results, without the one-element array the standard form wraps each result in; only `hmrpc.MulticallFlat` reads them. The BidCos processes answer in the standard form (`hmrpc.Multicall`). The two forms cannot be told apart from the answer alone, so the caller chooses. | `hmrpc.Multicall`, `hmrpc.MulticallFlat`; `TestGoldenMulticallAnswersReadFlat` in `xmlrpc/golden_test.go` |
@@ -67,6 +67,15 @@ Every error of `Client.Call` is a `*hmrpc.ContextError` with protocol
 On the server side a handler error is answered through `hmrpc.FaultFrom`: a
 `*hmrpc.Fault` passes through, anything else becomes fault -1 with the
 error's text. A nil result is answered as `<nil/>`.
+
+A request that carries an `Origin` or a `Sec-Fetch-Site` header comes from a
+browser and is answered with HTTP 403 before its body is read, so a web page
+open in the local network makes no calls. rfd and hs485d send neither header
+(OpenCCU-Base `src/libXmlRpc/src/XmlRpcClient.cpp:402-422`); of HmIP-RF and
+VirtualDevices the corpus records only that they send no `Content-Type`,
+which is why that header is no criterion. A refusal is logged at warn. A
+program that means to serve browsers, a simulator for one, removes both
+headers in a handler in front of the server.
 
 A request that cannot be read or decoded is answered with HTTP 400 and a
 fixed text. The reason goes to the debug log; it and every decode error quote

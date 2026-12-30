@@ -15,7 +15,7 @@ routing, the binding and the listener hygiene around them. It is the
 | Item | Purpose |
 | --- | --- |
 | `New(Config) (*Receiver, error)` | validates and binds the configured listeners; the effective ports are known from here on |
-| `Config` | `XMLRPC`, `BINRPC` (`*Listen`, nil leaves a listener out), `AdvertisedHost`, `PeerAllowlist`, `MaxConnections`, `RequestLimit`, `BINRPCIOTimeout`, `ShutdownTimeout`, `Fallback`, `Logger`, `OnPeerRefused` |
+| `Config` | `XMLRPC`, `BINRPC` (`*Listen`, nil leaves a listener out), `AdvertisedHost`, `PeerAllowlist`, `MaxConnections`, `MaxConnectionsPerPeer`, `RequestLimit`, `BINRPCIOTimeout`, `ShutdownTimeout`, `Fallback`, `Logger`, `OnPeerRefused` |
 | `Listen`, `PortRange` | bind host, fixed port, or an inclusive port range |
 | `Receiver.Start(ctx)` | starts serving; the receiver stops when `ctx` ends or on `Close` |
 | `Receiver.Close()` | graceful stop within `ShutdownTimeout`, then forced; returns once every goroutine has returned; idempotent |
@@ -117,8 +117,27 @@ socket without sending. An IPv6 host is bracketed in the URL.
   concurrent use. The receiver neither rate-limits nor deduplicates: a retrying peer or a port
   scan produces one call per connection, and counting and judging them is
   the consumer's.
+- **Browsers.** An XML-RPC callback with an `Origin` or a `Sec-Fetch-Site`
+  header is answered 403 ([xmlrpc.md](./xmlrpc.md), "Errors").
+  `Config.Fallback` is not affected.
 - **Connection cap.** `Config.MaxConnections` caps each listener. Accept
   waits for a free slot; a refused peer never holds one.
+- **Connection cap per peer.** `Config.MaxConnectionsPerPeer` caps what one
+  source address holds on a listener, so that one host cannot take every slot
+  and keep the others out. A connection above it is closed at once; the first
+  one is logged at warn, further ones at debug until the address holds no
+  connection any more. Unset, there is no such cap, and there is no default
+  because the number a CCU needs is not recorded. Known is: rfd and hs485d
+  keep one connection open for the events of each registered URL (OpenCCU-Base
+  `src/libhsscomm/HSSManager.cpp:271-275`,
+  `src/libhsscomm/HSSXmlRpcEventDispatcher.cpp:32`,
+  `src/libXmlRpc/src/XmlRpcClient.cpp:81`) and open further ones for the
+  inventory calls after `init` (`src/libhsscomm/HSSManager.cpp:135`,
+  `:149-166`); CUxD opens one per call ([binrpc.md](./binrpc.md)); how many
+  HmIP-RF and VirtualDevices hold is not witnessed. So the number grows with
+  the interfaces and with the consumers registered at one receiver, and every
+  CCU behind one NAT address counts as one peer. Choose it with room, and
+  below `MaxConnections`.
 - **Limits and timeouts.** `Config.RequestLimit` bounds a request on both
   listeners, and with it the number of sub-calls in a batch, which has no
   limit of its own. An answer is bounded by 10 MiB on both. The XML-RPC listener reads headers within 5 s, a request within

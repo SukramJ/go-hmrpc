@@ -57,15 +57,15 @@ const (
 	// minValueWireBytes and minMemberWireBytes are the smallest number of
 	// wire bytes an array element / struct member is guaranteed to consume:
 	// every value starts with a 4-byte type tag, and every struct member
-	// additionally starts with a 4-byte name-length field. Element and
-	// member counts are bounded by remaining()/min so a crafted count can
-	// neither truncate past the guard on 32-bit builds and panic make(), nor
-	// drive make() to pre-allocate a slice far larger than the payload can
-	// ever fill (on a 64-bit build a value.Value slot is 16 bytes and a
-	// value.Member slot 32, so a slice stays within four times the payload).
-	// The bound
-	// never rejects a legitimate message: a payload holding N elements
-	// always carries at least min*N bytes.
+	// additionally starts with a 4-byte name-length field. A declared count
+	// claims min bytes per element of what is left of the payload
+	// (bytesReader.claim), so a crafted count can neither truncate past the
+	// guard on 32-bit builds and panic make(), nor drive make() to
+	// pre-allocate slices far larger than the payload can ever fill (on a
+	// 64-bit build a value.Value slot is 16 bytes and a value.Member slot 32,
+	// so the slices of all open containers together stay within four times
+	// the payload). The bound never rejects a legitimate message: a payload
+	// holding N elements always carries at least min*N bytes.
 	minValueWireBytes  = 4
 	minMemberWireBytes = 8
 )

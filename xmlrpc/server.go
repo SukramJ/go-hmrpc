@@ -37,8 +37,9 @@ type Server struct {
 type ServerOption func(*Server)
 
 // WithLogger sets the logger for request-level diagnostics (decode
-// failures, faults, write errors), all at debug level except a response
-// that cannot be encoded or is larger than the limit. The default discards everything.
+// failures, faults, write errors), all at debug level except a request from
+// a browser and a response that cannot be encoded or is larger than the
+// limit. The default discards everything.
 func WithLogger(l *slog.Logger) ServerOption { return func(s *Server) { s.logger = l } }
 
 // WithRequestLimit bounds the request body in bytes; a larger request is
@@ -75,11 +76,38 @@ func NewServer(h hmrpc.Handler, opts ...ServerOption) *Server {
 	return s
 }
 
-// ServeHTTP implements [http.Handler]. A handler error is answered as a
+// fromBrowser reports whether h carries a header a browser adds to a POST a
+// page makes: Origin, or Sec-Fetch-Site on a request it considers secure. A
+// page cannot leave them out, and without this check any page open in the
+// local network could make calls: the protocol has no authentication, and a
+// cross-site POST of plain text needs no preflight.
+//
+// The Content-Type is no criterion: HmIP-RF and VirtualDevices send none
+// (hmrpctest/golden/callback-xmlrpc, recorded in golden/index.json). rfd
+// and hs485d send User-Agent, Host, Content-Type and Content-Length only
+// (OpenCCU-Base src/libXmlRpc/src/XmlRpcClient.cpp:402-422).
+func fromBrowser(h http.Header) bool {
+	_, origin := h["Origin"]
+	_, site := h["Sec-Fetch-Site"]
+	return origin || site
+}
+
+// ServeHTTP implements [http.Handler]. A request that carries an Origin or a
+// Sec-Fetch-Site header comes from a browser and is answered with HTTP 403;
+// a program that means to serve browsers removes the two headers in a
+// handler in front of this one. A handler error is answered as a
 // fault through [hmrpc.FaultFrom]; a nil result as <nil/>.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if fromBrowser(r.Header) {
+		// Warn, not Debug: whoever sent this expects the call to have run,
+		// and a push channel that drops silently looks like a quiet one.
+		s.logger.Warn("xmlrpc: request from a browser refused", slog.String("remote", r.RemoteAddr),
+			slog.String("origin", clip.Name(r.Header.Get("Origin"))))
+		http.Error(w, "requests from a browser are not served", http.StatusForbidden)
 		return
 	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, s.limit))
