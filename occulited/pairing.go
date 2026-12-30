@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"time"
 
+	"sukramj.dev/go-hmrpc/internal/httpx"
 	"sukramj.dev/go-hmrpc/internal/pairingcode"
 )
 
@@ -25,11 +26,14 @@ const (
 	CodeSlowDown   = "slow_down"
 )
 
-// ErrPairingFingerprintMismatch reports that the certificate the box says
-// it serves is not the one the client saw: something between the two
-// terminated TLS. The pairing is aborted; the code would authenticate the
-// interceptor.
-var ErrPairingFingerprintMismatch = errors.New("occulited: pairing aborted: the certificate the box reports differs from the one seen — possible interception")
+// ErrPairingFingerprintMismatch reports that a pairing met a certificate other
+// than its own: in [Client.StartPairing], the one the box says it serves is
+// not the one the client saw; in [Client.PollPairing] and
+// [Client.CancelPairing], the server presents another one than at the start.
+// Something between the two may terminate TLS, or the box changed its
+// certificate. Either way none of the pairing's secrets was sent to it. In the
+// second case the error also carries a [*FingerprintError].
+var ErrPairingFingerprintMismatch = errors.New("occulited: pairing aborted: the certificate is not the one the pairing belongs to — possible interception")
 
 // Pairing states a poll reports.
 const (
@@ -67,16 +71,22 @@ type PairingRequest struct {
 // Pairing is a started pairing: the code to show and what the polls need.
 type Pairing struct {
 	ID string
-	// Code is the six digits the administrator enters on the box. It binds
-	// the box's nonce, the client's secret nonce and the certificate the
-	// client saw, so an interceptor cannot complete a pairing.
+	// Code is the six digits the administrator enters on the box. Over TLS it
+	// binds the box's nonce, the client's secret nonce and the certificate the
+	// client saw: with another certificate in between, the two sides compute
+	// different codes. Over plain HTTP there is no certificate to bind, and
+	// whoever reads the connection reads the token as well.
 	Code      string
 	Interval  time.Duration
 	ExpiresIn time.Duration
 	// Fingerprint is the certificate fingerprint both sides agreed on;
-	// empty over plain HTTP. Pin it with the token the pairing yields.
+	// empty over plain HTTP. The polls and the cancel of this pairing talk to
+	// this certificate only. A client made for the token does so only when it
+	// is given the fingerprint as [Config.TLSFingerprint].
 	Fingerprint string
 
+	// calls is the HTTP client held to Fingerprint; nil over plain HTTP.
+	calls       *http.Client
 	poll        string
 	clientNonce []byte
 }
@@ -166,7 +176,12 @@ func (c *Client) StartPairing(ctx context.Context, pr PairingRequest) (*Pairing,
 	if err != nil {
 		return nil, fmt.Errorf("occulited: %w: pairing fingerprint is not hex", ErrProtocol)
 	}
+	calls, err := c.pairingCalls(ans.Fingerprint)
+	if err != nil {
+		return nil, err
+	}
 	return &Pairing{
+		calls:       calls,
 		ID:          ans.ID,
 		Code:        PairingCode(nonce, clientNonce, fp),
 		Fingerprint: ans.Fingerprint,
@@ -177,11 +192,49 @@ func (c *Client) StartPairing(ctx context.Context, pr PairingRequest) (*Pairing,
 	}, nil
 }
 
+// pairingCalls returns the HTTP client for the requests that carry a
+// pairing's secrets: held to the certificate with fingerprint, whatever c
+// itself accepts, and without following a redirect, which would leave that
+// certificate. Without a fingerprint (plain HTTP) it is nil.
+func (c *Client) pairingCalls(fingerprint string) (*http.Client, error) {
+	if fingerprint == "" {
+		return nil, nil
+	}
+	tlsCfg, err := tlsConfig(Config{TLSFingerprint: fingerprint})
+	if err != nil {
+		return nil, err
+	}
+	t := httpx.OwnTransport()
+	t.TLSClientConfig = tlsCfg
+	return &http.Client{
+		Timeout:       c.calls.Timeout,
+		Transport:     NewTransport(t, StaticToken("")),
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}, nil
+}
+
+// sendPairing sends r, a request of the started pairing p, with its poll
+// secret. The certificate is checked in the TLS handshake, before the request
+// goes out.
+func (c *Client) sendPairing(ctx context.Context, p *Pairing, r request) (*http.Response, error) {
+	r.header = http.Header{"Authorization": {"Pairing " + p.poll}}
+	hc := p.calls
+	if hc == nil {
+		hc = c.calls
+	}
+	resp, err := c.send(withoutCredential(ctx), hc, r)
+	if fe, ok := errors.AsType[*FingerprintError](err); ok && p.calls != nil {
+		return nil, fmt.Errorf("%w: %w", ErrPairingFingerprintMismatch, fe)
+	}
+	return resp, err
+}
+
 // PollPairing asks for the pairing's state, waiting up to wait (at most
 // 30 s) on the box for a change. The first poll reveals the secret nonce;
 // the administrator sees the request only after that. A too-early poll is
 // an *APIError with Code [CodeSlowDown] and RetryAfter set; after the one
-// approved answer the box answers 404.
+// approved answer the box answers 404. A server with another certificate than
+// at the start gets no request; the error is [ErrPairingFingerprintMismatch].
 func (c *Client) PollPairing(ctx context.Context, p *Pairing, wait time.Duration) (PairingResult, error) {
 	path, err := pairingRoute(p)
 	if err != nil {
@@ -191,23 +244,23 @@ func (c *Client) PollPairing(ctx context.Context, p *Pairing, wait time.Duration
 	if secs := int(wait / time.Second); secs > 0 {
 		q.Set("wait", strconv.Itoa(min(secs, 30)))
 	}
-	return call[PairingResult](withoutCredential(ctx), c, request{
-		method: http.MethodGet, path: path, query: q,
-		header: http.Header{"Authorization": {"Pairing " + p.poll}},
-	})
+	r := request{method: http.MethodGet, path: path, query: q}
+	resp, err := c.sendPairing(ctx, p, r)
+	if err != nil {
+		return PairingResult{}, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	return decodeBody[PairingResult](c, resp, r)
 }
 
-// CancelPairing withdraws a pending pairing.
+// CancelPairing withdraws a pending pairing. It checks the certificate as
+// [Client.PollPairing] does.
 func (c *Client) CancelPairing(ctx context.Context, p *Pairing) error {
 	path, err := pairingRoute(p)
 	if err != nil {
 		return err
 	}
-	resp, err := c.send(withoutCredential(ctx), c.calls, request{
-		method: http.MethodDelete, path: path,
-		body:   []byte("{}"),
-		header: http.Header{"Authorization": {"Pairing " + p.poll}},
-	})
+	resp, err := c.sendPairing(ctx, p, request{method: http.MethodDelete, path: path, body: []byte("{}")})
 	if err != nil {
 		return err
 	}

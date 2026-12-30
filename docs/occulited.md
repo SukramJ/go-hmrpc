@@ -58,8 +58,8 @@ sends must be the captured one.
 
 An error of the HTTP exchange carries an `hmrpc.Context` with protocol
 `hmrpc.Occulited`, the HTTP path as the method and the box's host; an error
-found in the decoded answer (`ErrNoParamsetRoute`, `*MajorError`,
-`ErrPairingFingerprintMismatch`) does not. A
+found in the decoded answer (`ErrNoParamsetRoute`, `*MajorError`) and
+`ErrPairingFingerprintMismatch` do not. A
 non-success answer is an `*APIError` (`Status`, `Code`, `Message`, `Scope`,
 `Detail`, `RetryAfter`).
 
@@ -77,7 +77,7 @@ non-success answer is an `*APIError` (`Status`, `Code`, `Message`, `Scope`,
 | API major above the supported one | `ErrUnsupportedMajor` |
 | box without the paramset route | `ErrNoParamsetRoute` |
 | TLS certificate other than the pinned one | `*FingerprintError`, matches `ErrFingerprintMismatch` |
-| certificate reported during pairing differs from the one seen | `ErrPairingFingerprintMismatch` |
+| certificate the box reports at the start of a pairing differs from the one seen, or a poll or cancel meets another one than the start | `ErrPairingFingerprintMismatch`; the poll secret and the nonce are not sent |
 | ref, enum, node path, notice id, pairing id or interface name that is empty or has an empty, `.` or `..` part between slashes | `ErrPathSegment`, nothing sent; `XMLRPCURL` returns `""` |
 | stream silent past its heartbeat timeout, stream closed by the box | `ErrHeartbeatTimeout`, `ErrStreamEnded` |
 

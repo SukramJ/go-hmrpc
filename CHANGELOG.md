@@ -22,7 +22,12 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   notice id, a pairing id or an interface name into a request path refuse a
   value that is empty or has an empty, `.` or `..` part between slashes, with
   `ErrPathSegment` and without a request. `XMLRPCURL` returns `""` for such a
-  name. The box has no object under such a value.
+  name.
+- `occulited.Client.PollPairing` and `CancelPairing` talk over TLS only to the
+  certificate `StartPairing` saw (`Pairing.Fingerprint`), also with
+  `InsecureSkipVerify`, and follow no redirect. Another certificate is
+  `ErrPairingFingerprintMismatch`, and the poll secret and the nonce are not
+  sent. A box that changes its certificate during a pairing needs a new one.
 
 ## [0.2.15] - 2026-12-24
 
