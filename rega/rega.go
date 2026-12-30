@@ -31,6 +31,7 @@ import (
 	"time"
 
 	hmrpc "sukramj.dev/go-hmrpc"
+	"sukramj.dev/go-hmrpc/internal/clip"
 	"sukramj.dev/go-hmrpc/internal/httpx"
 	"sukramj.dev/go-hmrpc/internal/latin1"
 	"sukramj.dev/go-hmrpc/internal/sendtrack"
@@ -288,7 +289,7 @@ func Parse(raw []byte) (*Result, error) {
 		rest = tail
 		if n < len(meta) {
 			if name != meta[n] {
-				return nil, fmt.Errorf("rega: trailer entry %d is <%s>, want <%s>: %w", n, name, meta[n], hmrpc.ErrMalformed)
+				return nil, fmt.Errorf("rega: trailer entry %d is <%s>, want <%s>: %w", n, clip.Name(name), meta[n], hmrpc.ErrMalformed)
 			}
 			continue
 		}
@@ -309,7 +310,7 @@ func element(s string) (name, val, rest string, err error) {
 	closeTag := "</" + name + ">"
 	j := strings.Index(s[end+1:], closeTag)
 	if j < 0 {
-		return "", "", "", fmt.Errorf("rega: trailer: <%s> is not closed: %w", name, hmrpc.ErrMalformed)
+		return "", "", "", fmt.Errorf("rega: trailer: <%s> is not closed: %w", clip.Name(name), hmrpc.ErrMalformed)
 	}
 	return name, s[end+1 : end+1+j], s[end+1+j+len(closeTag):], nil
 }

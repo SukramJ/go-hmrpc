@@ -46,7 +46,7 @@ func (c *Client) RunScriptJSON(ctx context.Context, script string, out any, opts
 		return err
 	}
 	if err := json.Unmarshal([]byte(SanitizeJSON(raw)), out); err != nil {
-		return fmt.Errorf("parse script output: %w: %w", err, hmrpc.ErrClientException)
+		return fmt.Errorf("parse script output: %w: %w", decodeCause(err), hmrpc.ErrClientException)
 	}
 	return nil
 }

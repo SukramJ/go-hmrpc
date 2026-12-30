@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"sukramj.dev/go-hmrpc/internal/clip"
 )
 
 // FaultCode is the code of an XML-RPC or BIN-RPC fault. The CCU's interface
@@ -95,9 +97,9 @@ type Fault struct {
 	Message string
 }
 
-// Error implements error.
+// Error implements error. It shortens a Message above 512 bytes.
 func (f *Fault) Error() string {
-	return fmt.Sprintf("fault %d: %s", int(f.Code), f.Message)
+	return fmt.Sprintf("fault %d: %s", int(f.Code), clip.Message(f.Message))
 }
 
 // Transient reports whether the condition behind f can pass without the

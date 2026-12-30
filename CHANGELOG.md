@@ -92,6 +92,13 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `jsonrpc`: a login answered with HTTP 401 or 403 starts the login back-off
   like one the CCU rejects; until it elapses, calls fail with `ErrAuthFailure`
   and send nothing.
+- `jsonrpc.Substitute` refuses a value with a character outside ISO-8859-1 with
+  `ErrScriptParam`, which then also matches `hmrpc.ErrUnencodableString`. The
+  template itself is not checked.
+- `jsonrpc.Error`, `hmrpc.Fault` and the login log record shorten the text of the
+  CCU to 512 bytes and add its full length; the fields `Message` and `Data` stay
+  as received. Other errors of `jsonrpc`, `rega` and `proc` quote at most 64
+  bytes of an answer.
 
 ### Fixed
 
@@ -99,6 +106,8 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the logins the client does itself. Concurrent logins leave one session open on
   the CCU, and `Logout` ends the session it was called for, also one whose login
   was still under way. Waiting for another caller's login ends with `ctx`.
+- `proc`: a list or a paramset description with an element of the wrong kind is
+  refused before memory for the decoded result is allocated.
 - `reliability.CallOptions.Supersede` also ends older calls that wait for
   their next attempt, and a repeated call no longer cancels newer ones.
   `Caller.Purge` ends calls that wait for their next attempt too.

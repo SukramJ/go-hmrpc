@@ -4,10 +4,12 @@
 package jsonrpc
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 
 	hmrpc "sukramj.dev/go-hmrpc"
+	"sukramj.dev/go-hmrpc/internal/clip"
 )
 
 // Params are the named parameters of a call. Values are encoded with
@@ -34,19 +36,32 @@ const (
 	CodeMissingArgument = 402
 )
 
-// Error is an error object the JSON-RPC API answered with.
+// Error is an error object the JSON-RPC API answered with. The fields hold it as
+// received, whatever its length.
 type Error struct {
 	Code    int
 	Message string
 	Data    string
 }
 
-// Error implements error.
+// Error implements error. It shortens a Message or Data above 512 bytes.
 func (e *Error) Error() string {
 	if e.Data != "" {
-		return fmt.Sprintf("json-rpc error %d: %s (%s)", e.Code, e.Message, e.Data)
+		return fmt.Sprintf("json-rpc error %d: %s (%s)", e.Code, clip.Message(e.Message), clip.Message(e.Data))
 	}
-	return fmt.Sprintf("json-rpc error %d: %s", e.Code, e.Message)
+	return fmt.Sprintf("json-rpc error %d: %s", e.Code, clip.Message(e.Message))
+}
+
+// decodeCause returns err, an error of encoding/json, with the value it repeats
+// shortened: a number that does not fit its Go type is quoted in full.
+func decodeCause(err error) error {
+	te, ok := errors.AsType[*json.UnmarshalTypeError](err)
+	if !ok {
+		return err
+	}
+	short := *te
+	short.Value = clip.Name(te.Value)
+	return &short
 }
 
 // Is maps -32603 to [hmrpc.ErrInternalBackendException] and everything else

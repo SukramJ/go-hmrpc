@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	hmrpc "sukramj.dev/go-hmrpc"
+	"sukramj.dev/go-hmrpc/internal/clip"
 	"sukramj.dev/go-hmrpc/internal/httpx"
 	"sukramj.dev/go-hmrpc/internal/latin1"
 	"sukramj.dev/go-hmrpc/internal/sendtrack"
@@ -530,7 +531,7 @@ func (c *Client) roundTrip(ctx context.Context, w wire, method string, params Pa
 	}
 	replyErr, err := decodeError(raw)
 	if err != nil {
-		return c.wrap(method, fmt.Errorf("decode response: %w", err))
+		return c.wrap(method, fmt.Errorf("decode response: %w", decodeCause(err)))
 	}
 	if replyErr != nil {
 		// The CCU reports an invalid/expired session as HTTP 200 + error
@@ -554,7 +555,7 @@ func (c *Client) roundTrip(ctx context.Context, w wire, method string, params Pa
 
 	if out != nil {
 		if err := decodeResult(raw, out); err != nil {
-			return c.wrap(method, fmt.Errorf("decode result: %w", err))
+			return c.wrap(method, fmt.Errorf("decode result: %w", decodeCause(err)))
 		}
 	}
 	return nil
@@ -644,9 +645,9 @@ func (c *Client) login(ctx context.Context) error {
 			c.logger.Log(ctx, loginFailureLevel(attempt), "jsonrpc login rejected by CCU",
 				slog.String("host", c.host),
 				slog.Int("code", jerr.Code),
-				slog.String("message", jerr.Message),
+				slog.String("message", clip.Message(jerr.Message)),
 				slog.Int("attempt", attempt))
-			return c.wrap("Session.login", fmt.Errorf("%w: %s", hmrpc.ErrAuthFailure, jerr.Message))
+			return c.wrap("Session.login", fmt.Errorf("%w: %s", hmrpc.ErrAuthFailure, clip.Message(jerr.Message)))
 		}
 		if errors.Is(err, hmrpc.ErrAuthFailure) {
 			// HTTP 401 or 403: whatever answers in front of the API refused

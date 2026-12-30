@@ -17,6 +17,7 @@ import (
 	"time"
 
 	hmrpc "sukramj.dev/go-hmrpc"
+	"sukramj.dev/go-hmrpc/internal/clip"
 )
 
 // backupDownloadTimeout is the per-request HTTP timeout for the CCU backup
@@ -662,7 +663,7 @@ func (c *Client) callFlag(ctx context.Context, method string) (bool, error) {
 			return v == 1, nil
 		}
 	}
-	return false, c.wrap(method, fmt.Errorf("flag answered as %v: %w", result, hmrpc.ErrMalformed))
+	return false, c.wrap(method, fmt.Errorf("flag answered as %s: %w", clip.Name(fmt.Sprint(result)), hmrpc.ErrMalformed))
 }
 
 // InterfaceEntry is one entry returned by [Client.ListInterfaces].
