@@ -14,7 +14,6 @@ import (
 	"maps"
 	"math"
 	"net/http"
-	"net/url"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -64,6 +63,13 @@ func WithCredentials(username, password string) Option {
 
 // WithHTTPClient sets the HTTP client, and with it TLS, proxy and timeout
 // settings. The default has a [DefaultTimeout] timeout.
+//
+// The default takes a proxy from the environment (HTTP_PROXY, HTTPS_PROXY,
+// NO_PROXY), and over plain HTTP that proxy sees the credentials. An hc whose
+// Transport has no Proxy uses none.
+//
+// No redirect is followed unless hc has a CheckRedirect of its own: the call
+// fails with the error of the HTTP status.
 func WithHTTPClient(hc *http.Client) Option { return func(c *config) { c.httpClient = hc } }
 
 // WithMaxConcurrent bounds the calls in flight on this client. The default is
@@ -190,9 +196,9 @@ type Client struct {
 // NewClient returns a client for the JSON-RPC endpoint, normally
 // "http://ccu/api/homematic.cgi".
 func NewClient(endpoint string, opts ...Option) (*Client, error) {
-	u, err := url.Parse(endpoint)
-	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return nil, fmt.Errorf("jsonrpc: endpoint %q is not an http(s) URL", endpoint)
+	u, err := httpx.ParseEndpoint(endpoint)
+	if err != nil {
+		return nil, fmt.Errorf("jsonrpc: %w", err)
 	}
 	cfg := config{endpoint: endpoint, host: u.Host}
 	for _, o := range opts {
@@ -215,7 +221,7 @@ func NewClient(endpoint string, opts ...Option) (*Client, error) {
 	}
 	return &Client{
 		cfg:        cfg,
-		httpClient: cfg.httpClient,
+		httpClient: httpx.WithoutRedirects(cfg.httpClient),
 		sem:        make(chan struct{}, cfg.maxConcurrent),
 		logger:     cfg.logger,
 		observer:   cfg.observer,

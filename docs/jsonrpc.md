@@ -28,7 +28,7 @@ library: it runs a script the caller supplies.
 | `Login`, `Renew`, `EnsureSession`, `Logout`, `SessionID`, `IsActivated` | the session ladder; `EnsureSession` is the one a caller reaches for |
 | `RunScript`, `RunScriptJSON`, `Substitute`, `EscapeString`, `SanitizeJSON` | ReGa scripts with safe `##NAME##` substitution |
 | typed methods (`GetDeviceDetails`, `GetAllRoomsRaw`, `GetAllFunctionsRaw`, `GetAllPrograms`, `GetAllSystemVariables`, `SetValue`, `PutParamset`, `SetLinkInfo`, …) | the namespaces in daily use; each doc names its wire method |
-| `DownloadBackup` | `GET /config/cp_security.cgi?sid=@<session>@&action=create_backup` |
+| `DownloadBackup` | `GET /config/cp_security.cgi?sid=@<session>@&action=create_backup`; the archive is read into memory without a limit; an empty answer, an HTML page and the CGI's own error text are errors |
 | `Methods()`, `Lookup(name)`, `CatalogueRevision()` | the CCU's method table (`www/api/methods.conf`): access level, session flag, declared arguments |
 | `CheckSupportedMethods`, `IsMethodSupported` | `system.listMethods`, cached |
 
@@ -62,7 +62,7 @@ ended before the request, is returned without one. An error object of the API ar
 | HTTP 401 or 403 (after the one re-login when credentials are set) | `ErrAuthFailure` |
 | login inside the back-off window after a rejected login | `ErrAuthFailure`, without a request |
 | HTTP 5xx | `ErrInternalBackendException` |
-| other non-200 status, response above the limit | `ErrClientException` |
+| other non-200 status (a redirect among them, which is not followed), response above the limit | `ErrClientException` |
 | transport failure before the request was written | `ErrNoConnection` |
 | transport failure after it | `ErrReplyLost`; resent once when `Lookup(method).ResendSafe` or with `RepeatAfterLostReply` |
 | script parameter missing or carrying a control character | `ErrScriptParam`, nothing sent |

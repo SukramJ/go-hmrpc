@@ -4,8 +4,11 @@
 package hmrpc
 
 // Redact replaces IPv4 addresses with "<ip>" and runs of at least 16
-// hexadecimal characters (session IDs, serial-like tokens) with "<token>".
-// It is a best-effort filter for log lines and error messages, not a
+// hexadecimal characters (long tokens, serial-like ones) with "<token>". It does
+// not find the session ID of a CCU, ten letters and digits
+// (hmrpctest/golden/jsonrpc/api/Session.login.response), nor a password, a host
+// name or an IPv6 address: a text that may hold one must not be built in the
+// first place. It is a best-effort filter for log lines and error messages, not a
 // guarantee that nothing identifying remains.
 func Redact(msg string) string {
 	out := make([]byte, 0, len(msg))

@@ -77,6 +77,19 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   one member with a newer write fails as a whole. docs/reliability.md, "Order
   of writes", has the rule.
 
+- The `jsonrpc`, `rega` and `xmlrpc` clients follow no redirect: a 3xx answer
+  is `ErrClientException` (`ErrInternalBackendException` for
+  `jsonrpc.Client.DownloadBackup`). A client given with `WithHTTPClient` that
+  has a `CheckRedirect` keeps it, now also for `DownloadBackup`. An endpoint
+  that answers with a redirect to its real address has to be configured with
+  that address.
+- `jsonrpc.Client.DownloadBackup` returns an error instead of the bytes for an
+  empty answer, an HTML page and the CCU's "ERROR: creating backup", and does
+  not read the body of an error answer.
+- The errors of `NewClient` in `jsonrpc`, `rega` and `xmlrpc` name what is
+  wrong with the endpoint and no longer repeat it, and a transport error of
+  `DownloadBackup` no longer holds the URL: both can carry a credential.
+
 ### Fixed
 
 - `reliability.CallOptions.Supersede` also ends older calls that wait for

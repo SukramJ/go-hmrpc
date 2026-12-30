@@ -26,7 +26,6 @@ import (
 	"html"
 	"io"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -72,6 +71,13 @@ type Option func(*Client)
 
 // WithHTTPClient sets the HTTP client, for TLS, proxies and timeouts. The
 // default is a client with [DefaultTimeout] and a transport of its own.
+//
+// The default takes a proxy from the environment (HTTP_PROXY, HTTPS_PROXY,
+// NO_PROXY), and over plain HTTP that proxy sees the credentials. An hc whose
+// Transport has no Proxy uses none.
+//
+// No redirect is followed unless hc has a CheckRedirect of its own: the call
+// fails with the error of the HTTP status.
 func WithHTTPClient(hc *http.Client) Option { return func(c *Client) { c.hc = hc } }
 
 // WithBasicAuth sends HTTP Basic credentials with every run. A CCU with
@@ -91,9 +97,9 @@ func WithResponseLimit(n int64) Option { return func(c *Client) { c.limit = n } 
 // "http://ccu:8181" or "https://ccu:48181". An empty path or "/" becomes
 // [Path]; any other path is used as given.
 func NewClient(rawURL string, opts ...Option) (*Client, error) {
-	u, err := url.Parse(rawURL)
-	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return nil, fmt.Errorf("rega: endpoint %q is not an http(s) URL", rawURL)
+	u, err := httpx.ParseEndpoint(rawURL)
+	if err != nil {
+		return nil, fmt.Errorf("rega: %w", err)
 	}
 	if u.Path == "" || u.Path == "/" {
 		u.Path = Path
@@ -112,6 +118,7 @@ func NewClient(rawURL string, opts ...Option) (*Client, error) {
 	if c.hc == nil {
 		return nil, errors.New("rega: WithHTTPClient(nil)")
 	}
+	c.hc = httpx.WithoutRedirects(c.hc)
 	if c.observer == nil {
 		c.observer = hmrpc.NopObserver{}
 	}
