@@ -58,6 +58,10 @@ func WithExhaustedHook(h ExhaustedHook) Option {
 // [hmrpc.EffectRead] uses the read throttle and is coalesced; every other
 // method uses the write throttle. [CallOptions] in the call's context set
 // the priority and the address.
+//
+// A call that waits, for a permit or for its next attempt, is not sent any
+// more once a newer write to the same target was sent: it fails with
+// [ErrSuperseded]. The package documentation has the rule.
 type Caller struct {
 	next      hmrpc.Caller
 	control   map[string]struct{}
@@ -67,6 +71,7 @@ type Caller struct {
 	write     *Throttle
 	ctrl      *Throttle
 	coalescer *Coalescer
+	order     callOrder
 }
 
 var _ hmrpc.Caller = (*Caller)(nil)
@@ -109,24 +114,37 @@ func (c *Caller) Call(ctx context.Context, method string, params ...value.Value)
 	isRead := known && info.Effect == hmrpc.EffectRead
 
 	throttle := c.write
+	var targets []target
 	switch {
 	case isControl:
 		throttle = c.ctrl
 	case isRead:
 		throttle = c.read
+	default:
+		targets = writeTargets(method, params)
 	}
 
 	exec := func(ctx context.Context) (value.Value, error) {
 		var out value.Value
-		attempt := func(ctx context.Context, _ int) error {
-			acquire := throttle.Acquire
-			if opts.Supersede {
-				acquire = throttle.AcquireSuperseding
+		tk, waits := c.order.enter(ctx, throttle, opts.Address, targets)
+		defer c.order.leave(tk)
+		attempt := func(ctx context.Context, n int) error {
+			// Once: what is older than this call now is all there will be,
+			// and a repeat must not touch the calls made since.
+			if n == 1 && opts.Supersede && opts.Address != "" {
+				c.order.supersede(tk)
 			}
-			if err := acquire(ctx, opts.Priority, opts.Address); err != nil {
+			if err := throttle.acquire(waits, opts.Priority, opts.Address, tk); err != nil {
+				if ctx.Err() == nil && c.order.isSuperseded(tk) {
+					return ErrSuperseded
+				}
 				return err
 			}
 			defer throttle.Release()
+			if !c.order.send(tk) {
+				return ErrSuperseded
+			}
+			defer c.order.sent(tk)
 			v, err := c.next.Call(ctx, method, params...)
 			if err != nil {
 				return err
@@ -138,10 +156,10 @@ func (c *Caller) Call(ctx context.Context, method string, params ...value.Value)
 		if isControl {
 			// A control call passes the breaker, and so does not wait for
 			// it either: it is what re-establishes the link.
-			err = c.retrier.do(ctx, method, nil, attempt)
+			err = c.retrier.do(ctx, waits, method, nil, attempt)
 		} else {
 			err = c.breaker.Do(ctx, opts.Priority, func(ctx context.Context) error {
-				return c.retrier.Do(ctx, method, attempt)
+				return c.retrier.do(ctx, waits, method, c.breaker, attempt)
 			})
 		}
 		return out, err
@@ -153,11 +171,11 @@ func (c *Caller) Call(ctx context.Context, method string, params ...value.Value)
 	return exec(ctx)
 }
 
-// Purge cancels the calls queued for any of addrs in every throttle; each
-// fails with [ErrSuperseded]. It returns the number of cancelled calls.
-func (c *Caller) Purge(addrs ...string) int {
-	return c.read.Purge(addrs...) + c.write.Purge(addrs...) + c.ctrl.Purge(addrs...)
-}
+// Purge cancels the calls for any of addrs that wait, in the queue of a
+// throttle or for their next attempt; each fails with [ErrSuperseded]. A
+// call on the wire finishes its attempt and is not repeated. It returns the
+// number of calls cancelled while they waited.
+func (c *Caller) Purge(addrs ...string) int { return c.order.purge(addrs) }
 
 // Close releases every waiting call with [ErrThrottleClosed] or
 // [ErrCoalescerCleared] and refuses further calls. It does not close next.
