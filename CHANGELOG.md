@@ -10,12 +10,19 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `jsonrpc.LimitResponse` bounds the response body of one `Call`, below or
   above the client's `WithResponseLimit`.
+- `occulited.ErrPathSegment` reports a value that cannot stand in a request
+  path.
 
 ### Changed
 
 - `jsonrpc.Client.Call` decodes the result from the received body instead of
   from a copy of it, and converts an ISO-8859-1 body in one step: a call
   allocates one body less, two less for ISO-8859-1.
+- The methods of `occulited.Client` that put a ref, an enum, a node path, a
+  notice id, a pairing id or an interface name into a request path refuse a
+  value that is empty or has an empty, `.` or `..` part between slashes, with
+  `ErrPathSegment` and without a request. `XMLRPCURL` returns `""` for such a
+  name. The box has no object under such a value.
 
 ## [0.2.15] - 2026-12-24
 

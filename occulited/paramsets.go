@@ -9,7 +9,6 @@ import (
 	"errors"
 	"maps"
 	"net/http"
-	"net/url"
 )
 
 // MaxParamsetAddresses is how many addresses one paramset description
@@ -46,6 +45,10 @@ func (c *Client) ParamsetDescriptions(ctx context.Context, iface string, address
 	out := ParamsetDescriptions{
 		Keys: map[string]string{}, Paramsets: map[string]map[string]json.RawMessage{}, Errors: map[string]string{},
 	}
+	path, err := route("/api/rpc/v1/paramsets", iface)
+	if err != nil {
+		return ParamsetDescriptions{}, err
+	}
 	for len(addresses) > 0 {
 		n := min(len(addresses), MaxParamsetAddresses)
 		raw, err := marshal(paramsetsRequest{Addresses: addresses[:n], Paramset: paramset})
@@ -53,7 +56,7 @@ func (c *Client) ParamsetDescriptions(ctx context.Context, iface string, address
 			return ParamsetDescriptions{}, err
 		}
 		part, err := call[ParamsetDescriptions](ctx, c, request{
-			method: http.MethodPost, path: "/api/rpc/v1/paramsets/" + url.PathEscape(iface), body: raw,
+			method: http.MethodPost, path: path, body: raw,
 		})
 		if err != nil {
 			// The box answers an unknown interface with its own code; a

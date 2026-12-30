@@ -113,6 +113,11 @@ type pairingOffer struct {
 	Fingerprint string `json:"fingerprint"`
 }
 
+const pairingBase = "/api/auth/v1/pairing/request"
+
+// pairingRoute is the path of the started pairing p. Its ID is the box's.
+func pairingRoute(p *Pairing) (string, error) { return route(pairingBase, p.ID) }
+
 // clientNonceLen is the size of the client's secret nonce; the box wants
 // at least 16 bytes.
 const clientNonceLen = 32
@@ -136,7 +141,7 @@ func (c *Client) StartPairing(ctx context.Context, pr PairingRequest) (*Pairing,
 	if err != nil {
 		return nil, err
 	}
-	r := request{method: http.MethodPost, path: "/api/auth/v1/pairing/request", body: body}
+	r := request{method: http.MethodPost, path: pairingBase, body: body}
 	resp, err := c.send(withoutCredential(ctx), c.calls, r)
 	if err != nil {
 		return nil, err
@@ -178,20 +183,28 @@ func (c *Client) StartPairing(ctx context.Context, pr PairingRequest) (*Pairing,
 // an *APIError with Code [CodeSlowDown] and RetryAfter set; after the one
 // approved answer the box answers 404.
 func (c *Client) PollPairing(ctx context.Context, p *Pairing, wait time.Duration) (PairingResult, error) {
+	path, err := pairingRoute(p)
+	if err != nil {
+		return PairingResult{}, err
+	}
 	q := url.Values{"client_nonce": {hex.EncodeToString(p.clientNonce)}}
 	if secs := int(wait / time.Second); secs > 0 {
 		q.Set("wait", strconv.Itoa(min(secs, 30)))
 	}
 	return call[PairingResult](withoutCredential(ctx), c, request{
-		method: http.MethodGet, path: "/api/auth/v1/pairing/request/" + url.PathEscape(p.ID), query: q,
+		method: http.MethodGet, path: path, query: q,
 		header: http.Header{"Authorization": {"Pairing " + p.poll}},
 	})
 }
 
 // CancelPairing withdraws a pending pairing.
 func (c *Client) CancelPairing(ctx context.Context, p *Pairing) error {
+	path, err := pairingRoute(p)
+	if err != nil {
+		return err
+	}
 	resp, err := c.send(withoutCredential(ctx), c.calls, request{
-		method: http.MethodDelete, path: "/api/auth/v1/pairing/request/" + url.PathEscape(p.ID),
+		method: http.MethodDelete, path: path,
 		body:   []byte("{}"),
 		header: http.Header{"Authorization": {"Pairing " + p.poll}},
 	})

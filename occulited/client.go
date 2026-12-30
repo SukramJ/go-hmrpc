@@ -249,9 +249,15 @@ func (c *Client) BaseURL() string { return c.base.String() }
 func (c *Client) HTTPClient() *http.Client { return c.calls }
 
 // XMLRPCURL returns the lite-rpc proxy endpoint of an interface. iface is
-// the InterfacesList name, matched case-sensitively by the box.
+// the InterfacesList name, matched case-sensitively by the box. For a name that
+// cannot stand in a path (see [ErrPathSegment]) it is "", which no client
+// accepts as an endpoint.
 func (c *Client) XMLRPCURL(iface string) string {
-	return c.base.String() + "/api/rpc/v1/xmlrpc/" + url.PathEscape(iface)
+	path, err := route("/api/rpc/v1/xmlrpc", iface)
+	if err != nil {
+		return ""
+	}
+	return c.base.String() + path
 }
 
 // endpoint joins the base URL with an already escaped path and a query.

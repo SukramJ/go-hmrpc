@@ -78,6 +78,7 @@ non-success answer is an `*APIError` (`Status`, `Code`, `Message`, `Scope`,
 | box without the paramset route | `ErrNoParamsetRoute` |
 | TLS certificate other than the pinned one | `*FingerprintError`, matches `ErrFingerprintMismatch` |
 | certificate reported during pairing differs from the one seen | `ErrPairingFingerprintMismatch` |
+| ref, enum, node path, notice id, pairing id or interface name that is empty or has an empty, `.` or `..` part between slashes | `ErrPathSegment`, nothing sent; `XMLRPCURL` returns `""` |
 | stream silent past its heartbeat timeout, stream closed by the box | `ErrHeartbeatTimeout`, `ErrStreamEnded` |
 
 ## Example
