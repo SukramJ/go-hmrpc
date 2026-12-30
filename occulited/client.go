@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -43,6 +44,10 @@ const (
 	// streamHeaderTimeout bounds connect, TLS and the response header of
 	// a stream request; the body itself is unbounded.
 	streamHeaderTimeout = 15 * time.Second
+	// errorBodyTimeout bounds the wait for the body of an error answer, which
+	// the box sends together with its headers. A stream request has no other
+	// bound at that point: its heartbeat watch begins with a 200.
+	errorBodyTimeout = streamHeaderTimeout
 	// errorBodyLimit caps how much of an error answer is read.
 	errorBodyLimit = 64 << 10
 	// answerBodyLimit caps a success answer. Every JSON answer is
@@ -425,7 +430,7 @@ func refusal(resp *http.Response, req *http.Request) *APIError {
 	default:
 		return nil
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, errorBodyLimit))
+	raw, err := readErrorBody(resp.Body, errorBodyTimeout)
 	rest := resp.Body
 	if err != nil {
 		raw = nil
@@ -446,6 +451,15 @@ func refusal(resp *http.Response, req *http.Request) *APIError {
 	}
 	resp.Body = readCloser{Reader: io.MultiReader(bytes.NewReader(raw), rest), Closer: rest}
 	return nil
+}
+
+// readErrorBody reads the body of an error answer up to its size limit, for at
+// most wait: closing the body ends a Read that still waits. It returns what
+// arrived, with an error when the body did not end properly.
+func readErrorBody(body io.ReadCloser, wait time.Duration) ([]byte, error) {
+	t := time.AfterFunc(wait, func() { _ = body.Close() })
+	defer t.Stop()
+	return io.ReadAll(io.LimitReader(body, errorBodyLimit))
 }
 
 type readCloser struct {
@@ -601,11 +615,17 @@ func retryAfter(h http.Header) time.Duration {
 	if s == "" {
 		return 0
 	}
-	n, err := strconv.Atoi(s)
+	n, err := strconv.ParseInt(s, 10, 64)
 	if err != nil || n < 0 {
 		return 0
 	}
-	return time.Duration(n) * time.Second
+	return seconds(n)
+}
+
+// seconds is n seconds as a duration, from zero to the longest one: the product
+// would wrap to a short or a negative time.
+func seconds(n int64) time.Duration {
+	return time.Duration(min(max(n, 0), math.MaxInt64/int64(time.Second))) * time.Second
 }
 
 // ----------------------------------------------------------------------
@@ -656,7 +676,7 @@ func (c *Client) send(ctx context.Context, hc *http.Client, r request) (*http.Re
 		return resp, nil
 	}
 	defer func() { _ = resp.Body.Close() }()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, errorBodyLimit))
+	raw, _ := readErrorBody(resp.Body, errorBodyTimeout)
 	return nil, c.withContext(parseAPIError(resp, req, raw), r.path)
 }
 

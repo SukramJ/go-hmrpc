@@ -8,11 +8,13 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	hmrpc "sukramj.dev/go-hmrpc"
 	"sukramj.dev/go-hmrpc/occulited"
@@ -236,6 +238,25 @@ func TestTransportClassifiesRefusals(t *testing.T) {
 			}
 			tc.check(t, err)
 		})
+	}
+}
+
+// TestRetryAfterDoesNotWrap: a number of seconds beyond a [time.Duration] is the
+// longest one, not a short or a negative one.
+func TestRetryAfterDoesNotWrap(t *testing.T) {
+	t.Parallel()
+	for value, want := range map[string]time.Duration{
+		"30": 30 * time.Second, "-1": 0, "soon": 0,
+		"18446744074": math.MaxInt64 / time.Second * time.Second, "9223372036854775807": math.MaxInt64 / time.Second * time.Second,
+	} {
+		b := newBox(t, map[string]http.HandlerFunc{"GET /api/system/v1/health": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Retry-After", value)
+			writeJSON(w, http.StatusServiceUnavailable, `{"error":"starting"}`)
+		}})
+		_, err := newClient(t, b.URL(), "").Health(context.Background())
+		if apiErr, ok := errors.AsType[*occulited.APIError](err); !ok || apiErr.RetryAfter != want {
+			t.Errorf("Retry-After %s: %v, want %v", value, apiErr, want)
+		}
 	}
 }
 

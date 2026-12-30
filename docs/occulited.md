@@ -74,12 +74,18 @@ non-success answer is an `*APIError` (`Status`, `Code`, `Message`, `Scope`,
 | 404 `unknown-object`, `unknown-group` | `ErrUnknownObject`, `ErrUnknownGroup` |
 | 429 `too-many-streams` | `ErrTooManyStreams` |
 | answer that breaks the contract | `ErrProtocol` |
+| stream line above 1 MiB (`DefaultMaxLine`), stream frame above 2 MiB | `ErrProtocol`, wrapping `ErrLineTooLong` or `ErrFrameTooLong` |
 | API major above the supported one | `ErrUnsupportedMajor` |
 | box without the paramset route | `ErrNoParamsetRoute` |
 | TLS certificate other than the pinned one | `*FingerprintError`, matches `ErrFingerprintMismatch` |
 | certificate the box reports at the start of a pairing differs from the one seen, or a poll or cancel meets another one than the start | `ErrPairingFingerprintMismatch`; the poll secret and the nonce are not sent |
 | ref, enum, node path, notice id, pairing id or interface name that is empty or has an empty, `.` or `..` part between slashes | `ErrPathSegment`, nothing sent; `XMLRPCURL` returns `""` |
 | stream silent past its heartbeat timeout, stream closed by the box | `ErrHeartbeatTimeout`, `ErrStreamEnded` |
+
+A stream reader waits as long as the box asks with `Retry-After`, but at most
+`Backoff.Max` or 60 s, whichever is longer. The body of an error answer is read
+for at most 15 s.
+
 
 ## Example
 

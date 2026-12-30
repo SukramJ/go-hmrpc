@@ -24,6 +24,14 @@ const DefaultMaxLine = 1 << 20
 // ErrLineTooLong reports a stream line above the parser's limit.
 var ErrLineTooLong = errors.New("occulited: event-stream line too long")
 
+// ErrFrameTooLong reports a stream frame whose lines together exceed the
+// parser's limit: the line limit and another [DefaultMaxLine].
+var ErrFrameTooLong = errors.New("occulited: event-stream frame too long")
+
+// lineOverhead is what a line counts beside its bytes: the string header a
+// kept line costs, so that many empty lines reach the limit as well.
+const lineOverhead = 16
+
 // Frame is one event-stream frame. A block that held only comments is a
 // frame too (Comments set, no fields), because the box's heartbeat is
 // such a block and a reader needs to see it.
@@ -53,7 +61,9 @@ func (f *Frame) empty() bool {
 // Parser is an incremental event-stream parser: feed it bytes in any
 // split, it emits every completed frame. Not safe for concurrent use.
 type Parser struct {
-	maxLine   int
+	maxLine int
+	// size is what the lines of the current frame count together.
+	size      int
 	line      []byte
 	skipLF    bool
 	cur       Frame
@@ -61,7 +71,10 @@ type Parser struct {
 }
 
 // NewParser returns a parser with a line limit (<= 0 means
-// [DefaultMaxLine]).
+// [DefaultMaxLine]). A whole frame, its comments included, may be longer than
+// one line by [DefaultMaxLine]: the box writes a frame's data on a single line
+// (occulited internal/literpc/sse.go:38-48 at 492a141), so the line limit bounds
+// the data and the rest is for the other fields.
 func NewParser(maxLine int) *Parser {
 	if maxLine <= 0 {
 		maxLine = DefaultMaxLine
@@ -74,10 +87,12 @@ func NewParser(maxLine int) *Parser {
 func (p *Parser) reset() {
 	p.cur = Frame{Retry: -1}
 	p.dataLines = p.dataLines[:0]
+	p.size = 0
 }
 
 // Feed parses b and calls emit for every frame it completes. An error
-// from emit stops parsing and is returned; so is [ErrLineTooLong].
+// from emit stops parsing and is returned; so are [ErrLineTooLong] and
+// [ErrFrameTooLong].
 func (p *Parser) Feed(b []byte, emit func(Frame) error) error {
 	for len(b) > 0 {
 		if p.skipLF {
@@ -125,6 +140,10 @@ func (p *Parser) processLine(line string, emit func(Frame) error) error {
 		}
 		p.reset()
 		return emit(f)
+	}
+	p.size += len(line) + lineOverhead
+	if p.size-DefaultMaxLine > p.maxLine {
+		return ErrFrameTooLong
 	}
 	if line[0] == ':' {
 		p.cur.Comments = append(p.cur.Comments, strings.TrimPrefix(line[1:], " "))

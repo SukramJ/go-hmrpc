@@ -12,6 +12,8 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   above the client's `WithResponseLimit`.
 - `occulited.ErrPathSegment` reports a value that cannot stand in a request
   path.
+- `occulited.ErrFrameTooLong` reports an event-stream frame above the limit
+  named under "Changed".
 - `hmrpc.Mux.SetBatchAnswerLimit` and `xmlrpc.WithAnswerLimit` set the limits
   named under "Changed".
 - `ccu.Config.CallbackPathSecret` puts the XML-RPC callback route on a path
@@ -35,6 +37,12 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `InsecureSkipVerify`, and follow no redirect. Another certificate is
   `ErrPairingFingerprintMismatch`, and the poll secret and the nonce are not
   sent. A box that changes its certificate during a pairing needs a new one.
+- `occulited`: an event-stream frame is limited as a whole, comments included,
+  to the line limit and another 1 MiB (2 MiB for the stream readers). A longer
+  one ends the connection with `ErrProtocol`.
+- `occulited.Backoff`: a `Retry-After` of the box counts up to `Max`, or up to
+  60 s where `Max` is shorter; `APIError.RetryAfter` still has the value the box
+  sent.
 - `cmd/hmrpc-capture` replaces a name, an address or a credential also where the
   captured body writes it with JSON or XML escapes, and checks the strings
   decoded from a fixture before it writes one.
@@ -79,6 +87,14 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- `occulited`: an error answer whose body does not end holds a stream reader, a
+  backup or a restore for at most 15 s instead of until the context ends.
+- `occulited`: a `Retry-After` too large for a `time.Duration` no longer wraps to
+  a short or a negative wait.
+- `occulited`: an event id that cannot go into a request header, or is longer
+  than 128 bytes, is refused with `ErrProtocol` instead of being kept as the
+  resume position, which failed every later connection. Such an
+  `EventsOptions.LastEventID` leads to a resync.
 - `reliability.CallOptions.Supersede` also ends older calls that wait for
   their next attempt, and a repeated call no longer cancels newer ones.
   `Caller.Purge` ends calls that wait for their next attempt too.
