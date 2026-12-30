@@ -56,7 +56,7 @@ callback that is not a `system.*` method (the id the client passed to `init`):
 
 | Call | Routing |
 | --- | --- |
-| `system.multicall` | unwrapped first: each `{methodName, params}` entry is routed by its own first parameter, so one batch may serve several routes. A sub-call that fails, an unknown id included, is answered with a fault struct in its slot and the others proceed. A void result is answered `true`, as `hmrpc.Mux` does. A malformed envelope or entry (not an array, not a struct, no `methodName`) faults the whole batch; an entry without `params` is a call without parameters. |
+| `system.multicall` | unwrapped first: each `{methodName, params}` entry is routed by its own first parameter, so one batch may serve several routes. A sub-call that fails, an unknown id included, is answered with a fault struct in its slot and the others proceed. A void result is answered `true`, as `hmrpc.Mux` does. A malformed envelope or entry (not an array, not a struct, no `methodName`) faults the whole batch; an entry without `params` is a call without parameters. An answer that grows beyond `binrpc.MaxMessageSize` faults the batch, and its remaining sub-calls do not run. Failed sub-calls are logged at warn in one record per request, with their number and the first of them. |
 | `system.listMethods`, `system.methodHelp`, `system.methodSignature` | need no id; answered from the callback method set, which is the same for every route |
 | anything else | `params[0]` must be a string naming a registered id |
 
@@ -66,6 +66,11 @@ with an id no route is registered for is answered with fault -1
 last one wrapping `ErrNoRoute` (`binrpc event: receiver: no route
 registered: <id>`). CUxD reports its events as `system.multicall` batches
 ([callback.md](./callback.md), wire facts).
+
+In log records and in these messages a method name, an id or a path longer
+than 64 bytes is cut and followed by its full length
+(`abc...(1048576 bytes)`), so neither grows with what a peer sends. Routing
+compares the full text.
 
 Registration is safe while serving. A name or id that is registered already
 is refused with `ErrRouteExists`; one handler may be registered under
@@ -115,7 +120,8 @@ socket without sending. An IPv6 host is bracketed in the URL.
 - **Connection cap.** `Config.MaxConnections` caps each listener. Accept
   waits for a free slot; a refused peer never holds one.
 - **Limits and timeouts.** `Config.RequestLimit` bounds a request on both
-  listeners. The XML-RPC listener reads headers within 5 s, a request within
+  listeners, and with it the number of sub-calls in a batch, which has no
+  limit of its own. An answer is bounded by 10 MiB on both. The XML-RPC listener reads headers within 5 s, a request within
   30 s, writes within 30 s and keeps an idle connection 60 s; BIN-RPC uses
   `Config.BINRPCIOTimeout` (default `binrpc.DefaultServerIOTimeout`) per
   read, write and idle wait, and keeps a connection open across requests.

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -325,5 +326,43 @@ func TestReceiptAbsentOutsideAReceivePath(t *testing.T) {
 	}
 	if _, ok := hmrpc.Batch(ctx); ok {
 		t.Error("Batch ok for a zero batch")
+	}
+}
+
+// TestMuxMulticallStopsAtItsAnswerLimit gives a batch room for two results
+// of 1000 bytes: the third is one too many, and the fourth does not run.
+func TestMuxMulticallStopsAtItsAnswerLimit(t *testing.T) {
+	m := hmrpc.NewMux()
+	ran := 0
+	m.Handle("text", func(context.Context, []value.Value) (value.Value, error) {
+		ran++
+		return value.String(strings.Repeat("x", 1000)), nil
+	})
+	batch := value.Array{call("text"), call("text"), call("text"), call("text")}
+	run := func(params ...value.Value) error {
+		ran = 0
+		_, err := m.ServeRPC(context.Background(), "system.multicall", params)
+		return err
+	}
+
+	m.SetBatchAnswerLimit(2500)
+	f, ok := errors.AsType[*hmrpc.Fault](run(batch))
+	if !ok || f.Code != hmrpc.FaultGeneral || !strings.Contains(f.Message, "exceeds 2500 bytes") {
+		t.Errorf("%v, want fault -1 naming the limit", f)
+	}
+	if ran != 3 {
+		t.Errorf("%d sub-calls ran, want 3", ran)
+	}
+	if err := run(batch[:2]); err != nil {
+		t.Errorf("a batch below the limit: %v", err)
+	}
+	// Each inner batch fits on its own; together they do not.
+	inner := call("system.multicall", batch[:2])
+	if err := run(value.Array{inner, inner}); err == nil || ran != 3 {
+		t.Errorf("inner batches: %v after %d sub-calls, want a fault after 3", err, ran)
+	}
+	m.SetBatchAnswerLimit(0)
+	if err := run(batch); err != nil {
+		t.Errorf("at the default limit: %v", err)
 	}
 }
