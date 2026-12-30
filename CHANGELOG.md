@@ -43,8 +43,8 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ErrPairingFingerprintMismatch`, and the poll secret and the nonce are not
   sent. A box that changes its certificate during a pairing needs a new one.
 - `occulited.Client` follows a redirect only on the same scheme, host and port,
-  and from HTTP on port 80 to HTTPS on port 443 of the same host, as the box's
-  own HTTPS redirect does. Any other redirect is the answer: an `*APIError` with
+  and from HTTP to HTTPS on the same host, as the box's own HTTPS redirect does,
+  and none that would turn a POST into a GET. Any other redirect is the answer: an `*APIError` with
   the 3xx status, or the response itself from `HTTPClient()`. The token, a
   password or a recovery key does not go to another server.
 - `occulited`: an event-stream frame is limited as a whole, comments included,

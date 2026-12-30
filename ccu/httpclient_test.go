@@ -161,8 +161,8 @@ func TestBuiltHTTPClientStaysOnTheHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = resp.Body.Close()
-	if n := loops.Load(); n != maxRedirects {
-		t.Errorf("%d requests in a redirect loop, want %d", n, maxRedirects)
+	if n := loops.Load(); n != 10 {
+		t.Errorf("%d requests in a redirect loop, want %d", n, 10)
 	}
 }
 

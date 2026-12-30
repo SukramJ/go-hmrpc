@@ -56,8 +56,6 @@ const (
 	answerBodyLimit = 16 << 20
 	// tokenFileLimit caps what [FileToken] reads: a token is 36 bytes long.
 	tokenFileLimit = 1 << 10
-	// maxRedirects bounds a chain of redirects, as net/http's own default does.
-	maxRedirects = 10
 )
 
 // Config configures a [Client].
@@ -150,50 +148,9 @@ func New(cfg Config) (*Client, error) {
 	return &Client{
 		base:   base,
 		logger: logger,
-		calls:  &http.Client{Timeout: timeout, Transport: NewTransport(callT, source), CheckRedirect: stayOnBox},
-		stream: &http.Client{Transport: NewTransport(streamT, source), CheckRedirect: stayOnBox},
+		calls:  &http.Client{Timeout: timeout, Transport: NewTransport(callT, source), CheckRedirect: httpx.StayOnHost},
+		stream: &http.Client{Transport: NewTransport(streamT, source), CheckRedirect: httpx.StayOnHost},
 	}, nil
-}
-
-// stayOnBox is the redirect rule of the client. The transport adds the token to
-// every request below net/http, which would otherwise drop it on the way to
-// another host, and a 307 repeats a body with a password or a recovery key. So
-// only a redirect to the same box is followed; any other answer is returned as
-// it is, and a call reports it as an [*APIError].
-func stayOnBox(req *http.Request, via []*http.Request) error {
-	if len(via) >= maxRedirects || !sameBox(via[len(via)-1].URL, req.URL) {
-		return http.ErrUseLastResponse
-	}
-	return nil
-}
-
-// sameBox reports whether a redirect from one URL to the other stays on the
-// box: scheme, host and port are the same, or it is the box's own redirect
-// from HTTP to HTTPS, which keeps the host (openccu-lite
-// buildroot-external/overlay/base/etc/lighttpd/conf.d/httpsredirect.conf:12-16
-// at 67ae1da08).
-func sameBox(from, to *url.URL) bool {
-	if !strings.EqualFold(from.Hostname(), to.Hostname()) {
-		return false
-	}
-	fromPort, toPort := portOf(from), portOf(to)
-	if from.Scheme == "http" && to.Scheme == "https" {
-		return fromPort == "80" && toPort == "443"
-	}
-	return from.Scheme == to.Scheme && fromPort == toPort
-}
-
-// portOf is the port of an http or https URL, the scheme's own when it names
-// none.
-func portOf(u *url.URL) string {
-	switch p := u.Port(); {
-	case p != "":
-		return p
-	case u.Scheme == "https":
-		return "443"
-	default:
-		return "80"
-	}
 }
 
 // callContext is the error context of a call to path on the box.
@@ -300,7 +257,8 @@ func (c *Client) BaseURL() string { return c.base.String() }
 // credential, the body rule, the error classification and the TLS pin.
 // The XML-RPC client for the lite-rpc proxy uses it as its HTTP client. It
 // follows a redirect only on the same host and port, or from HTTP to HTTPS on
-// the standard ports of the same host; any other redirect is the answer.
+// the same host, and none that turns a POST into a GET; any other redirect is
+// the answer.
 func (c *Client) HTTPClient() *http.Client { return c.calls }
 
 // XMLRPCURL returns the lite-rpc proxy endpoint of an interface. iface is

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 The go-hmrpc Authors.
 
-package occulited
+package httpx
 
 import (
 	"net/http"
@@ -9,9 +9,9 @@ import (
 	"testing"
 )
 
-// TestStayOnBox pins which redirect counts as the same box, the box's own one
-// from port 80 to HTTPS included, and that a chain of them ends.
-func TestStayOnBox(t *testing.T) {
+// TestStayOnHost pins which redirect stays on the host, the one from HTTP to
+// HTTPS included, that a POST does not become a GET, and that a chain ends.
+func TestStayOnHost(t *testing.T) {
 	t.Parallel()
 	const page = "/api/x"
 	for _, tc := range []struct {
@@ -24,23 +24,31 @@ func TestStayOnBox(t *testing.T) {
 		{"http://box", "https://box", true},
 		{"http://[2001:db8::1]", "https://[2001:db8::1]", true},
 		{"https://box", "http://box", false},
-		{"http://box", "https://box:8443", false},
-		{"http://box:8080", "https://box", false},
+		{"http://box", "https://box:8443", true},
+		{"http://box:8080", "https://box:8443", true},
+		{"http://box", "http://box:8080", false},
 		{"http://box", "https://box.example", false},
 		{"https://box", "https://sub.box", false},
 	} {
 		from := httptest.NewRequest(http.MethodGet, tc.from+page, http.NoBody)
 		to := httptest.NewRequest(http.MethodGet, tc.to+page, http.NoBody)
-		if got := stayOnBox(to, []*http.Request{from}) == nil; got != tc.want {
+		if got := StayOnHost(to, []*http.Request{from}) == nil; got != tc.want {
 			t.Errorf("%s to %s followed: %v, want %v", tc.from, tc.to, got, tc.want)
 		}
+	}
+	post := httptest.NewRequest(http.MethodPost, "http://box"+page, http.NoBody)
+	if StayOnHost(httptest.NewRequest(http.MethodGet, "http://box"+page, http.NoBody), []*http.Request{post}) == nil {
+		t.Error("a POST is followed as a GET")
+	}
+	if StayOnHost(post, []*http.Request{post}) != nil {
+		t.Error("a POST that stays one is not followed")
 	}
 	same := httptest.NewRequest(http.MethodGet, "http://box"+page, http.NoBody)
 	via := make([]*http.Request, maxRedirects)
 	for i := range via {
 		via[i] = same
 	}
-	if stayOnBox(same, via) == nil {
+	if StayOnHost(same, via) == nil {
 		t.Error("an endless chain of redirects is followed")
 	}
 }
