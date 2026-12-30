@@ -24,6 +24,7 @@ library: it runs a script the caller supplies.
 | `WithCredentials`, `WithHTTPClient`, `WithHost`, `WithLogger`, `WithMaxConcurrent`, `WithObserver`, `WithResponseLimit` | options; defaults `DefaultTimeout` (30 s), `DefaultMaxConcurrent` (3), `DefaultResponseLimit` (128 MiB) |
 | `Client.Call(ctx, method, params, out, ...CallOption)` | any method of the method table; injects `_session_id_`, decodes the result into `out` |
 | `RepeatAfterLostReply()` | marks one call as safe to send once more after `hmrpc.ErrReplyLost` |
+| `LimitResponse(n)` | bounds the response body of one call to `n` bytes, in place of the client's limit |
 | `Login`, `Renew`, `EnsureSession`, `Logout`, `SessionID`, `IsActivated` | the session ladder; `EnsureSession` is the one a caller reaches for |
 | `RunScript`, `RunScriptJSON`, `Substitute`, `EscapeString`, `SanitizeJSON` | ReGa scripts with safe `##NAME##` substitution |
 | typed methods (`GetDeviceDetails`, `GetAllRoomsRaw`, `GetAllFunctionsRaw`, `GetAllPrograms`, `GetAllSystemVariables`, `SetValue`, `PutParamset`, `SetLinkInfo`, …) | the namespaces in daily use; each doc names its wire method |

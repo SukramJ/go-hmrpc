@@ -12,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"math"
 	"net/http"
 	"net/url"
 	"sync"
@@ -88,7 +89,12 @@ func WithResponseLimit(n int64) Option { return func(c *config) { c.responseLimi
 // oversized or hostile body exhausting memory. It sits far above the
 // XML-RPC limit because the bulk calls (Device.listAllDetail, a bulk-value
 // ReGa script) answer for every device in one response, whose size grows with
-// the installation. An exceptionally large one can raise it with [WithResponseLimit].
+// the installation. An exceptionally large one can raise it with [WithResponseLimit],
+// and one call can have a limit of its own with [LimitResponse]. The bound is on
+// the body: the decoded answer takes several times as much, by the shape of its
+// JSON and the type it is decoded into. The captured Device.listAllDetail
+// (hmrpctest/golden/jsonrpc/api) is 432 KiB; no capture shows how large the
+// answer of a large installation is.
 const DefaultResponseLimit = 128 * 1024 * 1024
 
 // loginBackoffMultiplier is the exponential factor applied after each failed
@@ -229,11 +235,49 @@ type envelope struct {
 	ID      int            `json:"id"`
 }
 
-// response is the on-the-wire reply shape.
-type response struct {
-	Result  json.RawMessage `json:"result"`
-	Error   *wireError      `json:"error,omitempty"`
-	Version string          `json:"version,omitempty"`
+// decodeError returns the error object of the reply raw, nil when it has none.
+// The result is checked for syntax and skipped.
+func decodeError(raw []byte) (*wireError, error) {
+	var reply struct {
+		Error *wireError `json:"error"`
+	}
+	if err := json.Unmarshal(raw, &reply); err != nil {
+		return nil, err
+	}
+	return reply.Error, nil
+}
+
+// decodeResult decodes the result of the reply raw into out; a reply without a
+// result, or with null, leaves out as it is.
+//
+// A caller asks for the result only after [decodeError] found no error: the
+// error object may stand behind the result, and out must not be written for a
+// call that failed. Two passes over raw are what that costs; neither copies
+// the result, which can be nearly as large as the response limit.
+func decodeResult(raw []byte, out any) error { // out: json.Unmarshal's own parameter.
+	reply := struct {
+		Result resultInto `json:"result"`
+	}{resultInto{out: out}}
+	if err := json.Unmarshal(raw, &reply); err != nil {
+		return err
+	}
+	return reply.Result.err
+}
+
+// resultInto decodes a JSON value into out while the decoder still holds its
+// bytes, where a json.RawMessage would copy them first.
+type resultInto struct {
+	out any // the caller's pointer, as json.Unmarshal takes it
+	err error
+}
+
+// UnmarshalJSON implements json.Unmarshaler. It keeps the error of out in r.err,
+// so the decoder does not add this envelope's field name to it.
+func (r *resultInto) UnmarshalJSON(b []byte) error {
+	if !bytes.Equal(b, []byte("null")) {
+		r.err = json.Unmarshal(b, r.out)
+	}
+	return nil
 }
 
 type wireError struct {
@@ -282,19 +326,22 @@ func (c *Client) Call(ctx context.Context, method string, params Params, out any
 	span := c.observer.Start(ctx, hmrpc.Context{Protocol: hmrpc.JSONRPC, Method: method, Host: c.host, LongPoll: o.longPoll})
 	start := time.Now()
 
-	hc := c.httpClient
-	if _, bounded := ctx.Deadline(); o.longPoll && bounded && hc.Timeout > 0 {
+	w := wire{c.httpClient, c.limit}
+	if o.limit > 0 {
+		w.limit = o.limit
+	}
+	if _, bounded := ctx.Deadline(); o.longPoll && bounded && w.hc.Timeout > 0 {
 		// The deadline bounds the wait; the timeout is meant for calls the
 		// CCU answers at once.
-		poll := *hc
+		poll := *w.hc
 		poll.Timeout = 0
-		hc = &poll
+		w.hc = &poll
 	}
-	err := c.roundTrip(ctx, hc, method, params, out, true /*allowRetry*/)
+	err := c.roundTrip(ctx, w, method, params, out, true /*allowRetry*/)
 	if errors.Is(err, hmrpc.ErrReplyLost) && (o.repeatable || resendSafe(method)) {
 		c.logger.Debug("jsonrpc resend after lost reply",
 			slog.String("method", method), slog.String("err", err.Error()))
-		err = c.roundTrip(ctx, hc, method, params, out, true /*allowRetry*/)
+		err = c.roundTrip(ctx, w, method, params, out, true /*allowRetry*/)
 	}
 
 	c.observer.End(span, hmrpc.Result{
@@ -310,6 +357,7 @@ type CallOption func(*callOptions)
 type callOptions struct {
 	repeatable bool
 	longPoll   bool
+	limit      int64 // max response body bytes; 0 is the client's
 }
 
 // resendSafe reports whether the catalogue marks method as safe to send
@@ -342,13 +390,30 @@ func LongPoll() CallOption {
 	return func(o *callOptions) { o.longPoll = true }
 }
 
+// LimitResponse bounds the response body of one call to n bytes, in place of
+// the client's limit ([WithResponseLimit]). A longer answer fails the call with
+// [hmrpc.ErrClientException]. A decoded answer takes several times the memory
+// of its body, so a caller that knows how large an answer can get says so
+// here; the limit may also lie above the client's, for one bulk call. Zero or
+// less keeps the client's limit. A login the call needs is not affected.
+func LimitResponse(n int64) CallOption {
+	return func(o *callOptions) { o.limit = n }
+}
+
 // callOnce is [Client.roundTrip] with the client's own HTTP client and
 // without the retry, for the session calls.
 func (c *Client) callOnce(ctx context.Context, method string, params Params, out any) error {
-	return c.roundTrip(ctx, c.httpClient, method, params, out, false)
+	return c.roundTrip(ctx, wire{c.httpClient, c.limit}, method, params, out, false)
 }
 
-// roundTrip performs one round trip through hc. If allowRetry is true and the CCU
+// wire is what a round trip goes through: the HTTP client, and the bound on
+// the response body in bytes.
+type wire struct {
+	hc    *http.Client
+	limit int64
+}
+
+// roundTrip performs one round trip through w. If allowRetry is true and the CCU
 // answered with 401/403 or an auth-coded JSON-RPC error, a fresh Login is
 // attempted and the call is retried once.
 //
@@ -359,7 +424,7 @@ func (c *Client) callOnce(ctx context.Context, method string, params Params, out
 // Treating that fresh session as the failed one would invalidate it and
 // log it out on the CCU — killing a live session and sending every
 // concurrent caller through its own login.
-func (c *Client) roundTrip(ctx context.Context, hc *http.Client, method string, params Params, out any, allowRetry bool) error {
+func (c *Client) roundTrip(ctx context.Context, w wire, method string, params Params, out any, allowRetry bool) error {
 	merged := c.paramsWithSession(params)
 
 	body, err := json.Marshal(envelope{JSONRPC: "1.1", Method: method, Params: merged})
@@ -378,7 +443,7 @@ func (c *Client) roundTrip(ctx context.Context, hc *http.Client, method string, 
 	// reply lost after the call went out; [Client.Call] resends only the
 	// latter, and only for a call that is safe to repeat.
 	var sent sendtrack.Tracker
-	resp, err := hc.Do(sent.Trace(req))
+	resp, err := w.hc.Do(sent.Trace(req))
 	if err != nil {
 		return c.wrap(method, sent.Err(err))
 	}
@@ -387,19 +452,19 @@ func (c *Client) roundTrip(ctx context.Context, hc *http.Client, method string, 
 	// Bound the read so a spoofed or malfunctioning endpoint cannot stream
 	// a multi-gigabyte body into memory; the client timeout bounds time,
 	// not bytes.
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, c.limit+1))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, min(w.limit, math.MaxInt64-1)+1))
 	if err != nil {
 		return c.wrap(method, sent.Err(fmt.Errorf("read response: %w", err)))
 	}
-	if int64(len(raw)) > c.limit {
-		return c.wrap(method, fmt.Errorf("response exceeds limit of %d bytes: %w", c.limit, hmrpc.ErrClientException))
+	if int64(len(raw)) > w.limit {
+		return c.wrap(method, fmt.Errorf("response exceeds limit of %d bytes: %w", w.limit, hmrpc.ErrClientException))
 	}
 	// A body that is not valid UTF-8 is read as ISO-8859-1, the charset of
 	// the CCU's own strings; json.Unmarshal would replace each of its high
 	// bytes with U+FFFD. The captured answers are all valid UTF-8
 	// (hmrpctest/golden/jsonrpc).
 	if !utf8.Valid(raw) {
-		raw = []byte(latin1.Decode(raw))
+		raw = latin1.DecodeBytes(raw)
 	}
 
 	switch resp.StatusCode {
@@ -408,7 +473,7 @@ func (c *Client) roundTrip(ctx context.Context, hc *http.Client, method string, 
 	case http.StatusUnauthorized, http.StatusForbidden:
 		if allowRetry && c.cfg.username != "" {
 			if loginErr := c.reloginLocked(ctx, sessionOf(merged)); loginErr == nil {
-				return c.roundTrip(ctx, hc, method, params, out, false)
+				return c.roundTrip(ctx, w, method, params, out, false)
 			}
 		} else {
 			c.invalidateStaleSession(sessionOf(merged))
@@ -421,14 +486,14 @@ func (c *Client) roundTrip(ctx context.Context, hc *http.Client, method string, 
 		return c.wrap(method, fmt.Errorf("http %d: %w", resp.StatusCode, hmrpc.ErrClientException))
 	}
 
-	var parsed response
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &parsed); err != nil {
-			return c.wrap(method, fmt.Errorf("decode response: %w", err))
-		}
+	if len(raw) == 0 {
+		return nil
 	}
-
-	if parsed.Error != nil {
+	replyErr, err := decodeError(raw)
+	if err != nil {
+		return c.wrap(method, fmt.Errorf("decode response: %w", err))
+	}
+	if replyErr != nil {
 		// The CCU reports an invalid/expired session as HTTP 200 + error
 		// code 400 ("access denied") — indistinguishable on the wire from
 		// a privilege mismatch; some backends signal the same condition
@@ -436,20 +501,20 @@ func (c *Client) roundTrip(ctx context.Context, hc *http.Client, method string, 
 		// once for the whole family: an expired session self-heals, a
 		// genuine privilege mismatch fails again with the same code on
 		// the fresh session and propagates below.
-		if isStaleSessionCode(parsed.Error.Code) && allowRetry && c.cfg.username != "" {
+		if isStaleSessionCode(replyErr.Code) && allowRetry && c.cfg.username != "" {
 			if loginErr := c.reloginLocked(ctx, sessionOf(merged)); loginErr == nil {
-				return c.roundTrip(ctx, hc, method, params, out, false)
+				return c.roundTrip(ctx, w, method, params, out, false)
 			}
 		}
 		return c.wrap(method, &Error{
-			Code:    parsed.Error.Code,
-			Message: parsed.Error.Message,
-			Data:    parsed.Error.Data,
+			Code:    replyErr.Code,
+			Message: replyErr.Message,
+			Data:    replyErr.Data,
 		})
 	}
 
-	if out != nil && len(parsed.Result) > 0 && !bytes.Equal(parsed.Result, []byte("null")) {
-		if err := json.Unmarshal(parsed.Result, out); err != nil {
+	if out != nil {
+		if err := decodeResult(raw, out); err != nil {
 			return c.wrap(method, fmt.Errorf("decode result: %w", err))
 		}
 	}

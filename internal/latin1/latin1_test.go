@@ -30,6 +30,9 @@ func TestEncodeDecodeRoundTrip(t *testing.T) {
 	if got := latin1.Decode(b); got != s {
 		t.Fatalf("Decode = %q, want %q", got, s)
 	}
+	if got := latin1.DecodeBytes(b); string(got) != s || cap(got) > len(s)+8 {
+		t.Fatalf("DecodeBytes = %q (cap %d), want %q", got, cap(got), s)
+	}
 }
 
 func TestEncodeRefusesRunesAboveFF(t *testing.T) {

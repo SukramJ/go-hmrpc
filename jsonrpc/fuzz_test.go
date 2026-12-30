@@ -8,11 +8,11 @@ import (
 	"testing"
 )
 
-// FuzzJSONRPCResponseEnvelope fuzzes json.Unmarshal into the on-the-wire
-// response struct. Seeds include valid success responses, fault objects,
+// FuzzJSONRPCResponseEnvelope fuzzes the two passes over a reply, for the
+// error object and for the result. Seeds include valid success responses, fault objects,
 // large numbers, null results, and arrays as the result field. The fuzz
-// body asserts that no panic occurs; errors from json.Unmarshal and any
-// subsequent processing are acceptable.
+// body asserts that no panic occurs; errors are acceptable in either pass (a
+// number no float64 can hold fails only the second).
 func FuzzJSONRPCResponseEnvelope(f *testing.F) {
 	// Positive corpus — well-formed response envelopes.
 	f.Add([]byte(`{"result":"ok","error":null}`))
@@ -47,21 +47,11 @@ func FuzzJSONRPCResponseEnvelope(f *testing.F) {
 			}
 		}()
 
-		var resp response
-		if err := json.Unmarshal(data, &resp); err != nil {
+		if _, err := decodeError(data); err != nil {
 			return // parse errors are acceptable; panics are not
 		}
-
-		// Inspect the decoded fields to exercise any lazy-decode paths.
-		_ = resp.Version
-		if resp.Error != nil {
-			_ = resp.Error.Code
-			_ = resp.Error.Message
-			_ = resp.Error.Data
-		}
-		// resp.Result is json.RawMessage — a secondary Unmarshal would be
-		// application-specific; we only test the envelope layer here.
-		_ = resp.Result
+		var out any
+		_ = decodeResult(data, &out)
 	})
 }
 

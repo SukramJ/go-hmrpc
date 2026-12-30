@@ -8,6 +8,10 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `jsonrpc.LimitResponse` bounds the response body of one `Call`, below or
+  above the client's `WithResponseLimit`.
+- `occulited.ErrPathSegment` reports a value that cannot stand in a request
+  path.
 - `hmrpc.Mux.SetBatchAnswerLimit` and `xmlrpc.WithAnswerLimit` set the limits
   named under "Changed".
 - `ccu.Config.CallbackPathSecret` puts the XML-RPC callback route on a path
@@ -18,6 +22,25 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- `jsonrpc.Client.Call` decodes the result from the received body instead of
+  from a copy of it, and converts an ISO-8859-1 body in one step: a call
+  allocates one body less, two less for ISO-8859-1.
+- The methods of `occulited.Client` that put a ref, an enum, a node path, a
+  notice id, a pairing id or an interface name into a request path refuse a
+  value that is empty or has an empty, `.` or `..` part between slashes, with
+  `ErrPathSegment` and without a request. `XMLRPCURL` returns `""` for such a
+  name.
+- `occulited.Client.PollPairing` and `CancelPairing` talk over TLS only to the
+  certificate `StartPairing` saw (`Pairing.Fingerprint`), also with
+  `InsecureSkipVerify`, and follow no redirect. Another certificate is
+  `ErrPairingFingerprintMismatch`, and the poll secret and the nonce are not
+  sent. A box that changes its certificate during a pairing needs a new one.
+- `cmd/hmrpc-capture` replaces a name, an address or a credential also where the
+  captured body writes it with JSON or XML escapes, and checks the strings
+  decoded from a fixture before it writes one.
+- The golden `Device.listAllDetail` answer in `hmrpctest` has other pseudonyms
+  for the eleven channel names with a slash; its structure and length are the
+  same.
 - A method name, an interface id or a path a peer sent is shortened to 64
   bytes, with its full length behind it (`abc...(1048576 bytes)`), in the log
   records of the `receiver`, `xmlrpc` and `binrpc` servers and in the fault

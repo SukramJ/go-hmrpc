@@ -84,9 +84,11 @@ func (m *Mapper) pseudonym(s string) string {
 	return string(out)
 }
 
-// Apply replaces every recorded original in raw, in its UTF-8 form and,
-// where that differs, in its ISO-8859-1 form. Longer originals go first, so
-// an address is replaced before a shorter original it contains.
+// Apply replaces every recorded original in raw, in its UTF-8 form, in its
+// ISO-8859-1 form where that differs, and in every form with JSON or XML
+// escapes. An escape stays where the replacement keeps its character. Longer
+// originals go first, so an address is replaced before a shorter original it
+// contains.
 func (m *Mapper) Apply(raw []byte) []byte {
 	keys := make([]string, 0, len(m.names))
 	for k := range m.names {
@@ -101,16 +103,19 @@ func (m *Mapper) Apply(raw []byte) []byte {
 		}
 		return 1
 	})
-	out := raw
+	out, escapes := raw, hasEscapes(raw)
 	for _, k := range keys {
 		for _, f := range forms(k, m.names[k]) {
 			out = bytes.ReplaceAll(out, f[0], f[1])
+		}
+		if escapes {
+			out = replaceEscaped(out, k, m.names[k])
 		}
 	}
 	return out
 }
 
-// forms returns the (original, pseudonym) byte pairs to replace: UTF-8,
+// forms returns the (original, pseudonym) byte pairs without escapes: UTF-8,
 // and ISO-8859-1 when the original has a non-ASCII rune that encoding can
 // carry.
 func forms(orig, pseudo string) [][2][]byte {
@@ -123,15 +128,18 @@ func forms(orig, pseudo string) [][2][]byte {
 	return out
 }
 
-// Leaks returns the originals still present in raw, in either encoding.
+// Leaks returns the originals still present in raw, in any form [Mapper.Apply]
+// replaces.
 func (m *Mapper) Leaks(raw []byte) []string {
 	var out []string
+	escapes := hasEscapes(raw)
 	for k, p := range m.names {
-		for _, f := range forms(k, p) {
-			if bytes.Contains(raw, f[0]) {
-				out = append(out, k)
-				break
-			}
+		found := slices.ContainsFunc(forms(k, p), func(f [2][]byte) bool { return bytes.Contains(raw, f[0]) })
+		if !found && escapes {
+			_, _, found = findEscaped(raw, k)
+		}
+		if found {
+			out = append(out, k)
 		}
 	}
 	slices.Sort(out)
