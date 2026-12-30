@@ -84,6 +84,9 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `ccu`: a panic in a hook, in the watcher, or, on an openccu-lite
   connection, in the handler or `Lite.TypeValue` is logged with its stack
   instead of ending the process; a hook is reported as `HookFailed`.
+- `ccu`: an interface that is lost because the CCU's interface list dropped it
+  is lost once, not at every check, until the CCU lists it again. An empty
+  list is ignored.
 - `ccu`: `New` logs a warning for an interface with an `http://` URL when both
   `TLS` and `Credentials` are set.
 

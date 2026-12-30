@@ -168,7 +168,10 @@ or `removed` (occulited `internal/rpcsub/rpcsub.go:433-479` at
 
    Connection-wide: with credentials, JSON-RPC `Interface.listInterfaces`;
    a connected interface the CCU listed before and no longer lists is lost,
-   a failing probe is only logged. The answer is the WebUI's
+   once; it is judged again only after the CCU has listed it again. A failing
+   probe is only logged, and an empty list is ignored: the CCU answers one,
+   without an error, when it cannot read its interface file (OpenCCU-Base
+   `www/api/eq3/ipc.tcl:25-71`, `www/api/eq3/common.tcl:59-69`). The answer is the WebUI's
    `INTERFACE_LIST` (OpenCCU-Base
    `www/api/methods/interface/listinterfaces.tcl:18-30`), which need not
    name every process a consumer registers with; one it never named is not

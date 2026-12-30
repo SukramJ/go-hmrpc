@@ -509,6 +509,14 @@ func (c *Connection) probes(ctx context.Context) {
 // www/api/methods/interface/listinterfaces.tcl:18-30), which need not name
 // every process a consumer registers with; one it never named is not
 // judged by it.
+//
+// An empty list judges nothing: the CCU answers one, without an error, when
+// it cannot read its interface file (OpenCCU-Base www/api/eq3/ipc.tcl:25-71,
+// www/api/eq3/common.tcl:59-69), which says nothing about a process.
+//
+// An interface lost this way counts as never listed until the CCU lists it
+// again: a process that takes a new registration is there, and would
+// otherwise be dropped again at every check.
 func (c *Connection) checkInterfaceList(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, c.pol.CallTimeout)
 	defer cancel()
@@ -519,6 +527,10 @@ func (c *Connection) checkInterfaceList(ctx context.Context) {
 		}
 		return
 	}
+	if len(entries) == 0 {
+		c.log.Debug("interface list probe: empty list ignored")
+		return
+	}
 	listed := make(map[string]struct{}, len(entries))
 	for _, e := range entries {
 		listed[strings.ToLower(e.Address)] = struct{}{}
@@ -526,12 +538,12 @@ func (c *Connection) checkInterfaceList(ctx context.Context) {
 	for _, ic := range c.ifaces() {
 		_, ok := listed[strings.ToLower(ic.name)]
 		ic.mu.Lock()
-		gone := !ok && ic.listed
-		if ok {
-			ic.listed = true
+		gone := !ok && ic.listed && ic.state == StateConnected
+		if ok || gone {
+			ic.listed = ok
 		}
 		ic.mu.Unlock()
-		if gone && ic.State() == StateConnected {
+		if gone {
 			ic.signal(loss{cause: CauseNotListed, reason: "interface no longer in the CCU's interface list"})
 		}
 	}

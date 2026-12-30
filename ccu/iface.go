@@ -54,7 +54,8 @@ type iface struct {
 	// accepted it although the call was cut short, so Close deinits it too.
 	pendingURL string
 	// listed is set once the CCU's interface list has named the
-	// interface; only an interface that was listed can go missing.
+	// interface, and cleared when the interface is lost for missing in it;
+	// only an interface that was listed can go missing.
 	listed       bool
 	lastCallback time.Time
 	// lite is the event stream's latest verdict on the interface, and
