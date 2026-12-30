@@ -6,7 +6,6 @@ package occulited
 import (
 	"context"
 	"net/http"
-	"net/url"
 )
 
 // Add-on notices, which the box's Status page shows. The calls below take
@@ -84,12 +83,16 @@ func (c *Client) AddonNotices(ctx context.Context, controlToken string) (NoticeL
 // keeps a replaced notice's first posting time and an administrator's
 // silence of it.
 func (c *Client) PutAddonNotice(ctx context.Context, controlToken string, n Notice) error {
+	path, err := route(noticesBase, n.ID)
+	if err != nil {
+		return err
+	}
 	raw, err := marshal(noticeWrite{Severity: n.Severity, Title: n.Title, Text: n.Text, Link: n.Link})
 	if err != nil {
 		return err
 	}
 	ctx, r := controlRequest(ctx, controlToken, request{
-		method: http.MethodPut, path: noticesBase + "/" + url.PathEscape(n.ID), body: raw,
+		method: http.MethodPut, path: path, body: raw,
 	})
 	_, err = call[Notice](ctx, c, r)
 	return err
@@ -98,12 +101,16 @@ func (c *Client) PutAddonNotice(ctx context.Context, controlToken string, n Noti
 // DeleteAddonNotice clears the notice id. Clearing one the add-on does
 // not hold is an [*APIError] with status 404.
 func (c *Client) DeleteAddonNotice(ctx context.Context, controlToken, id string) error {
+	path, err := route(noticesBase, id)
+	if err != nil {
+		return err
+	}
 	raw, err := marshal(emptyBody{})
 	if err != nil {
 		return err
 	}
 	ctx, r := controlRequest(ctx, controlToken, request{
-		method: http.MethodDelete, path: noticesBase + "/" + url.PathEscape(id), body: raw,
+		method: http.MethodDelete, path: path, body: raw,
 	})
 	resp, err := c.send(ctx, c.calls, r)
 	if err != nil {

@@ -6,12 +6,14 @@ package xmlrpc
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
 
 	hmrpc "sukramj.dev/go-hmrpc"
+	"sukramj.dev/go-hmrpc/internal/clip"
 	"sukramj.dev/go-hmrpc/value"
 )
 
@@ -27,6 +29,7 @@ type Server struct {
 	h      hmrpc.Handler
 	logger *slog.Logger
 	limit  int64
+	answer int64
 	refs   bool
 }
 
@@ -35,12 +38,18 @@ type ServerOption func(*Server)
 
 // WithLogger sets the logger for request-level diagnostics (decode
 // failures, faults, write errors), all at debug level except a response
-// that cannot be encoded. The default discards everything.
+// that cannot be encoded or is larger than the limit. The default discards everything.
 func WithLogger(l *slog.Logger) ServerOption { return func(s *Server) { s.logger = l } }
 
 // WithRequestLimit bounds the request body in bytes; a larger request is
 // answered with HTTP 400. The default is [DefaultRequestLimit].
 func WithRequestLimit(n int64) ServerOption { return func(s *Server) { s.limit = n } }
+
+// WithAnswerLimit bounds the response document in bytes. The server stops
+// encoding at the limit and answers a fault ([hmrpc.FaultGeneral]) instead.
+// The default, also for zero or less, is [DefaultResponseLimit], the largest
+// response a [Client] accepts unless told otherwise.
+func WithAnswerLimit(n int64) ServerOption { return func(s *Server) { s.answer = n } }
 
 // WithResponseCharacterReferences makes the server write a rune outside
 // ISO-8859-1 as an XML numeric character reference (&#8364;) instead of
@@ -60,6 +69,9 @@ func NewServer(h hmrpc.Handler, opts ...ServerOption) *Server {
 	if s.limit <= 0 {
 		s.limit = DefaultRequestLimit
 	}
+	if s.answer <= 0 {
+		s.answer = DefaultResponseLimit
+	}
 	return s
 }
 
@@ -78,8 +90,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	call, err := DecodeCall(bytes.NewReader(raw))
 	if err != nil {
-		s.logger.Debug("xmlrpc: decode request", slog.String("remote", r.RemoteAddr), slog.Any("err", err))
-		http.Error(w, "decode request failed: "+err.Error(), http.StatusBadRequest)
+		// The answer is a fixed text: the error quotes the request, and the
+		// detail belongs in the log.
+		s.logger.Debug("xmlrpc: decode request", slog.String("remote", r.RemoteAddr),
+			slog.String("err", clip.Message(err.Error())))
+		http.Error(w, "decode request failed", http.StatusBadRequest)
 		return
 	}
 	result, err := s.h.ServeRPC(r.Context(), call.Method, call.Params)
@@ -90,17 +105,23 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	resp := &MethodResponse{}
 	if err != nil {
 		resp.Fault = hmrpc.FaultFrom(err)
-		s.logger.Debug("xmlrpc: fault", slog.String("method", call.Method),
-			slog.Int("code", int(resp.Fault.Code)), slog.String("message", resp.Fault.Message))
+		s.logger.Debug("xmlrpc: fault", slog.String("method", clip.Name(call.Method)),
+			slog.Int("code", int(resp.Fault.Code)), slog.String("message", clip.Message(resp.Fault.Message)))
 	} else {
 		if result == nil {
 			result = value.Nil{}
 		}
 		resp.Params = []value.Value{result}
 	}
-	var body bytes.Buffer
-	if err := encodeResponse(&body, resp, s.refs); err != nil {
-		s.logger.Error("xmlrpc: encode response", slog.String("method", call.Method), slog.Any("err", err))
+	body, err := s.encode(resp, s.answer)
+	if errors.Is(err, errAnswerTooLarge) {
+		s.logger.Warn("xmlrpc: answer above the limit", slog.String("method", clip.Name(call.Method)), slog.Int64("limit", s.answer))
+		body, err = s.encode(&MethodResponse{Fault: &hmrpc.Fault{
+			Code: hmrpc.FaultGeneral, Message: fmt.Sprintf("answer exceeds %d bytes", s.answer),
+		}}, DefaultResponseLimit)
+	}
+	if err != nil {
+		s.logger.Error("xmlrpc: encode response", slog.String("method", clip.Name(call.Method)), slog.Any("err", err))
 		http.Error(w, "encode response failed", http.StatusInternalServerError)
 		return
 	}
@@ -118,13 +139,39 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// errAnswerTooLarge ends the encoding of a response above the answer limit.
+var errAnswerTooLarge = errors.New("xmlrpc: answer above the limit")
+
+// encode returns the response document, or [errAnswerTooLarge] as soon as it
+// has grown beyond limit bytes.
+func (s *Server) encode(resp *MethodResponse, limit int64) (*bytes.Buffer, error) {
+	w := &limitedBuffer{limit: limit}
+	if err := encodeResponse(w, resp, s.refs); err != nil {
+		return nil, err
+	}
+	return &w.buf, nil
+}
+
+// limitedBuffer is a buffer that refuses to grow beyond limit bytes.
+type limitedBuffer struct {
+	buf   bytes.Buffer
+	limit int64
+}
+
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	if int64(b.buf.Len())+int64(len(p)) > b.limit {
+		return 0, errAnswerTooLarge
+	}
+	return b.buf.Write(p)
+}
+
 // dropConnection closes the connection under w without writing a response,
 // for a handler that returned [hmrpc.ErrDropConnection]. A connection that
 // cannot be taken over (HTTP/2) has its stream reset through
 // [http.ErrAbortHandler], the abort net/http provides for this, which it
 // neither logs nor answers.
 func (s *Server) dropConnection(w http.ResponseWriter, method string) {
-	s.logger.Debug("xmlrpc: dropping connection", slog.String("method", method))
+	s.logger.Debug("xmlrpc: dropping connection", slog.String("method", clip.Name(method)))
 	conn, _, err := http.NewResponseController(w).Hijack()
 	if err != nil {
 		panic(http.ErrAbortHandler)

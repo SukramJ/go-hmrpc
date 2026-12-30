@@ -11,6 +11,7 @@ import (
 	"io"
 
 	hmrpc "sukramj.dev/go-hmrpc"
+	"sukramj.dev/go-hmrpc/internal/clip"
 	"sukramj.dev/go-hmrpc/internal/latin1"
 	"sukramj.dev/go-hmrpc/value"
 )
@@ -138,7 +139,7 @@ func decodeCall(r io.Reader) (*MethodCall, error) {
 
 	var out MethodCall
 	for {
-		tok, err := dec.Token()
+		tok, err := nextToken(dec)
 		if err != nil {
 			return nil, fmt.Errorf("xmlrpc: decode methodCall: %w", err)
 		}
@@ -157,11 +158,11 @@ func decodeCall(r io.Reader) (*MethodCall, error) {
 					return nil, err
 				}
 			default:
-				return nil, fmt.Errorf("xmlrpc: methodCall: unexpected <%s>", t.Name.Local)
+				return nil, fmt.Errorf("xmlrpc: methodCall: unexpected <%s>", clip.Name(t.Name.Local))
 			}
 		case xml.EndElement:
 			if t.Name.Local != start.Name.Local {
-				return nil, fmt.Errorf("xmlrpc: methodCall: unexpected </%s>", t.Name.Local)
+				return nil, fmt.Errorf("xmlrpc: methodCall: unexpected </%s>", clip.Name(t.Name.Local))
 			}
 			if out.Method == "" {
 				return nil, errors.New("xmlrpc: methodCall missing <methodName>")
@@ -199,7 +200,7 @@ func decodeResponse(r io.Reader) (*MethodResponse, error) {
 
 	var out MethodResponse
 	for {
-		tok, err := dec.Token()
+		tok, err := nextToken(dec)
 		if err != nil {
 			return nil, fmt.Errorf("xmlrpc: decode methodResponse: %w", err)
 		}
@@ -217,11 +218,11 @@ func decodeResponse(r io.Reader) (*MethodResponse, error) {
 					return nil, err
 				}
 			default:
-				return nil, fmt.Errorf("xmlrpc: methodResponse: unexpected <%s>", t.Name.Local)
+				return nil, fmt.Errorf("xmlrpc: methodResponse: unexpected <%s>", clip.Name(t.Name.Local))
 			}
 		case xml.EndElement:
 			if t.Name.Local != start.Name.Local {
-				return nil, fmt.Errorf("xmlrpc: methodResponse: unexpected </%s>", t.Name.Local)
+				return nil, fmt.Errorf("xmlrpc: methodResponse: unexpected </%s>", clip.Name(t.Name.Local))
 			}
 			return &out, nil
 		}
@@ -289,20 +290,20 @@ func newDecoder(r io.Reader) *xml.Decoder {
 // matches expected. Anything but whitespace/comments/prolog raises.
 func findStart(d *xml.Decoder, expected string) (xml.StartElement, error) {
 	for {
-		tok, err := d.Token()
+		tok, err := nextToken(d)
 		if err != nil {
 			return xml.StartElement{}, fmt.Errorf("xmlrpc: find <%s>: %w", expected, err)
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
 			if t.Name.Local != expected {
-				return xml.StartElement{}, fmt.Errorf("xmlrpc: expected <%s>, got <%s>", expected, t.Name.Local)
+				return xml.StartElement{}, fmt.Errorf("xmlrpc: expected <%s>, got <%s>", expected, clip.Name(t.Name.Local))
 			}
 			return t, nil
 		case xml.CharData, xml.Comment, xml.ProcInst, xml.Directive:
 			// ignore
 		case xml.EndElement:
-			return xml.StartElement{}, fmt.Errorf("xmlrpc: unexpected </%s> while looking for <%s>", t.Name.Local, expected)
+			return xml.StartElement{}, fmt.Errorf("xmlrpc: unexpected </%s> while looking for <%s>", clip.Name(t.Name.Local), expected)
 		}
 	}
 }
@@ -335,14 +336,14 @@ func encodeParams(e *xml.Encoder, params []value.Value) error {
 func decodeParams(d *xml.Decoder, start xml.StartElement) ([]value.Value, error) {
 	var out []value.Value
 	for {
-		tok, err := d.Token()
+		tok, err := nextToken(d)
 		if err != nil {
 			return nil, fmt.Errorf("xmlrpc: decode params: %w", err)
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
 			if t.Name.Local != "param" {
-				return nil, fmt.Errorf("xmlrpc: params: unexpected <%s>", t.Name.Local)
+				return nil, fmt.Errorf("xmlrpc: params: unexpected <%s>", clip.Name(t.Name.Local))
 			}
 			v, err := decodeParam(d)
 			if err != nil {
@@ -351,7 +352,7 @@ func decodeParams(d *xml.Decoder, start xml.StartElement) ([]value.Value, error)
 			out = append(out, v)
 		case xml.EndElement:
 			if t.Name.Local != start.Name.Local {
-				return nil, fmt.Errorf("xmlrpc: params: unexpected </%s>", t.Name.Local)
+				return nil, fmt.Errorf("xmlrpc: params: unexpected </%s>", clip.Name(t.Name.Local))
 			}
 			return out, nil
 		}
@@ -360,14 +361,14 @@ func decodeParams(d *xml.Decoder, start xml.StartElement) ([]value.Value, error)
 
 func decodeParam(d *xml.Decoder) (value.Value, error) {
 	for {
-		tok, err := d.Token()
+		tok, err := nextToken(d)
 		if err != nil {
 			return nil, fmt.Errorf("xmlrpc: decode param: %w", err)
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
 			if t.Name.Local != "value" {
-				return nil, fmt.Errorf("xmlrpc: param: unexpected <%s>", t.Name.Local)
+				return nil, fmt.Errorf("xmlrpc: param: unexpected <%s>", clip.Name(t.Name.Local))
 			}
 			v, err := DecodeValue(d, t)
 			if err != nil {
@@ -405,14 +406,14 @@ func encodeFault(e *xml.Encoder, f *hmrpc.Fault) error {
 
 func decodeFault(d *xml.Decoder, start xml.StartElement) (*hmrpc.Fault, error) {
 	for {
-		tok, err := d.Token()
+		tok, err := nextToken(d)
 		if err != nil {
 			return nil, fmt.Errorf("xmlrpc: decode fault: %w", err)
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
 			if t.Name.Local != "value" {
-				return nil, fmt.Errorf("xmlrpc: fault: unexpected <%s>", t.Name.Local)
+				return nil, fmt.Errorf("xmlrpc: fault: unexpected <%s>", clip.Name(t.Name.Local))
 			}
 			v, err := DecodeValue(d, t)
 			if err != nil {

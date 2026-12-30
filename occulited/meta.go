@@ -168,21 +168,6 @@ func (p NodePatch) MarshalJSON() ([]byte, error) {
 	return json.Marshal(w)
 }
 
-// EscapeRef escapes a ref for a URL path; the box wants ":" encoded too
-// ("BidCos-RF.JEQ0230153%3A1").
-func EscapeRef(ref string) string {
-	return strings.ReplaceAll(url.PathEscape(ref), ":", "%3A")
-}
-
-// escapeNodePath escapes every segment of a node path.
-func escapeNodePath(p string) string {
-	segs := strings.Split(p, "/")
-	for i, s := range segs {
-		segs[i] = url.PathEscape(s)
-	}
-	return strings.Join(segs, "/")
-}
-
 const metaBase = "/api/meta/v1"
 
 // Snapshot reads the whole store.
@@ -205,7 +190,11 @@ func (c *Client) Objects(ctx context.Context, oq ObjectsQuery) (ObjectsPage, err
 // Object reads one object; an unknown ref is an *APIError with code
 // unknown-object (404).
 func (c *Client) Object(ctx context.Context, ref string) (ObjectAnswer, error) {
-	return get[ObjectAnswer](ctx, c, metaBase+"/objects/"+EscapeRef(ref), nil)
+	path, err := objectRoute(ref)
+	if err != nil {
+		return ObjectAnswer{}, err
+	}
+	return get[ObjectAnswer](ctx, c, path, nil)
 }
 
 // Enums reads every enum.
@@ -215,22 +204,38 @@ func (c *Client) Enums(ctx context.Context) (EnumsAnswer, error) {
 
 // EnumTree reads one enum's tree.
 func (c *Client) EnumTree(ctx context.Context, enum string) (TreeAnswer, error) {
-	return get[TreeAnswer](ctx, c, metaBase+"/enums/"+url.PathEscape(enum)+"/tree", nil)
+	path, err := enumRoute(enum)
+	if err != nil {
+		return TreeAnswer{}, err
+	}
+	return get[TreeAnswer](ctx, c, path+"/tree", nil)
 }
 
 // PutObject replaces an object.
 func (c *Client) PutObject(ctx context.Context, ref string, w ObjectWrite, o WriteOptions) (Mutation, error) {
-	return mutate(ctx, c, http.MethodPut, metaBase+"/objects/"+EscapeRef(ref), nil, w, o)
+	path, err := objectRoute(ref)
+	if err != nil {
+		return Mutation{}, err
+	}
+	return mutate(ctx, c, http.MethodPut, path, nil, w, o)
 }
 
 // PatchObject changes an object (creating it when the patch has a name).
 func (c *Client) PatchObject(ctx context.Context, ref string, p ObjectPatch, o WriteOptions) (Mutation, error) {
-	return mutate(ctx, c, http.MethodPatch, metaBase+"/objects/"+EscapeRef(ref), nil, p, o)
+	path, err := objectRoute(ref)
+	if err != nil {
+		return Mutation{}, err
+	}
+	return mutate(ctx, c, http.MethodPatch, path, nil, p, o)
 }
 
 // DeleteObject removes an object.
 func (c *Client) DeleteObject(ctx context.Context, ref string, o WriteOptions) (Mutation, error) {
-	return mutate(ctx, c, http.MethodDelete, metaBase+"/objects/"+EscapeRef(ref), nil, emptyBody{}, o)
+	path, err := objectRoute(ref)
+	if err != nil {
+		return Mutation{}, err
+	}
+	return mutate(ctx, c, http.MethodDelete, path, nil, emptyBody{}, o)
 }
 
 // Bulk applies sets and deletes under one revision.
@@ -256,31 +261,50 @@ func (c *Client) CreateEnum(ctx context.Context, id string, name map[string]stri
 
 // PatchEnum renames an enum.
 func (c *Client) PatchEnum(ctx context.Context, id string, name map[string]string, o WriteOptions) (Mutation, error) {
-	return mutate(ctx, c, http.MethodPatch, metaBase+"/enums/"+url.PathEscape(id), nil, enumPatch{Name: name}, o)
+	path, err := enumRoute(id)
+	if err != nil {
+		return Mutation{}, err
+	}
+	return mutate(ctx, c, http.MethodPatch, path, nil, enumPatch{Name: name}, o)
 }
 
 // DeleteEnum removes an enum; detach strips its paths from member
 // objects instead of refusing with has-members.
 func (c *Client) DeleteEnum(ctx context.Context, id string, detach bool, o WriteOptions) (Mutation, error) {
-	return mutate(ctx, c, http.MethodDelete, metaBase+"/enums/"+url.PathEscape(id), detachQuery(detach), emptyBody{}, o)
+	path, err := enumRoute(id)
+	if err != nil {
+		return Mutation{}, err
+	}
+	return mutate(ctx, c, http.MethodDelete, path, detachQuery(detach), emptyBody{}, o)
 }
 
 // CreateNode adds a node to an enum.
 func (c *Client) CreateNode(ctx context.Context, enum string, n NodeCreate, o WriteOptions) (Mutation, error) {
-	return mutate(ctx, c, http.MethodPost, metaBase+"/enums/"+url.PathEscape(enum)+"/nodes", nil, n, o)
+	path, err := enumRoute(enum)
+	if err != nil {
+		return Mutation{}, err
+	}
+	return mutate(ctx, c, http.MethodPost, path+"/nodes", nil, n, o)
 }
 
 // PatchNode changes or moves the node at path (relative to the enum).
 func (c *Client) PatchNode(ctx context.Context, enum, path string, p NodePatch, o WriteOptions) (Mutation, error) {
-	return mutate(ctx, c, http.MethodPatch, metaBase+"/enums/"+url.PathEscape(enum)+"/nodes/"+escapeNodePath(path), nil, p, o)
+	path, err := nodeRoute(enum, path)
+	if err != nil {
+		return Mutation{}, err
+	}
+	return mutate(ctx, c, http.MethodPatch, path, nil, p, o)
 }
 
 // DeleteNode removes the node at path and its subtree; detach strips
 // the subtree's paths from member objects instead of refusing with
 // has-members.
 func (c *Client) DeleteNode(ctx context.Context, enum, path string, detach bool, o WriteOptions) (Mutation, error) {
-	return mutate(ctx, c, http.MethodDelete, metaBase+"/enums/"+url.PathEscape(enum)+"/nodes/"+escapeNodePath(path),
-		detachQuery(detach), emptyBody{}, o)
+	path, err := nodeRoute(enum, path)
+	if err != nil {
+		return Mutation{}, err
+	}
+	return mutate(ctx, c, http.MethodDelete, path, detachQuery(detach), emptyBody{}, o)
 }
 
 func detachQuery(detach bool) url.Values {

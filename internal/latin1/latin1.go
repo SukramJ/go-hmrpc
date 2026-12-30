@@ -78,6 +78,21 @@ func Decode(b []byte) string {
 	return sb.String()
 }
 
+// DecodeBytes is [Decode] into a byte slice, allocated once at its final size.
+func DecodeBytes(b []byte) []byte {
+	n := len(b)
+	for _, c := range b {
+		if c >= utf8.RuneSelf {
+			n++ // U+0080 to U+00FF take two bytes
+		}
+	}
+	out := make([]byte, 0, n)
+	for _, c := range b {
+		out = utf8.AppendRune(out, rune(c))
+	}
+	return out
+}
+
 // Writer encodes the UTF-8 written to it as ISO-8859-1 on the underlying
 // writer. A rune split across two Write calls is carried over. A rune
 // without an ISO-8859-1 form fails the Write with

@@ -18,6 +18,13 @@ import (
 	hmrpc "sukramj.dev/go-hmrpc"
 )
 
+// response is a reply as the fake CCU writes it.
+type response struct {
+	Result  json.RawMessage `json:"result"`
+	Error   *wireError      `json:"error,omitempty"`
+	Version string          `json:"version,omitempty"`
+}
+
 // newTestServer spins up an httptest server whose handler is driven by
 // route (a map method→handler). Requests are decoded into envelope{}.
 func newTestServer(t *testing.T, route map[string]func(envelope) any) *httptest.Server {
