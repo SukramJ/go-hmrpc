@@ -73,15 +73,35 @@ type Breaker struct {
 	cfg BreakerConfig
 	now func() time.Time
 
-	mu            sync.Mutex
-	state         State
-	failures      int
-	halfOpenOK    int
-	openedAt      time.Time
-	probeInFlight bool
-	listeners     []StateListener
-	wakers        []chan struct{}
-	stats         BreakerStats
+	mu         sync.Mutex
+	state      State
+	failures   int
+	halfOpenOK int
+	openedAt   time.Time
+	// probe is the call that holds the probe slot; nil when it is free.
+	probe     *probe
+	listeners []StateListener
+	wakers    []chan struct{}
+	stats     BreakerStats
+}
+
+// probe is a call let through a breaker that is not closed.
+type probe struct {
+	b *Breaker
+	// waiting is set between two attempts: the call then has nothing on the
+	// wire. Guarded by the breaker's mu.
+	waiting bool
+}
+
+// setWaiting says whether the probe is between two attempts; a nil probe is
+// an ordinary call through a closed breaker.
+func (p *probe) setWaiting(w bool) {
+	if p == nil {
+		return
+	}
+	p.b.mu.Lock()
+	p.waiting = w
+	p.b.mu.Unlock()
 }
 
 // NewBreaker returns a closed breaker. A zero field of cfg takes the value
@@ -141,49 +161,73 @@ func (b *Breaker) Stats() BreakerStats {
 // shares the single probe slot with half-open; its outcome is recorded, but
 // its success does not close an open breaker, because one answer is not the
 // recovery the open timeout waits for.
+//
+// fn holds the slot until it returns. Inside a [Caller] a probe that waits
+// for its next attempt does not keep a critical call out: nothing is on the
+// wire then, and the wait can take minutes. A panic in fn frees the slot and
+// counts neither as a success nor as a failure.
 func (b *Breaker) Do(ctx context.Context, prio Priority, fn func(ctx context.Context) error) error {
+	return b.do(ctx, prio, func(ctx context.Context, _ *probe) error { return fn(ctx) })
+}
+
+// do is [Breaker.Do] for a caller that repeats: fn gets the slot it holds,
+// nil when the breaker is closed, to say when it waits.
+func (b *Breaker) do(ctx context.Context, prio Priority, fn func(ctx context.Context, p *probe) error) error {
 	b.mu.Lock()
 	// The lazy open → half-open change is published before fn runs, so a
 	// probe that fails at once cannot publish half-open → open first.
 	n := b.refreshLocked()
 	b.stats.Requests++
-	probe := false
+	taken := b.probe != nil && (prio != PriorityCritical || !b.probe.waiting)
+	var p *probe
 	switch b.state {
 	case StateOpen:
-		if prio != PriorityCritical || b.probeInFlight {
+		if prio != PriorityCritical || taken {
 			b.stats.Rejected++
 			b.mu.Unlock()
 			n.publish()
 			return ErrCircuitOpen
 		}
-		probe = true
+		p = &probe{b: b}
 	case StateHalfOpen:
-		if b.probeInFlight {
+		if taken {
 			b.stats.Rejected++
 			b.mu.Unlock()
 			n.publish()
 			return ErrCircuitOpen
 		}
-		probe = true
+		p = &probe{b: b}
 	case StateClosed:
 	}
-	if probe {
-		b.probeInFlight = true
+	if p != nil {
+		b.probe = p
 	}
 	b.mu.Unlock()
 	n.publish()
 
-	err := fn(ctx)
-	b.record(ctx, err, probe)
+	defer b.release(p) // for a panic; record frees the slot otherwise
+	err := fn(ctx, p)
+	b.record(ctx, err, p)
 	return err
 }
 
-// record moves the state machine by the outcome of one call.
-func (b *Breaker) record(ctx context.Context, err error, probe bool) {
+// release frees the probe slot if p still holds it.
+func (b *Breaker) release(p *probe) {
 	b.mu.Lock()
-	if probe {
-		b.probeInFlight = false
+	b.releaseLocked(p)
+	b.mu.Unlock()
+}
+
+func (b *Breaker) releaseLocked(p *probe) {
+	if p != nil && b.probe == p {
+		b.probe = nil
 	}
+}
+
+// record moves the state machine by the outcome of one call.
+func (b *Breaker) record(ctx context.Context, err error, p *probe) {
+	b.mu.Lock()
+	b.releaseLocked(p)
 	from := b.state
 	switch {
 	case err == nil:

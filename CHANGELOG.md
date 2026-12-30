@@ -99,6 +99,9 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   names has to be written with them.
 - Comments and pages: statements about the CCU, openccu-lite and this module
   checked against the lines and captures they describe, and corrected.
+- `reliability`: a `PriorityCritical` call is sent while the breaker's probe
+  waits for its next attempt; it failed with `ErrCircuitOpen` before. A call
+  that panics no longer keeps the probe slot.
 
 ### Fixed
 
