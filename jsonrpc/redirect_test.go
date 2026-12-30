@@ -4,6 +4,7 @@
 package jsonrpc
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -99,6 +100,51 @@ func TestBackupDoesNotWaitForTheEndOfAnErrorBody(t *testing.T) {
 	defer cancel()
 	if _, err := c.DownloadBackup(ctx); !errors.Is(err, hmrpc.ErrInternalBackendException) || ctx.Err() != nil {
 		t.Errorf("err = %v, ctx %v", err, ctx.Err())
+	}
+}
+
+// limitedWriter takes n bytes and then refuses, as a caller that bounds the
+// size of a backup does.
+type limitedWriter struct {
+	n   int
+	got []byte
+}
+
+var errFull = errors.New("full")
+
+func (w *limitedWriter) Write(b []byte) (int, error) {
+	if len(w.got)+len(b) > w.n {
+		return 0, errFull
+	}
+	w.got = append(w.got, b...)
+	return len(b), nil
+}
+
+// TestBackupToAWriter: the archive arrives whole, a writer that refuses ends the
+// download, and an answer that is no archive writes nothing.
+func TestBackupToAWriter(t *testing.T) {
+	t.Parallel()
+	archive := bytes.Repeat([]byte("sbk\x00"), 100_000)
+	page := []byte("\n<!DOCTYPE html><html></html>")
+	var body []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(body) }))
+	defer srv.Close()
+	c, _ := NewClient(srv.URL + "/api/homematic.cgi")
+	c.setSession("sess")
+
+	body = archive
+	w := &limitedWriter{n: len(archive)}
+	if n, err := c.DownloadBackupTo(t.Context(), w); err != nil || n != int64(len(archive)) || !bytes.Equal(w.got, archive) {
+		t.Errorf("whole archive: %d bytes written, %d reported, %v", len(w.got), n, err)
+	}
+	w = &limitedWriter{n: len(archive) / 2}
+	if n, err := c.DownloadBackupTo(t.Context(), w); !errors.Is(err, errFull) || n != int64(len(w.got)) {
+		t.Errorf("refusing writer: %d bytes written, %d reported, %v", len(w.got), n, err)
+	}
+	body = page
+	w = &limitedWriter{n: len(page)}
+	if n, err := c.DownloadBackupTo(t.Context(), w); !errors.Is(err, hmrpc.ErrMalformed) || n != 0 || len(w.got) != 0 {
+		t.Errorf("HTML page: %d bytes written, %d reported, %v", len(w.got), n, err)
 	}
 }
 

@@ -26,6 +26,8 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   name; `receiver.WithSecretSegment` does it for one route. Unset, nothing
   changes. docs/ccu.md, "Callbacks from other hosts", says what supervision
   rests on and what protects BIN-RPC, which has no path.
+- `jsonrpc.Client.DownloadBackupTo` writes the backup to an `io.Writer` as it
+  arrives, so the caller decides where it goes and how large it may get.
 
 ### Changed
 
@@ -146,6 +148,10 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   CCU to 512 bytes and add its full length; the fields `Message` and `Data` stay
   as received. Other errors of `jsonrpc`, `rega` and `proc` quote at most 64
   bytes of an answer.
+- The HTTP clients the module builds itself take no proxy from the environment
+  (`HTTP_PROXY`, `HTTPS_PROXY`). A consumer that reaches a CCU through one passes
+  an HTTP client with it (`WithHTTPClient`, `ccu.Config.HTTPClient`);
+  `occulited.Client` always connects directly.
 
 ### Fixed
 

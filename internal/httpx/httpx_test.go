@@ -13,6 +13,9 @@ func TestOwnTransportIsNeverTheSharedOne(t *testing.T) {
 	if http.RoundTripper(a) == http.DefaultTransport || a == b {
 		t.Fatal("OwnTransport returned a shared transport")
 	}
+	if a.Proxy != nil {
+		t.Error("OwnTransport takes a proxy from the environment")
+	}
 	saved := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = saved })
 	http.DefaultTransport = http.NewFileTransport(http.Dir("."))
