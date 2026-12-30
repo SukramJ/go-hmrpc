@@ -384,3 +384,34 @@ func TestServerSendsContentLengthOnALargeAnswer(t *testing.T) {
 		t.Fatalf("Content-Length %d, Transfer-Encoding %v, body %d bytes", resp.ContentLength, resp.TransferEncoding, len(body))
 	}
 }
+
+// TestServerAnswersAFaultInsteadOfAnAnswerAboveTheLimit asks for an answer
+// larger than the limit: the server stops encoding there and answers a fault.
+func TestServerAnswersAFaultInsteadOfAnAnswerAboveTheLimit(t *testing.T) {
+	t.Parallel()
+	const request = `<methodCall><methodName>big</methodName><params/></methodCall>`
+	p := newPair(t)
+	p.mux.Handle("big", func(context.Context, []value.Value) (value.Value, error) {
+		return value.String(strings.Repeat("x", DefaultResponseLimit)), nil
+	})
+	status, body := p.post(t, request)
+	if status != http.StatusOK || len(body) > 1024 || !strings.Contains(body, "answer exceeds 10485760 bytes") {
+		t.Errorf("status %d, answer of %d bytes, want a fault", status, len(body))
+	}
+
+	// The option moves the limit both ways; a limit below the size of the
+	// fault itself still gets the fault.
+	for _, tc := range []struct {
+		limit int64
+		fault bool
+	}{{2 * DefaultResponseLimit, false}, {10, true}, {0, true}} {
+		q := newPair(t, WithAnswerLimit(tc.limit))
+		q.mux.Handle("big", func(context.Context, []value.Value) (value.Value, error) {
+			return value.String(strings.Repeat("x", DefaultResponseLimit)), nil
+		})
+		status, body := q.post(t, request)
+		if status != http.StatusOK || strings.Contains(body, "faultCode") != tc.fault {
+			t.Errorf("limit %d: status %d, answer of %d bytes, want a fault: %v", tc.limit, status, len(body), tc.fault)
+		}
+	}
+}

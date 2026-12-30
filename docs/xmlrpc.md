@@ -20,7 +20,8 @@ the `*http.Client` passed to `WithHTTPClient`.
 | `Client.Call(ctx, method, params...)` | one call; returns the first result parameter, `value.Nil{}` for an empty `<params/>` |
 | `WithHTTPClient`, `WithBasicAuth`, `WithInterface`, `WithObserver`, `WithResponseLimit` | client options; defaults `DefaultTimeout` (60 s) and `DefaultResponseLimit` (10 MiB) |
 | `NewServer(h, ...ServerOption)` | `http.Handler` that decodes a call and dispatches it to `h`, usually an `hmrpc.Mux` |
-| `WithLogger`, `WithRequestLimit` | server options; default request limit `DefaultRequestLimit` (10 MiB), above it HTTP 400 |
+| `WithLogger`, `WithRequestLimit`, `WithAnswerLimit` | server options; default request limit `DefaultRequestLimit` (10 MiB), above it HTTP 400; default answer limit `DefaultResponseLimit` (10 MiB), above it a fault |
+| `hmrpc.Mux.SetBatchAnswerLimit` | bound on the answer of one `system.multicall`, checked while it is built; default `hmrpc.DefaultBatchAnswerLimit` (10 MiB, counted as BIN-RPC) |
 | `EncodeCall`, `DecodeCall`, `EncodeResponse`, `DecodeResponse`, `DecodeValue`, `MarshalBytes` | the codec on its own |
 | `hmrpc.Multicall`, `hmrpc.MulticallFlat` | `system.multicall` over any `hmrpc.Caller` (root package, `rpc.go`) |
 

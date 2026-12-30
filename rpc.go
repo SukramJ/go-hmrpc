@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"sukramj.dev/go-hmrpc/internal/batch"
 	"sukramj.dev/go-hmrpc/internal/clip"
 	"sukramj.dev/go-hmrpc/value"
 )
@@ -53,6 +54,12 @@ type MethodFunc func(ctx context.Context, params []value.Value) (value.Value, er
 // (OpenCCU-Base src/libhsscomm/HSSManager.cpp:132-139).
 const FaultMethodNotFound FaultCode = -32601
 
+// DefaultBatchAnswerLimit bounds the answer of one system.multicall a [Mux]
+// serves, in bytes of its BIN-RPC encoding. It is the size a BIN-RPC message
+// may have (binrpc.MaxMessageSize) and the largest answer the XML-RPC client
+// accepts by default (xmlrpc.DefaultResponseLimit).
+const DefaultBatchAnswerLimit int64 = 10 * 1024 * 1024
+
 // Mux is a [Handler] that dispatches by method name. A new Mux serves the
 // introspection methods system.listMethods, system.methodHelp and
 // system.methodSignature, and system.multicall, which runs each sub-call
@@ -64,6 +71,9 @@ type Mux struct {
 	methods  map[string]MethodFunc
 	fallback Handler
 	batches  atomic.Uint64
+	// answerLimit bounds the answer of a system.multicall; zero means
+	// [DefaultBatchAnswerLimit].
+	answerLimit atomic.Int64
 }
 
 // NewMux returns a Mux with the system methods registered.
@@ -101,6 +111,15 @@ func (m *Mux) HandleFallback(h Handler) {
 	defer m.mu.Unlock()
 	m.fallback = h
 }
+
+// SetBatchAnswerLimit bounds the answer of one system.multicall in bytes,
+// counted in the BIN-RPC encoding while the answer is built; zero or less
+// restores [DefaultBatchAnswerLimit]. A batch whose answer grows larger is
+// answered with one [FaultGeneral], and its remaining sub-calls do not run.
+// A system.multicall inside a batch counts toward the limit of the outer one.
+// The number of sub-calls has no limit of its own; the request limit of the
+// server bounds it.
+func (m *Mux) SetBatchAnswerLimit(n int64) { m.answerLimit.Store(max(n, 0)) }
 
 // Methods returns the registered method names, sorted.
 func (m *Mux) Methods() []string {
@@ -144,7 +163,8 @@ func (m *Mux) listMethods(context.Context, []value.Value) (value.Value, error) {
 
 // multicall serves system.multicall: one array of {methodName, params}
 // structs in, one array out with, per sub-call, either a one-element array
-// holding the result or a {faultCode, faultString} struct.
+// holding the result or a {faultCode, faultString} struct. The answer is
+// measured as it grows ([Mux.SetBatchAnswerLimit]).
 func (m *Mux) multicall(ctx context.Context, params []value.Value) (value.Value, error) {
 	if len(params) != 1 {
 		return nil, &Fault{Code: FaultGeneral, Message: fmt.Sprintf("system.multicall: want 1 parameter, got %d", len(params))}
@@ -153,6 +173,11 @@ func (m *Mux) multicall(ctx context.Context, params []value.Value) (value.Value,
 	if err != nil {
 		return nil, &Fault{Code: FaultGeneral, Message: "system.multicall: " + err.Error()}
 	}
+	limit := m.answerLimit.Load()
+	if limit == 0 {
+		limit = DefaultBatchAnswerLimit
+	}
+	ctx, run, _ := batch.Start(ctx, limit)
 	results := make(value.Array, 0, len(calls))
 	for i, c := range calls {
 		name, inner, err := multicallEntry(c)
@@ -163,18 +188,23 @@ func (m *Mux) multicall(ctx context.Context, params []value.Value) (value.Value,
 		if errors.Is(err, ErrDropConnection) {
 			return nil, err
 		}
+		var entry value.Value
 		if err != nil {
-			results = append(results, faultStruct(FaultFrom(err)))
-			continue
+			entry = faultStruct(FaultFrom(err))
+		} else {
+			// A void sub-call answers true, never nil: on OpenCCU 3.89.14 the
+			// HmIP-RF process failed a batch answered [[nil],[nil]] with
+			// "Unknown type: data", and stopped calling back after three such
+			// failures (openccu-loom 3d820384).
+			if _, isNil := res.(value.Nil); isNil || res == nil {
+				res = value.Bool(true)
+			}
+			entry = value.Array{res}
 		}
-		// A void sub-call answers true, never nil: on OpenCCU 3.89.14 the
-		// HmIP-RF process failed a batch answered [[nil],[nil]] with
-		// "Unknown type: data", and stopped calling back after three such
-		// failures (openccu-loom 3d820384).
-		if _, isNil := res.(value.Nil); isNil || res == nil {
-			res = value.Bool(true)
+		if err := run.Add(name, entry); err != nil {
+			return nil, &Fault{Code: FaultGeneral, Message: err.Error()}
 		}
-		results = append(results, value.Array{res})
+		results = append(results, entry)
 	}
 	return results, nil
 }
@@ -235,18 +265,18 @@ func MulticallFlat(ctx context.Context, c Caller, calls []MulticallCall) ([]Mult
 }
 
 func multicall(ctx context.Context, c Caller, calls []MulticallCall, read func(value.Value) (MulticallResult, error)) ([]MulticallResult, error) {
-	batch := make(value.Array, len(calls))
+	entries := make(value.Array, len(calls))
 	for i, call := range calls {
 		params := call.Params
 		if params == nil {
 			params = []value.Value{}
 		}
-		batch[i] = value.Struct{Members: []value.Member{
+		entries[i] = value.Struct{Members: []value.Member{
 			{Name: "methodName", Value: value.String(call.Method)},
 			{Name: "params", Value: value.Array(params)},
 		}}
 	}
-	res, err := c.Call(ctx, "system.multicall", batch)
+	res, err := c.Call(ctx, "system.multicall", entries)
 	if err != nil {
 		return nil, err
 	}

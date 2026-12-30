@@ -21,6 +21,23 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   element name. They match `hmrpc.ErrMalformed` as before; for a number they
   wrap `strconv.ErrSyntax` or `strconv.ErrRange`, no longer a
   `*strconv.NumError`, whose text repeats the number.
+- The answer of a `system.multicall` is limited while it is built, to 10 MiB
+  (the largest BIN-RPC message, and the default response limit of the XML-RPC
+  client): `hmrpc.DefaultBatchAnswerLimit` for an `hmrpc.Mux`,
+  `binrpc.MaxMessageSize` for the BIN-RPC listener of `receiver`. A larger
+  one is answered with one fault, and its remaining sub-calls do not run;
+  over BIN-RPC the connection was closed before.
+- `xmlrpc.Server` answers a fault when a response exceeds 10 MiB
+  (`xmlrpc.DefaultResponseLimit`). A server that has to send more, such as a
+  simulator with a very large inventory, sets `xmlrpc.WithAnswerLimit`.
+- `receiver` logs the failed sub-calls of a BIN-RPC `system.multicall` in one
+  record, `receiver: binrpc multicall sub-calls failed`, with `failed`, `calls`
+  and the first failure, instead of one record for each.
+
+### Added
+
+- `hmrpc.Mux.SetBatchAnswerLimit` and `xmlrpc.WithAnswerLimit` set the limits
+  above.
 
 ## [0.2.15] - 2026-12-24
 

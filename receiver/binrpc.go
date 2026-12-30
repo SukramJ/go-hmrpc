@@ -9,7 +9,9 @@ import (
 	"log/slog"
 
 	hmrpc "sukramj.dev/go-hmrpc"
+	"sukramj.dev/go-hmrpc/binrpc"
 	"sukramj.dev/go-hmrpc/callback"
+	"sukramj.dev/go-hmrpc/internal/batch"
 	"sukramj.dev/go-hmrpc/internal/clip"
 	"sukramj.dev/go-hmrpc/value"
 )
@@ -72,7 +74,10 @@ func (b *binrpcRouter) ServeRPC(ctx context.Context, method string, params []val
 // its own, and the answer holds per sub-call a one-element array with its
 // result or a fault struct, so one failed sub-call does not discard the
 // batch. A void result is answered true, not nil, as [hmrpc.Mux] does. A
-// malformed envelope or entry faults the whole batch.
+// malformed envelope or entry faults the whole batch, and so does an answer
+// that grows beyond what a BIN-RPC message holds; the sub-calls after that
+// point do not run. However many sub-calls fail, one record is logged per
+// request.
 func (b *binrpcRouter) multicall(ctx context.Context, params []value.Value) (value.Value, error) {
 	if len(params) != 1 {
 		return nil, fmt.Errorf("binrpc system.multicall: expected 1 param, got %d", len(params))
@@ -81,6 +86,10 @@ func (b *binrpcRouter) multicall(ctx context.Context, params []value.Value) (val
 	if err != nil {
 		return nil, fmt.Errorf("binrpc system.multicall: %w", err)
 	}
+	ctx, run, outer := batch.Start(ctx, binrpc.MaxMessageSize)
+	if outer {
+		defer b.logFailures(run)
+	}
 	results := make(value.Array, 0, len(calls))
 	for i, c := range calls {
 		method, sub, err := multicallEntry(c)
@@ -88,25 +97,47 @@ func (b *binrpcRouter) multicall(ctx context.Context, params []value.Value) (val
 			return nil, fmt.Errorf("binrpc system.multicall call %d: %w", i, err)
 		}
 		res, err := b.ServeRPC(ctx, method, sub)
+		var (
+			entry value.Value
+			f     *hmrpc.Fault
+		)
 		if err != nil {
-			f := hmrpc.FaultFrom(err)
-			b.r.logger.Warn("receiver: binrpc multicall sub-call failed",
-				slog.String("method", clip.Name(method)),
-				slog.Int("index", i),
-				slog.Int("code", int(f.Code)),
-				slog.String("message", clip.Message(f.Message)))
-			results = append(results, value.Struct{Members: []value.Member{
+			f = hmrpc.FaultFrom(err)
+			entry = value.Struct{Members: []value.Member{
 				{Name: "faultCode", Value: value.Int(int32(f.Code))}, //nolint:gosec // fault codes are int32 on the wire
 				{Name: "faultString", Value: value.String(f.Message)},
-			}})
-			continue
+			}}
+		} else {
+			if _, isNil := res.(value.Nil); isNil || res == nil {
+				res = value.Bool(true)
+			}
+			entry = value.Array{res}
 		}
-		if _, isNil := res.(value.Nil); isNil || res == nil {
-			res = value.Bool(true)
+		if err := run.Add(method, entry); err != nil {
+			return nil, fmt.Errorf("binrpc %w", err)
 		}
-		results = append(results, value.Array{res})
+		if f != nil {
+			run.Fail(batch.Failure{Method: clip.Name(method), Index: i, Code: int(f.Code), Message: clip.Message(f.Message)})
+		}
+		results = append(results, entry)
 	}
 	return results, nil
+}
+
+// logFailures logs the failed sub-calls of a request in one record: how many
+// of how many failed, and the first of them.
+func (b *binrpcRouter) logFailures(run *batch.Run) {
+	calls, failed, first := run.Summary()
+	if failed == 0 {
+		return
+	}
+	b.r.logger.Warn("receiver: binrpc multicall sub-calls failed",
+		slog.Int("failed", failed),
+		slog.Int("calls", calls),
+		slog.String("method", first.Method),
+		slog.Int("index", first.Index),
+		slog.Int("code", first.Code),
+		slog.String("message", first.Message))
 }
 
 // multicallEntry reads one {methodName, params} struct. methodName is
