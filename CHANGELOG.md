@@ -28,6 +28,9 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `InsecureSkipVerify`, and follow no redirect. Another certificate is
   `ErrPairingFingerprintMismatch`, and the poll secret and the nonce are not
   sent. A box that changes its certificate during a pairing needs a new one.
+- `cmd/hmrpc-capture` replaces a name, an address or a credential also where the
+  captured body writes it with JSON or XML escapes, and checks the strings
+  decoded from a fixture before it writes one.
 
 ## [0.2.15] - 2026-12-24
 

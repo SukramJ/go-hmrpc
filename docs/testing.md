@@ -47,8 +47,10 @@ TLS ports, `-only rega` runs reading scripts through `/tclrega.exe`, and
 certificate, which it then trusts and nothing else. Before an exchange is written to `hmrpctest/golden/` it is
 anonymised: serial numbers, addresses, names and session IDs get stable pseudonyms
 of the same length and character classes (a channel address keeps its
-number), and credentials are replaced outright. The tool
-refuses to write a fixture in which a replaced original survives; strings
+number), and credentials are replaced outright. A string is found however the
+body writes it: UTF-8 or ISO-8859-1, plain or with JSON or XML escapes. The tool
+refuses to write a fixture in which a replaced original survives, in the bytes or
+in the strings decoded from them; strings
 below three characters, numbers and protocol words are kept. The corpus is
 embedded in package `hmrpctest` and read through `hmrpctest.Exchanges()`.
 

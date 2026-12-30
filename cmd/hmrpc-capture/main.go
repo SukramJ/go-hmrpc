@@ -28,6 +28,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"flag"
 	"fmt"
@@ -46,6 +47,7 @@ import (
 	hmrpc "sukramj.dev/go-hmrpc"
 	"sukramj.dev/go-hmrpc/binrpc"
 	"sukramj.dev/go-hmrpc/internal/anon"
+	"sukramj.dev/go-hmrpc/internal/latin1"
 	"sukramj.dev/go-hmrpc/jsonrpc"
 	"sukramj.dev/go-hmrpc/rega"
 	"sukramj.dev/go-hmrpc/value"
@@ -757,13 +759,17 @@ func (r *run) collectJSON(key string, v any) {
 	}
 }
 
-// write pseudonymises every exchange, proves no original survived, and
-// only then writes the fixtures and their index.
+// write pseudonymises every exchange, proves no original survived, neither in
+// the bytes nor in the strings a reader decodes from them, and only then
+// writes the fixtures and their index.
 func (r *run) write(dir string) error {
 	for _, e := range r.out {
-		e.req, e.resp = r.anon.Apply(e.req), r.anon.Apply(e.resp)
-		if leaks := append(r.anon.Leaks(e.req), r.anon.Leaks(e.resp)...); len(leaks) > 0 {
-			return fmt.Errorf("%s/%s/%s: %d identifying strings survived; nothing written", e.Protocol, e.Target, e.Name, len(leaks))
+		for _, body := range []*[]byte{&e.req, &e.resp} {
+			clean, err := pseudonymise(r.anon, *body)
+			if err != nil {
+				return fmt.Errorf("%s/%s/%s: %w; nothing written", e.Protocol, e.Target, e.Name, err)
+			}
+			*body = clean
 		}
 		if !utf8.Valid(e.resp) && e.Protocol == "jsonrpc" {
 			fmt.Fprintf(os.Stderr, "note: %s answered ISO-8859-1 (%d bytes)\n", e.Name, len(e.resp))
@@ -789,6 +795,86 @@ func (r *run) write(dir string) error {
 		fmt.Fprintf(os.Stderr, "kept: %q\n", r.skipped)
 	}
 	return os.WriteFile(filepath.Join(dir, "index.json"), append(idx, '\n'), 0o600)
+}
+
+// pseudonymise replaces every original of m in body and reports a body that
+// still holds one. The error names no original.
+func pseudonymise(m *anon.Mapper, body []byte) ([]byte, error) {
+	out := m.Apply(body)
+	if leaks := m.Leaks(out); len(leaks) > 0 {
+		return nil, fmt.Errorf("%d identifying strings survived", len(leaks))
+	}
+	text, ok := decodedStrings(out)
+	if !ok {
+		if _, before := decodedStrings(body); before {
+			return nil, errors.New("the replacement broke the document")
+		}
+		// Neither JSON nor XML, such as a BIN-RPC frame or a script: no
+		// escapes to decode, the bytes are the strings.
+		return out, nil
+	}
+	if leaks := m.Leaks(text); len(leaks) > 0 {
+		return nil, fmt.Errorf("%d identifying strings survived in the decoded document", len(leaks))
+	}
+	return out, nil
+}
+
+// decodedStrings returns every string a reader gets from a JSON or XML body,
+// each on a line of its own: JSON keys and string values, XML text and
+// attribute values. A body that is not UTF-8 is read as ISO-8859-1. Text before
+// the XML of a ReGa answer counts as XML text. ok is false for a body that is
+// neither.
+func decodedStrings(body []byte) (text []byte, ok bool) {
+	if !utf8.Valid(body) {
+		body = latin1.DecodeBytes(body)
+	}
+	var out bytes.Buffer
+	add := func(s string) { out.WriteString(s); out.WriteByte('\n') }
+	var doc any // any JSON document
+	if json.Unmarshal(body, &doc) == nil {
+		addJSON(doc, add)
+		return out.Bytes(), true
+	}
+	if !bytes.ContainsRune(body, '<') {
+		return nil, false
+	}
+	dec := xml.NewDecoder(bytes.NewReader(body))
+	// The bytes are UTF-8 by now, whatever the declaration says.
+	dec.CharsetReader = func(_ string, in io.Reader) (io.Reader, error) { return in, nil }
+	for {
+		tok, err := dec.Token()
+		if errors.Is(err, io.EOF) {
+			return out.Bytes(), true
+		}
+		if err != nil {
+			return nil, false
+		}
+		switch x := tok.(type) {
+		case xml.CharData:
+			add(string(x))
+		case xml.StartElement:
+			for _, a := range x.Attr {
+				add(a.Value)
+			}
+		}
+	}
+}
+
+// addJSON calls add for every key and string of a decoded JSON document.
+func addJSON(v any, add func(string)) {
+	switch x := v.(type) {
+	case string:
+		add(x)
+	case []any:
+		for _, e := range x {
+			addJSON(e, add)
+		}
+	case map[string]any:
+		for k, e := range x {
+			add(k)
+			addJSON(e, add)
+		}
+	}
 }
 
 func sanitize(s string) string {
