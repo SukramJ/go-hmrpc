@@ -89,9 +89,16 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The errors of `NewClient` in `jsonrpc`, `rega` and `xmlrpc` name what is
   wrong with the endpoint and no longer repeat it, and a transport error of
   `DownloadBackup` no longer holds the URL: both can carry a credential.
+- `jsonrpc`: a login answered with HTTP 401 or 403 starts the login back-off
+  like one the CCU rejects; until it elapses, calls fail with `ErrAuthFailure`
+  and send nothing.
 
 ### Fixed
 
+- `jsonrpc.Client`: `Login`, `Renew` and `Logout` run one after the other with
+  the logins the client does itself. Concurrent logins leave one session open on
+  the CCU, and `Logout` ends the session it was called for, also one whose login
+  was still under way. Waiting for another caller's login ends with `ctx`.
 - `reliability.CallOptions.Supersede` also ends older calls that wait for
   their next attempt, and a repeated call no longer cancels newer ones.
   `Caller.Purge` ends calls that wait for their next attempt too.
