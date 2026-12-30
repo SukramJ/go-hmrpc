@@ -24,7 +24,7 @@ import (
 
 // DefaultServerIOTimeout bounds each read and write on a connection the
 // [Server] accepted, and the time a kept-open connection may sit idle
-// between two requests.
+// between two requests. The time a handler takes is not bounded.
 const DefaultServerIOTimeout = 15 * time.Second
 
 // ErrServerClosed is returned by [Server.Serve] once [Server.Shutdown] or
@@ -449,6 +449,8 @@ func (s *Server) serveRequest(c net.Conn, req *Request) bool {
 		return false
 	}
 
+	// The deadline set before the read has run on while the handler worked.
+	_ = c.SetWriteDeadline(time.Now().Add(s.ioTimeout))
 	if _, err := c.Write(buf.Bytes()); err != nil {
 		s.logger.Debug("binrpc server: write response failed",
 			slog.String("remote", c.RemoteAddr().String()),
