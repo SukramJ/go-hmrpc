@@ -79,6 +79,11 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- `binrpc`: the memory for decoding a message follows its size at every
+  nesting depth. The elements an array or a struct declares count against
+  the same payload bytes as those of the containers around it; a message that
+  declares more is refused with `hmrpc.ErrMalformed` before memory is
+  reserved for them.
 - `reliability.CallOptions.Supersede` also ends older calls that wait for
   their next attempt, and a repeated call no longer cancels newer ones.
   `Caller.Purge` ends calls that wait for their next attempt too.
