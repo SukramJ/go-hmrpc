@@ -12,6 +12,7 @@ import (
 	"strconv"
 
 	hmrpc "sukramj.dev/go-hmrpc"
+	"sukramj.dev/go-hmrpc/internal/clip"
 	"sukramj.dev/go-hmrpc/value"
 )
 
@@ -90,8 +91,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	resp := &MethodResponse{}
 	if err != nil {
 		resp.Fault = hmrpc.FaultFrom(err)
-		s.logger.Debug("xmlrpc: fault", slog.String("method", call.Method),
-			slog.Int("code", int(resp.Fault.Code)), slog.String("message", resp.Fault.Message))
+		s.logger.Debug("xmlrpc: fault", slog.String("method", clip.Name(call.Method)),
+			slog.Int("code", int(resp.Fault.Code)), slog.String("message", clip.Message(resp.Fault.Message)))
 	} else {
 		if result == nil {
 			result = value.Nil{}
@@ -100,7 +101,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var body bytes.Buffer
 	if err := encodeResponse(&body, resp, s.refs); err != nil {
-		s.logger.Error("xmlrpc: encode response", slog.String("method", call.Method), slog.Any("err", err))
+		s.logger.Error("xmlrpc: encode response", slog.String("method", clip.Name(call.Method)), slog.Any("err", err))
 		http.Error(w, "encode response failed", http.StatusInternalServerError)
 		return
 	}
@@ -124,7 +125,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // [http.ErrAbortHandler], the abort net/http provides for this, which it
 // neither logs nor answers.
 func (s *Server) dropConnection(w http.ResponseWriter, method string) {
-	s.logger.Debug("xmlrpc: dropping connection", slog.String("method", method))
+	s.logger.Debug("xmlrpc: dropping connection", slog.String("method", clip.Name(method)))
 	conn, _, err := http.NewResponseController(w).Hijack()
 	if err != nil {
 		panic(http.ErrAbortHandler)

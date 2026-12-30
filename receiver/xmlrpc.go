@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	hmrpc "sukramj.dev/go-hmrpc"
+	"sukramj.dev/go-hmrpc/internal/clip"
 	"sukramj.dev/go-hmrpc/xmlrpc"
 )
 
@@ -47,7 +48,7 @@ func (x xmlrpcRouter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		// took. A push channel that drops silently looks exactly like a
 		// quiet one.
 		r.logger.Warn("receiver: xmlrpc callback on an unrouted path, dropped",
-			slog.String("path", p),
+			slog.String("path", clip.Name(p)),
 			slog.String("remote", req.RemoteAddr))
 		http.Error(w, "not found", http.StatusNotFound)
 		return

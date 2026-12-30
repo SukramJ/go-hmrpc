@@ -17,6 +17,7 @@ import (
 	"time"
 
 	hmrpc "sukramj.dev/go-hmrpc"
+	"sukramj.dev/go-hmrpc/internal/clip"
 )
 
 // DefaultServerIOTimeout bounds each read and write on a connection the
@@ -409,7 +410,7 @@ func (s *Server) serveRequest(c net.Conn, req *Request) bool {
 	result, err := s.handler.ServeRPC(s.baseCtx, req.Method, req.Params)
 	if errors.Is(err, hmrpc.ErrDropConnection) {
 		s.logger.Debug("binrpc server: dropping connection",
-			slog.String("method", req.Method),
+			slog.String("method", clip.Name(req.Method)),
 			slog.String("remote", c.RemoteAddr().String()))
 		return false
 	}
@@ -421,19 +422,19 @@ func (s *Server) serveRequest(c net.Conn, req *Request) bool {
 		// refused. A push channel that silently drops its payload looks
 		// identical to a quiet one.
 		s.logger.Warn("binrpc server: method returned fault",
-			slog.String("method", req.Method),
+			slog.String("method", clip.Name(req.Method)),
 			slog.String("remote", c.RemoteAddr().String()),
 			slog.Int("code", int(fault.Code)),
-			slog.String("message", fault.Message))
+			slog.String("message", clip.Message(fault.Message)))
 		if err := WriteFault(&buf, fault); err != nil {
 			s.logger.Error("binrpc server: encode fault failed",
-				slog.String("method", req.Method),
+				slog.String("method", clip.Name(req.Method)),
 				slog.String("err", err.Error()))
 			return false
 		}
 	} else if err := WriteResponse(&buf, result); err != nil {
 		s.logger.Error("binrpc server: encode response failed",
-			slog.String("method", req.Method),
+			slog.String("method", clip.Name(req.Method)),
 			slog.String("err", err.Error()))
 		return false
 	}

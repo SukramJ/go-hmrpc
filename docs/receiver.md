@@ -60,6 +60,11 @@ last one wrapping `ErrNoRoute` (`binrpc event: receiver: no route
 registered: <id>`). CUxD reports its events as `system.multicall` batches
 ([callback.md](./callback.md), wire facts).
 
+In log records and in these messages a method name, an id or a path longer
+than 64 bytes is cut and followed by its full length
+(`abc...(1048576 bytes)`), so neither grows with what a peer sends. Routing
+compares the full text.
+
 Registration is safe while serving. A name or id that is registered already
 is refused with `ErrRouteExists`; one handler may be registered under
 several ids.

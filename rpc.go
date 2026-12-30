@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"sukramj.dev/go-hmrpc/internal/clip"
 	"sukramj.dev/go-hmrpc/value"
 )
 
@@ -126,7 +127,7 @@ func (m *Mux) ServeRPC(ctx context.Context, method string, params []value.Value)
 	case fallback != nil:
 		return fallback.ServeRPC(ctx, method, params)
 	default:
-		return nil, &Fault{Code: FaultMethodNotFound, Message: "method not found: " + method}
+		return nil, &Fault{Code: FaultMethodNotFound, Message: "method not found: " + clip.Name(method)}
 	}
 }
 

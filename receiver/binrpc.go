@@ -10,6 +10,7 @@ import (
 
 	hmrpc "sukramj.dev/go-hmrpc"
 	"sukramj.dev/go-hmrpc/callback"
+	"sukramj.dev/go-hmrpc/internal/clip"
 	"sukramj.dev/go-hmrpc/value"
 )
 
@@ -50,19 +51,19 @@ func (b *binrpcRouter) ServeRPC(ctx context.Context, method string, params []val
 	b.r.binrpcCalls.Add(1)
 	if len(params) == 0 {
 		b.r.binrpcUnroutable.Add(1)
-		return nil, fmt.Errorf("binrpc %s: missing interface_id param", method)
+		return nil, fmt.Errorf("binrpc %s: missing interface_id param", clip.Name(method))
 	}
 	id, err := value.AsString(params[0])
 	if err != nil {
 		b.r.binrpcUnroutable.Add(1)
-		return nil, fmt.Errorf("binrpc %s: first arg must be interface_id: %w", method, err)
+		return nil, fmt.Errorf("binrpc %s: first arg must be interface_id: %w", clip.Name(method), err)
 	}
 	b.r.mu.RLock()
 	rt := b.r.binrpcRoutes[id]
 	b.r.mu.RUnlock()
 	if rt == nil {
 		b.r.binrpcUnroutable.Add(1)
-		return nil, fmt.Errorf("binrpc %s: %w: %s", method, ErrNoRoute, id)
+		return nil, fmt.Errorf("binrpc %s: %w: %s", clip.Name(method), ErrNoRoute, clip.Name(id))
 	}
 	return rt.ServeRPC(ctx, method, params)
 }
@@ -90,10 +91,10 @@ func (b *binrpcRouter) multicall(ctx context.Context, params []value.Value) (val
 		if err != nil {
 			f := hmrpc.FaultFrom(err)
 			b.r.logger.Warn("receiver: binrpc multicall sub-call failed",
-				slog.String("method", method),
+				slog.String("method", clip.Name(method)),
 				slog.Int("index", i),
 				slog.Int("code", int(f.Code)),
-				slog.String("message", f.Message))
+				slog.String("message", clip.Message(f.Message)))
 			results = append(results, value.Struct{Members: []value.Member{
 				{Name: "faultCode", Value: value.Int(int32(f.Code))}, //nolint:gosec // fault codes are int32 on the wire
 				{Name: "faultString", Value: value.String(f.Message)},
