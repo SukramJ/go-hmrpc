@@ -11,12 +11,14 @@ import (
 	"time"
 )
 
-// Errors of a [Throttle]. None of them means the call reached the remote.
+// Errors of a [Throttle]. None of them means that the attempt it ended
+// reached the remote; an earlier attempt of a [Caller]'s call may have.
 var (
 	// ErrThrottleClosed: the throttle was closed; the call was not sent.
 	ErrThrottleClosed = errors.New("reliability: throttle closed")
-	// ErrSuperseded: a newer call for the same address purged this one
-	// from the queue before it was sent.
+	// ErrSuperseded: a purge or a newer call for the same address or
+	// target took the place of this one while it waited, in the queue or,
+	// in a [Caller], for its next attempt.
 	ErrSuperseded = errors.New("reliability: call superseded")
 	// ErrQueueFull: the queue of waiting calls is at its bound. A stalled
 	// remote drains permits at zero rate; failing fast keeps the memory
@@ -86,6 +88,11 @@ func NewThrottle(cfg ThrottleConfig) *Throttle {
 // [ErrSuperseded]. addr tags the waiting call for [Throttle.Purge]; it may
 // be empty. Each successful Acquire needs exactly one [Throttle.Release].
 func (t *Throttle) Acquire(ctx context.Context, prio Priority, addr string) error {
+	return t.acquire(ctx, prio, addr, nil)
+}
+
+// acquire is [Throttle.Acquire] for the call tk, nil outside a [Caller].
+func (t *Throttle) acquire(ctx context.Context, prio Priority, addr string, tk *ticket) error {
 	if prio == PriorityCritical {
 		t.mu.Lock()
 		t.stats.Critical++
@@ -112,7 +119,7 @@ func (t *Throttle) Acquire(ctx context.Context, prio Priority, addr string) erro
 			return ErrQueueFull
 		}
 	}
-	w := &waiter{ready: make(chan struct{}), prio: prio, seq: t.seq, addr: addr}
+	w := &waiter{ready: make(chan struct{}), prio: prio, seq: t.seq, addr: addr, tk: tk}
 	t.seq++
 	heap.Push(&t.waiters, w)
 	t.mu.Unlock()
@@ -169,12 +176,20 @@ func (t *Throttle) Purge(addrs ...string) int {
 	if len(set) == 0 {
 		return 0
 	}
+	return t.purge(func(w *waiter) bool {
+		_, hit := set[w.addr]
+		return hit
+	})
+}
+
+// purge cancels the queued calls match selects.
+func (t *Throttle) purge(match func(*waiter) bool) int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	n := 0
 	keep := t.waiters[:0]
 	for _, w := range t.waiters {
-		if _, hit := set[w.addr]; hit {
+		if match(w) {
 			w.purged = true
 			close(w.ready)
 			n++
@@ -349,8 +364,9 @@ type waiter struct {
 	prio      Priority
 	seq       uint64
 	addr      string
-	purged    bool // set under the throttle's lock before ready closes
-	closedOut bool // set under the throttle's lock before ready closes
+	tk        *ticket // nil outside a [Caller]
+	purged    bool    // set under the throttle's lock before ready closes
+	closedOut bool    // set under the throttle's lock before ready closes
 }
 
 // waiterHeap orders waiters by priority, most urgent first, then by

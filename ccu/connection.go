@@ -394,6 +394,7 @@ func (c *Connection) registerRoutes() error {
 		}
 	}
 	if xml {
+		opts = append(opts, receiver.WithSecretSegment(c.cfg.CallbackPathSecret))
 		if err := r.Register(c.cfg.Name, dispatch{c: c}, opts...); err != nil {
 			for _, id := range bins {
 				r.DeregisterBINRPC(id)

@@ -6,6 +6,37 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `ccu.Config.CallbackPathSecret` puts the XML-RPC callback route on a path
+  segment only the consumer and the CCU know, instead of the connection's
+  name; `receiver.WithSecretSegment` does it for one route. Unset, nothing
+  changes. docs/ccu.md, "Callbacks from other hosts", says what supervision
+  rests on and what protects BIN-RPC, which has no path.
+
+### Changed
+
+- `receiver`: the log line of a callback on an unrouted path no longer names
+  the segment after `/RPC2/`.
+- `reliability`: a write that waits, in the queue or for its next attempt, is
+  no longer sent once a newer write to the same target was sent. It fails
+  with `ErrSuperseded` where it was sent after the newer one before, and a
+  consumer has to expect that error from calls that set no `CallOptions`. The
+  target is the single parameter (address, paramset, name); writes to
+  different parameters do not affect each other. A `putParamset` that shares
+  one member with a newer write fails as a whole. docs/reliability.md, "Order
+  of writes", has the rule.
+
+### Fixed
+
+- `reliability.CallOptions.Supersede` also ends older calls that wait for
+  their next attempt, and a repeated call no longer cancels newer ones.
+  `Caller.Purge` ends calls that wait for their next attempt too.
+- `ccu`, openccu-lite: a state message for an interface the box never
+  introduced is ignored, and the connection keeps at most 256 interface names
+  it does not carry and the value types of at most 8192 addresses per
+  interface.
+
 ## [0.2.15] - 2026-12-24
 
 ### Changed

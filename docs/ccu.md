@@ -40,7 +40,7 @@ openccu-lite box.
 | `SystemCCU`, `SystemHomegear`, `SystemLite` | the `SystemType` values |
 | `Lite` | `Client` (the box's `*occulited.Client`), `Events` (heartbeat, backoff, buffer, resume position), `TypeValue` (optional replacement of the value typing) |
 | `FirmwareStateHandler` | optional handler method for an openccu-lite box's firmware messages, which carry the update state as a string |
-| `Config` | identity (`Name`, `InstanceID`, `InterfaceID`), target (`SystemType`, `Host`, `Interfaces`, `JSONRPCPort`, `ReGaPort`), `Credentials`, `TLS`, `HTTPClient`, `Receiver`, `CallbackHost`, `CallbackObserver` (a `receiver.Observer` set on every route the connection registers; ignored by an openccu-lite connection, which registers none), `Handler`, `Hooks`, `Watcher`, `Observer`, `Policy`, `Logger` |
+| `Config` | identity (`Name`, `InstanceID`, `InterfaceID`), target (`SystemType`, `Host`, `Interfaces`, `JSONRPCPort`, `ReGaPort`), `Credentials`, `TLS`, `HTTPClient`, `Receiver`, `CallbackHost`, `CallbackPathSecret` (see "Callbacks from other hosts"), `CallbackObserver` (a `receiver.Observer` set on every route the connection registers; ignored by an openccu-lite connection, which registers none), `Handler`, `Hooks`, `Watcher`, `Observer`, `Policy`, `Logger` |
 | `Hooks` | `BeforeRegister(ctx)`, `AfterReconnect(ctx, iface)` |
 | `Watcher`, `WatcherFunc` | receives every `Event`, in order, one at a time |
 | `DefaultURL(host, iface, tls)` | the endpoint of an interface process on a CCU; CUxD's is `xmlrpc_bin://<host>:8701`, TLS or not |
@@ -71,6 +71,12 @@ or `removed` (occulited `internal/rpcsub/rpcsub.go:433-479` at
   the box no longer reports: a `removed` message, or a name the hello
   after a reconnect leaves out. The interface is lost
   (`interface_down`) and stays on the connection until `RemoveInterface`.
+- `added` introduces a name. `up`, `down` and `restarted` for a name that
+  neither a hello nor an `added` message introduced and the connection does
+  not carry are ignored. The connection keeps at most 256 names it does not
+  carry; further ones are ignored, not reported, and logged once per hello.
+  The number is an operating choice far above a real box (a captured one
+  lists three interfaces, `hmrpctest/golden/occulited/lite/interfaces.response`).
 - Neither event changes the connection. The event carries the name only;
   whether the interface runs and which add-on provides it is
   `occulited.Client.Interfaces` (`RPCInterface.Running`, `IsAddon`).
@@ -111,7 +117,8 @@ or `removed` (occulited `internal/rpcsub/rpcsub.go:433-479` at
 3. **Register** each interface on its own goroutine: `deinit` of the URL
    (and of the previously announced one, when the advertised host moved),
    then `init(url, id)`. The URL is the receiver's
-   `http://<host>:<port>/RPC2/<Name>`; the host is `Config.CallbackHost` or
+   `http://<host>:<port>/RPC2/<Name>`, or `/RPC2/<CallbackPathSecret>` when
+   that is set; the host is `Config.CallbackHost` or
    the address the system routes toward the interface's host, looked up at
    every registration. State `Registering` → `Connected`. When the reply to
    `init` is lost after the request went out (`hmrpc.ErrReplyLost`, a
@@ -185,6 +192,22 @@ or `removed` (occulited `internal/rpcsub/rpcsub.go:433-479` at
    (`RecoveryFailed`) and gets one more attempt every `HeartbeatInterval`. A
    success is `RecoveryCompleted` and state `Connected`.
 6. **Close**: see the API table.
+
+## Callbacks from other hosts
+
+The callback protocols carry no authentication, and supervision rests on
+them (steps 3 and 4), so only the CCU should reach the receiver. The
+interface id does not see to that: it is built from configured names. What
+does:
+
+| Protocol | Protection |
+| --- | --- |
+| XML-RPC | `Config.CallbackPathSecret`: the route is `/RPC2/<secret>` and no longer `/RPC2/<Name>`. Use at least 128 random bits (`crypto/rand.Text`), stored with the configuration: the value has to be the same after a restart, because the `deinit` before `init` names the URL. Change it only after a clean `Close`; otherwise the CCU keeps calling the old URL, which is answered 404, until it drops that registration. The module does not log the value, but the CCU does log callback URLs (OpenCCU-Base `src/libhsscomm/HSSManager.cpp:123`, `:138`), and the callbacks cross the network unencrypted. |
+| BIN-RPC (CUxD) | none in the protocol: there is no path, and the route is the interface id. `receiver.Config.PeerAllowlist` is the only protection. |
+
+`receiver.Config.PeerAllowlist` ([receiver.md](./receiver.md)) covers both
+listeners and works together with the secret. An openccu-lite connection
+receives no callbacks.
 
 ## Wire facts the connection rests on
 
