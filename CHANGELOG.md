@@ -41,6 +41,9 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The golden `Device.listAllDetail` answer in `hmrpctest` has other pseudonyms
   for the eleven channel names with a slash; its structure and length are the
   same.
+- The golden openccu-lite answers `enums`, `objects` and `snapshot` in
+  `hmrpctest` have pseudonyms for the ids of the enum nodes, too; structure and
+  length are the same.
 - A method name, an interface id or a path a peer sent is shortened to 64
   bytes, with its full length behind it (`abc...(1048576 bytes)`), in the log
   records of the `receiver`, `xmlrpc` and `binrpc` servers and in the fault
