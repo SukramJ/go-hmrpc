@@ -12,6 +12,10 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   above the client's `WithResponseLimit`.
 - `occulited.ErrPathSegment` reports a value that cannot stand in a request
   path.
+- `receiver.Config.MaxConnectionsPerPeer` caps the connections one source
+  address holds at once on each listener, so that one host cannot take all of
+  `MaxConnections`. Unset, nothing changes. docs/receiver.md, "Listener
+  hygiene", says what is known about the number a CCU needs.
 - `hmrpc.Mux.SetBatchAnswerLimit` and `xmlrpc.WithAnswerLimit` set the limits
   named under "Changed".
 - `ccu.Config.CallbackPathSecret` puts the XML-RPC callback route on a path
