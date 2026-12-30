@@ -31,6 +31,9 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `cmd/hmrpc-capture` replaces a name, an address or a credential also where the
   captured body writes it with JSON or XML escapes, and checks the strings
   decoded from a fixture before it writes one.
+- The golden `Device.listAllDetail` answer in `hmrpctest` has other pseudonyms
+  for the eleven channel names with a slash; its structure and length are the
+  same.
 
 ## [0.2.15] - 2026-12-24
 
