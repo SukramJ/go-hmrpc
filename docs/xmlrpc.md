@@ -67,6 +67,10 @@ On the server side a handler error is answered through `hmrpc.FaultFrom`: a
 `*hmrpc.Fault` passes through, anything else becomes fault -1 with the
 error's text. A nil result is answered as `<nil/>`.
 
+A request that cannot be read or decoded is answered with HTTP 400 and a
+fixed text. The reason goes to the debug log; it and every decode error quote
+at most 64 bytes of a value or an element name.
+
 ## Example
 
 ```go

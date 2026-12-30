@@ -15,6 +15,12 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   registered: …`). A logged fault message is shortened to 512 bytes; the
   fault a handler returns is answered unchanged. Dispatch and observers use
   the full name as before.
+- `xmlrpc.Server` answers a request that does not decode with HTTP 400 and
+  the fixed text `decode request failed`; the reason is in the debug log only.
+- The errors of the `xmlrpc` decoder quote at most 64 bytes of a value or an
+  element name. They match `hmrpc.ErrMalformed` as before; for a number they
+  wrap `strconv.ErrSyntax` or `strconv.ErrRange`, no longer a
+  `*strconv.NumError`, whose text repeats the number.
 
 ## [0.2.15] - 2026-12-24
 

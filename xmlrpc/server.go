@@ -79,8 +79,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	call, err := DecodeCall(bytes.NewReader(raw))
 	if err != nil {
-		s.logger.Debug("xmlrpc: decode request", slog.String("remote", r.RemoteAddr), slog.Any("err", err))
-		http.Error(w, "decode request failed: "+err.Error(), http.StatusBadRequest)
+		// The answer is a fixed text: the error quotes the request, and the
+		// detail belongs in the log.
+		s.logger.Debug("xmlrpc: decode request", slog.String("remote", r.RemoteAddr),
+			slog.String("err", clip.Message(err.Error())))
+		http.Error(w, "decode request failed", http.StatusBadRequest)
 		return
 	}
 	result, err := s.h.ServeRPC(r.Context(), call.Method, call.Params)
