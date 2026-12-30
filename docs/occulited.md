@@ -47,7 +47,8 @@ under a caller-tunable `Backoff`.
 | A stream event carries the value as JSON: the XML-RPC type is lost on the way (a double 1.0 arrives as 1, a dateTime or base64 as its raw string); the consumer re-types it from the paramset description. | `occulited.Event` |
 | A `resync` message reports missed messages: `boot` (the box restarted or the resume id is foreign), `gap` (the ring no longer covers the resume position), `overflow` (the stream's queue overflowed; the stream ends right after). | `occulited.Resync` |
 | On the metadata stream every event of one mutation carries the same revision. Since openccu-lite 2.2.0-rc.1 a subscriber receives a revision whole; one without room for all of its events gets `{"kind":"resync"}` in their place and the stream ends (occulited `internal/meta/store.go:164-176`, `internal/httpapi/meta.go:677-681` at `201da94`). An older box drops the events that do not fit, which can cut a revision short without a revision gap. The consumer re-reads the snapshot on a resync or a revision gap. | `occulited.MetaResync` |
-| `Detect` reads `GET /api/meta/v1/version` (a JSON document with `"api":"meta"` is a lite box), treats 503 `starting` as a starting box, and otherwise asks `GET /ise/checkrega.cgi` (body `OK`) to tell a CCU from unknown. | `occulited.Client.Detect`; `hmrpctest/golden/occulited/lite/detect.response` |
+| `Detect` reads `GET /api/meta/v1/version` (a JSON document with `"api":"meta"` is a lite box), treats 503 `starting` as a starting box, and otherwise asks `GET /ise/checkrega.cgi` (body `OK`) to tell a CCU from unknown. Neither request carries the token; the box answers the version document without one. | `occulited.Client.Detect`; occulited `internal/httpapi/auth.go:451` at `492a141`; `hmrpctest/golden/occulited/lite/detect.response` |
+| With its HTTPS redirect on, the box sends a request on port 80 to the same host over HTTPS. The client follows that redirect, and one on the same scheme, host and port; it follows no other, so credentials stay on the box. | `occulited.Client.HTTPClient`; openccu-lite `buildroot-external/overlay/base/etc/lighttpd/conf.d/httpsredirect.conf:12-16` at `67ae1da08` |
 | A metadata ref in a URL path has `:` encoded too. | `occulited.EscapeRef` |
 
 `TestGoldenLiteBoxReplays` in `occulited/golden_test.go` serves every answer
@@ -73,6 +74,7 @@ non-success answer is an `*APIError` (`Status`, `Code`, `Message`, `Scope`,
 | 409 `revision-conflict` | `ErrRevisionConflict` |
 | 404 `unknown-object`, `unknown-group` | `ErrUnknownObject`, `ErrUnknownGroup` |
 | 429 `too-many-streams` | `ErrTooManyStreams` |
+| redirect to another host or port, or from HTTPS to HTTP | `*APIError` with the 3xx status; nothing is sent there |
 | answer that breaks the contract | `ErrProtocol` |
 | stream line above 1 MiB (`DefaultMaxLine`), stream frame above 2 MiB | `ErrProtocol`, wrapping `ErrLineTooLong` or `ErrFrameTooLong` |
 | API major above the supported one | `ErrUnsupportedMajor` |
