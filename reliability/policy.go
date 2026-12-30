@@ -229,12 +229,16 @@ func DefaultPolicy() Policy {
 type CallOptions struct {
 	// Priority orders the call in its throttle; see [Priority].
 	Priority Priority
-	// Address tags the call in its throttle's queue, so [Caller.Purge] can
-	// cancel it. Typically the channel address the call targets.
+	// Address tags the call while it waits, so [Caller.Purge] and a call
+	// with Supersede can cancel it. Typically the channel address the call
+	// targets.
 	Address string
-	// Supersede cancels every call still queued with the same Address
-	// before this one queues; they fail with [ErrSuperseded]. Use it for a
-	// command that makes older ones for the same target pointless.
+	// Supersede cancels the older calls of the same throttle with the same
+	// Address, whatever parameter they set, before this one queues: those
+	// queued and those waiting for their next attempt fail with
+	// [ErrSuperseded], one on the wire is not repeated. A newer call is
+	// never cancelled, not even by a repeat of this one. Use it for a
+	// command that makes older ones for the same address pointless.
 	Supersede bool
 }
 

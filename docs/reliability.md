@@ -49,9 +49,49 @@ Per-call settings travel in the context:
 ctx = reliability.WithCallOptions(ctx, reliability.CallOptions{
 	Priority:  reliability.PriorityHigh,
 	Address:   "0001D3C99C5E3F:4",
-	Supersede: true, // cancel older calls still queued for this address
+	Supersede: true, // cancel older calls still waiting for this address
 })
 ```
+
+## Order of writes
+
+A write that waits, for a throttle permit or for its next attempt, is not
+sent any more once a newer write to the same target was sent: it fails with
+`ErrSuperseded`, at once and not at the end of its backoff. "Newer" means
+called later; "sent" means handed to the transport, whatever came of it.
+Without this rule the repeat of an older command would undo a newer one.
+
+| Method | Target |
+| --- | --- |
+| `setValue` | address, `VALUES`, parameter (OpenCCU-Base `src/rfd/RFChannel.cpp:155-161`) |
+| `putParamset` | address, paramset key and name of every member it carries; only the members sent are written ([methods.md](./methods.md)) |
+| `system.multicall` | the targets of its calls |
+| `setInstallMode`, `setInstallModeWithWhitelist` | the interface's install mode |
+| `addLink`, `removeLink`; `setLinkInfo` | sender and receiver |
+| `setTeam`; `setBidcosInterface` | channel; device |
+| `setMetadata`; `setVolatileMetadata`, `deleteVolatileMetadata` | object and data id; data id |
+| `reportValueUsage` | address and value id |
+| `setInterfaceClock`; `setRFLGWInfoLED` | the interface |
+| any other method, or a call whose naming parameters are not strings | not known; the rule does not apply |
+
+- Writes to different parameters, paramsets or addresses never affect each
+  other.
+- A `putParamset` or a batch fails as a whole when a newer write set one of
+  its members. It is never sent in part; the caller learns from the error
+  that the rest was not written, and decides.
+- The layer does not know a parameter's type, so the rule holds for an
+  action such as `PRESS_SHORT` too: of two presses the older one, when it
+  had to wait, fails instead of following the newer one.
+- Names are compared as passed. A parameter that sets others on the device
+  is not seen as writing them.
+- With more than one write in flight (`MaxInFlight` above 1), two attempts
+  on the wire at the same time have no order.
+
+`Supersede` is wider and is the caller's choice: every older call of the
+same throttle with the same `Address` is cancelled, whatever parameter it
+sets. Calls queued or between two attempts end with `ErrSuperseded`; one on
+the wire finishes its attempt and is not repeated. A newer call is never
+cancelled, not even when the superseding call itself is repeated.
 
 ## Breaker
 
@@ -68,7 +108,7 @@ Only a **wire failure** counts (`IsWireFailure`). These do not:
 | `ErrAuthFailure`, `ErrPermissionDenied` | the remote answered and refused; the link is healthy |
 | `ErrUnencodableString` | the request was never sent |
 | `context.Canceled` / `DeadlineExceeded` while the caller's own context is done | the caller left; a transport timeout with a live caller context does count |
-| `ErrQueueFull`, `ErrThrottleClosed`, `ErrSuperseded`, `ErrCoalescerCleared`, `ErrCircuitOpen` | this package ended the call; a read whose coalescer was cleared may have been sent, the others were not |
+| `ErrQueueFull`, `ErrThrottleClosed`, `ErrSuperseded`, `ErrCoalescerCleared`, `ErrCircuitOpen` | this package ended the call; a read whose coalescer was cleared may have been sent, and a superseded call may have had earlier attempts; the others were not sent |
 
 A `PriorityCritical` call may send one probe through an open breaker (for a
 command that must be attempted even on a link that looks dead). Its success
@@ -116,7 +156,8 @@ priority. Optional guards for non-critical calls: a burst window
 (`BurstThreshold` calls per `BurstWindow`), a minimum gap
 (`InterCommandDelay`) and a queue bound (with `MaxQueueDepth` calls waiting,
 critical ones counted, a further call fails with `ErrQueueFull`). A critical call passes all three. `Purge(addr…)`
-cancels queued calls for an address with `ErrSuperseded`; `Close` releases
+cancels queued calls for an address with `ErrSuperseded` (on a `Caller` also
+those waiting for their next attempt); `Close` releases
 every waiting call with `ErrThrottleClosed`.
 
 `Priority`'s zero value is `PriorityLow`, so a call that sets nothing is an
