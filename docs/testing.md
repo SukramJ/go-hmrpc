@@ -51,7 +51,8 @@ number), and credentials are replaced outright. A string is found however the
 body writes it: UTF-8 or ISO-8859-1, plain or with JSON or XML escapes. The tool
 refuses to write a fixture in which a replaced original survives, in the bytes or
 in the strings decoded from them; strings
-below three characters, numbers and protocol words are kept. The corpus is
+below three characters, numbers and protocol words are kept, and it prints the names
+of the members whose other strings it kept, to be read before a commit. The corpus is
 embedded in package `hmrpctest` and read through `hmrpctest.Exchanges()`.
 
 Reads are free to capture. A capture that contains a write needs the

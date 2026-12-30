@@ -108,6 +108,13 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   was still under way. Waiting for another caller's login ends with `ctx`.
 - `proc`: a list or a paramset description with an element of the wrong kind is
   refused before memory for the decoded result is allocated.
+- `cmd/hmrpc-capture` replaces IP and hardware addresses wherever they stand in
+  an exchange, the ids of openccu-lite enum nodes, the serial number and the host
+  name of a UPnP description, and every session of a run. It names the members
+  whose strings it kept, for review.
+- `cmd/hmrpc-capture`: Ctrl-C or the end of the ten minutes ends a run in order:
+  the callback registration is removed, a switched test device is set back, the
+  session is logged out, and no fixture is written.
 - `reliability.CallOptions.Supersede` also ends older calls that wait for
   their next attempt, and a repeated call no longer cancels newer ones.
   `Caller.Purge` ends calls that wait for their next attempt too.

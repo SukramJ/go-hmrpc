@@ -84,8 +84,12 @@ func (r *run) callbacks(host string, targets []cbTarget) error {
 	}
 	r.anon.Add(local)
 	for _, t := range targets {
-		r.callbackRound(t, local, "xmlrpc")
-		r.callbackRound(t, local, "binrpc")
+		for _, rxProto := range []string{"xmlrpc", "binrpc"} {
+			if err := r.over(); err != nil {
+				return err
+			}
+			r.callbackRound(t, local, rxProto)
+		}
 	}
 	return nil
 }
@@ -186,11 +190,11 @@ func (h *cbRecorder) FirmwareUpdateStatusChanged(_ context.Context, _, a string,
 
 func (h *cbRecorder) Error(context.Context, string, int, string) { h.touch() }
 
-// waitQuiet returns once no callback has arrived for quiet, or after
-// maxWait.
+// waitQuiet returns once no callback has arrived for quiet, after maxWait, or
+// when the run is over.
 func (h *cbRecorder) waitQuiet(quiet, maxWait time.Duration) {
 	end := time.Now().Add(maxWait)
-	for time.Now().Before(end) {
+	for time.Now().Before(end) && h.r.ctx.Err() == nil {
 		if time.Since(time.Unix(0, h.last.Load())) > quiet {
 			return
 		}
@@ -203,7 +207,7 @@ func (r *run) callbackRound(t cbTarget, local, rxProto string) {
 	h := &cbRecorder{r: r}
 	h.touch()
 	var lc net.ListenConfig
-	ln, err := lc.Listen(r.ctx, "tcp", net.JoinHostPort(local, "0"))
+	ln, err := lc.Listen(context.WithoutCancel(r.ctx), "tcp", net.JoinHostPort(local, "0"))
 	if err != nil {
 		panic(err)
 	}
@@ -228,7 +232,7 @@ func (r *run) callbackRound(t cbTarget, local, rxProto string) {
 		if !callbackMethods[method] {
 			panic("hmrpc-capture: " + method + " is not a callback method")
 		}
-		ctx, cancel := context.WithTimeout(r.ctx, callTimeout)
+		ctx, cancel := r.callbackCall(method, params)
 		e, err := ctl(ctx, method, params...)
 		cancel()
 		proto := "xmlrpc"
@@ -238,7 +242,13 @@ func (r *run) callbackRound(t cbTarget, local, rxProto string) {
 		r.keep(e, proto, target, name+"_"+rxProto, method, err)
 		return err
 	}
-	if err := call("init", "init", value.String(url), value.String(id)); err == nil {
+	func() {
+		// init with the URL alone removes the registration again, whatever
+		// happened in between; an init without an answer may have registered.
+		defer func() { _ = call("deinit", "init", value.String(url)) }()
+		if err := call("init", "init", value.String(url), value.String(id)); err != nil {
+			return
+		}
 		h.waitQuiet(5*time.Second, 90*time.Second)
 		if call("ping", "ping", value.String(id)) == nil {
 			h.waitQuiet(3*time.Second, 15*time.Second)
@@ -246,15 +256,22 @@ func (r *run) callbackRound(t cbTarget, local, rxProto string) {
 		if t.writes && rxProto == "binrpc" {
 			r.cuxdWrites(t, ctl, h)
 		}
-	}
-	// init with the URL alone removes the registration again.
-	_ = call("deinit", "init", value.String(url))
+	}()
 	h.waitQuiet(2*time.Second, 5*time.Second)
 	for _, e := range limitPerMethod("", stop()) {
 		e.Protocol, e.Target = "callback-"+rxProto, target
 		r.out = append(r.out, e)
 		fmt.Fprintf(os.Stderr, "%-16s %-15s %-32s %7d bytes\n", e.Protocol, target, e.Name, len(e.req))
 	}
+}
+
+// callbackCall is the context of one init or ping. init with the URL alone
+// removes a registration, so it is sent also when the run is over.
+func (r *run) callbackCall(method string, params []value.Value) (context.Context, context.CancelFunc) {
+	if method == "init" && len(params) == 1 {
+		return r.closing()
+	}
+	return context.WithTimeout(r.ctx, callTimeout)
 }
 
 // control returns the recorded call path to t's process: XML-RPC through
@@ -278,12 +295,21 @@ func (r *run) control(t cbTarget) func(ctx context.Context, method string, param
 	}
 }
 
+// closes reports whether w sets its device back to off or 0.
+func (w cuxdWrite) closes() bool {
+	return w.v == value.Bool(false) || w.v == value.Double(0)
+}
+
 // cuxdWrites sets each sanctioned value through ctl and waits for the
-// events it causes.
+// events it causes. When the run is over it switches nothing on any more, and
+// what is on is still set back.
 func (r *run) cuxdWrites(t cbTarget, ctl func(context.Context, string, ...value.Value) (*Exchange, error), h *cbRecorder) {
 	for _, w := range cuxdWrites {
 		guardCUxDWrite(w)
-		ctx, cancel := context.WithTimeout(r.ctx, callTimeout)
+		if !w.closes() && r.ctx.Err() != nil {
+			return
+		}
+		ctx, cancel := r.closing()
 		e, err := ctl(ctx, "setValue", value.String(w.address), value.String(w.parameter), w.v)
 		cancel()
 		r.keep(e, "binrpc", t.iface, w.name, "setValue", err)
