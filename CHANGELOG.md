@@ -12,6 +12,7 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   above the client's `WithResponseLimit`.
 - `occulited.ErrPathSegment` reports a value that cannot stand in a request
   path.
+- `SECURITY.md`: how to report a vulnerability privately, and the scope.
 - `hmrpc.Mux.SetBatchAnswerLimit` and `xmlrpc.WithAnswerLimit` set the limits
   named under "Changed".
 - `ccu.Config.CallbackPathSecret` puts the XML-RPC callback route on a path
