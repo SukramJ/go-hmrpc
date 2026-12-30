@@ -47,6 +47,12 @@ sign off every commit (`git commit -s`). See [CLAUDE.md](./CLAUDE.md) for
 the project's rules and [AI_POLICY.md](./AI_POLICY.md) for the policy on
 AI-assisted contributions.
 
+## Security
+
+The callback protocols carry no authentication: set
+`receiver.Config.PeerAllowlist` so that only the CCU's address is admitted.
+Report a vulnerability privately, see [SECURITY.md](./SECURITY.md).
+
 ## License
 
 [MIT](./LICENSE)
