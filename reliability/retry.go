@@ -131,13 +131,15 @@ func (r *Retrier) Stats() RetryStats {
 // When ctx is done, Do returns the last error at once. When the attempts
 // are used up, the error wraps the last one.
 func (r *Retrier) Do(ctx context.Context, method string, fn func(ctx context.Context, attempt int) error) error {
-	return r.do(ctx, method, r.recovery, fn)
+	return r.do(ctx, ctx, method, r.recovery, fn)
 }
 
 // do is the loop behind [Retrier.Do]. recovery is nil for a call that must
 // not wait for the breaker, such as the registration that re-establishes
-// the link.
-func (r *Retrier) do(ctx context.Context, method string, recovery RecoveryWaiter, fn func(ctx context.Context, attempt int) error) error {
+// the link. waits is ctx or a child of it; when it ends before ctx, the
+// call was superseded: it is not repeated, and the error wraps
+// [ErrSuperseded].
+func (r *Retrier) do(ctx, waits context.Context, method string, recovery RecoveryWaiter, fn func(ctx context.Context, attempt int) error) error {
 	delay := r.cfg.Initial
 	for attempt := 1; ; attempt++ {
 		err := fn(ctx, attempt)
@@ -162,6 +164,9 @@ func (r *Retrier) do(ctx context.Context, method string, recovery RecoveryWaiter
 			}
 			return err
 		}
+		if waits.Err() != nil {
+			return stopped(ctx, method, err)
+		}
 		r.count(func(s *RetryStats) { s.Retries++ })
 
 		wait, fixed := r.fixedDelay(err)
@@ -175,18 +180,29 @@ func (r *Retrier) do(ctx context.Context, method string, recovery RecoveryWaiter
 			// another call has just found dead. The deadline is never
 			// earlier than the end of the backoff the wait replaces.
 			deadline := r.now().Add(max(wait, r.cfg.RecoveryWait))
-			if recovery.WaitForRecovery(ctx, deadline) {
+			if recovery.WaitForRecovery(waits, deadline) {
 				r.count(func(s *RetryStats) { s.RecoveryWaits++ })
-				if ctx.Err() != nil {
-					return err
+				if waits.Err() != nil {
+					return stopped(ctx, method, err)
 				}
 				continue
 			}
 		}
-		if r.sleep(ctx, wait) != nil {
-			return err
+		if r.sleep(waits, wait) != nil {
+			return stopped(ctx, method, err)
 		}
 	}
+}
+
+// stopped returns the outcome of a call whose waits ended after its last
+// attempt failed with err: err when the caller left, else ErrSuperseded
+// with the text of err. err is not wrapped, because the call did not fail
+// for that reason.
+func stopped(ctx context.Context, method string, err error) error {
+	if ctx.Err() != nil {
+		return err
+	}
+	return fmt.Errorf("reliability: %s not repeated: %w; last attempt: %s", method, ErrSuperseded, err.Error())
 }
 
 // retryable reports whether a repeat of the call can turn out differently.

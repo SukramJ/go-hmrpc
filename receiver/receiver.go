@@ -64,6 +64,10 @@ type Config struct {
 	// a boot-time snapshot would drop those peers until a restart. It runs
 	// on the accept path and must not block. Nil, or a func reporting no
 	// prefixes, admits every peer.
+	//
+	// The callback protocols carry no authentication. On the BIN-RPC
+	// listener, which has no path to keep secret, this list is the only
+	// protection against callbacks from other hosts.
 	PeerAllowlist func() []netip.Prefix
 	// OnPeerRefused, when set, is called once for every connection
 	// PeerAllowlist refuses, on either listener, with the peer, the
@@ -330,7 +334,8 @@ func (r *Receiver) shutdown() error {
 	return errors.Join(errs...)
 }
 
-// Register routes XML-RPC callbacks on /RPC2/<name> to h. name must be a
+// Register routes XML-RPC callbacks on /RPC2/<name> to h, or on another
+// segment with [WithSecretSegment]. name must be a
 // [ValidName] and not registered yet. Safe while serving; a request already
 // dispatched to an earlier registration of name finishes there.
 func (r *Receiver) Register(name string, h callback.Handler, opts ...RouteOption) error {
@@ -341,11 +346,21 @@ func (r *Receiver) Register(name string, h callback.Handler, opts ...RouteOption
 		return fmt.Errorf("%w: %q (letters, digits, - and _ only)", ErrInvalidName, name)
 	}
 	rt := &xmlrpcRoute{route: newRoute(name, h, opts)}
+	if !ValidName(rt.segment()) {
+		return fmt.Errorf("%w: secret segment of %q (letters, digits, - and _ only)", ErrInvalidName, name)
+	}
 	rt.srv = xmlrpc.NewServer(rt.route, xmlrpc.WithLogger(r.logger), xmlrpc.WithRequestLimit(r.requestLimit))
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, ok := r.xmlrpcRoutes[name]; ok {
 		return fmt.Errorf("%w: %q", ErrRouteExists, name)
+	}
+	for _, other := range r.xmlrpcRoutes {
+		// A segment equal to another route's name is refused too: the two
+		// would be mistaken for each other.
+		if s := rt.segment(); s == other.segment() || s == other.key || name == other.segment() {
+			return fmt.Errorf("%w: the path segment of %q is that of %q", ErrRouteExists, name, other.key)
+		}
 	}
 	r.xmlrpcRoutes[name] = rt
 	return nil
@@ -386,7 +401,8 @@ func (r *Receiver) DeregisterBINRPC(interfaceID string) {
 }
 
 // XMLRPCURL returns the callback URL to announce in init for the XML-RPC
-// route name: http://<host>:<effective port>/RPC2/<name>. An empty host
+// route name: http://<host>:<effective port>/RPC2/<name>. For a route with
+// a secret segment ([WithSecretSegment]) name is that segment. An empty host
 // takes [Config.AdvertisedHost]. The route need not be registered yet.
 func (r *Receiver) XMLRPCURL(host, name string) (string, error) {
 	if r.httpSrv == nil {
