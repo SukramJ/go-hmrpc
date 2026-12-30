@@ -276,12 +276,29 @@ func TestEventsRefusesProtocolViolations(t *testing.T) {
 		{"resync data", helloFrame("a", "1") + "event: resync\ndata: nope\n\n"},
 		{"event id shape", helloFrame("a", "1") + eventFrame("a-x", "true")},
 		{"event data", helloFrame("a", "1") + "id: a-2\nevent: event\ndata: {\n\n"},
+		{"hello id with a control character", "id: a\x01-1\nevent: hello\ndata: {\"boot_id\":\"a\",\"seq\":1}\n\n"},
+		{"overlong hello id", helloFrame(strings.Repeat("a", 200), "1")},
+		{"endless frame", strings.Repeat("data: x\n", occulited.DefaultMaxLine/8)},
 		{"endless line", "data: " + strings.Repeat("x", occulited.DefaultMaxLine+1)},
 	} {
 		conn := b.accept(t)
 		conn.send(t, tc.script)
 		if m := waitKind(t, s, occulited.KindClosed); !errors.Is(m.Err, occulited.ErrProtocol) {
 			t.Errorf("%s: closed with %v, want ErrProtocol", tc.name, m.Err)
+		}
+	}
+}
+
+// TestEventsConnectsWithAnUnusableStartingID: a starting id that no box made is
+// not sent as it is; the box still learns of a resume, so its answer is the
+// resync and not a silent new start.
+func TestEventsConnectsWithAnUnusableStartingID(t *testing.T) {
+	t.Parallel()
+	for _, id := range []string{"a\x01-1", strings.Repeat("a", 70000) + "-1"} {
+		b := newSSEBox(t)
+		openEvents(t, newClient(t, b.URL(), testToken), occulited.EventsOptions{LastEventID: id})
+		if got := b.accept(t).req.Header.Get("Last-Event-ID"); got != "-" {
+			t.Errorf("Last-Event-ID %.40q, want \"-\"", got)
 		}
 	}
 }
@@ -423,6 +440,19 @@ func TestBackoffDelay(t *testing.T) {
 	for e, want := range cases {
 		if got := b.Delay(e, 3); got != want {
 			t.Errorf("%+v: %v, want %v", e, got, want)
+		}
+	}
+	// The box's own request for patience has an upper bound: Max, or the
+	// default Max where the policy's is shorter.
+	for _, code := range []occulited.APIError{
+		{Status: http.StatusServiceUnavailable, Code: "starting", RetryAfter: 24 * time.Hour},
+		{Status: http.StatusTooManyRequests, Code: "too-many-streams", RetryAfter: 24 * time.Hour},
+	} {
+		if got := b.Delay(&code, 1); got != time.Minute {
+			t.Errorf("Retry-After of a day with %+v: %v, want 1m", b, got)
+		}
+		if got := (occulited.Backoff{Max: time.Hour}).Delay(&code, 1); got != time.Hour {
+			t.Errorf("Retry-After of a day with a Max of an hour: %v", got)
 		}
 	}
 	if d := (occulited.Backoff{}).Delay(generic, 1); d < 800*time.Millisecond || d > 1200*time.Millisecond {

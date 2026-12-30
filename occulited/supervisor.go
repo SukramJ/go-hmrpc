@@ -31,7 +31,9 @@ var (
 // Backoff is the reconnect policy of the stream readers.
 type Backoff struct {
 	// Initial and Max bound the exponential delay after a failure that
-	// has no specific rule; Jitter is its random spread (0.2 = ±20 %).
+	// has no specific rule; Jitter is its random spread (0.2 = ±20 %). Max
+	// also bounds a Retry-After of the box, though not below the 60 s of
+	// [DefaultBackoff].
 	Initial time.Duration
 	Max     time.Duration
 	Jitter  float64
@@ -93,9 +95,9 @@ func (b Backoff) Delay(err error, failures int) time.Duration {
 		case apiErr.Status == http.StatusUnauthorized || apiErr.Status == http.StatusForbidden:
 			return b.Unauthorized
 		case errors.Is(apiErr, ErrTooManyStreams):
-			return orDefault(apiErr.RetryAfter, b.TooManyStreams)
+			return orDefault(b.patience(apiErr.RetryAfter), b.TooManyStreams)
 		case apiErr.Status == http.StatusServiceUnavailable:
-			return orDefault(apiErr.RetryAfter, b.Starting)
+			return orDefault(b.patience(apiErr.RetryAfter), b.Starting)
 		}
 	}
 	if failures < 1 {
@@ -107,6 +109,15 @@ func (b Backoff) Delay(err error, failures int) time.Duration {
 		d *= 1 + b.Jitter*(2*rand.Float64()-1) //nolint:gosec // reconnect jitter, not a secret
 	}
 	return time.Duration(d)
+}
+
+// patience bounds a Retry-After: one answer must not stop a reader for longer
+// than the policy's own longest wait. The floor of that bound is the default
+// maximum, which no answer of a box exceeds (5 s while occulited starts, 60 s at
+// most for a pairing: occulited deploy/lighttpd/occulite-starting.lua:90 and
+// internal/httpapi/pairing.go:67 at 492a141).
+func (b Backoff) patience(retryAfter time.Duration) time.Duration {
+	return min(retryAfter, max(b.Max, DefaultBackoff().Max))
 }
 
 func orDefault(v, def time.Duration) time.Duration {
@@ -184,7 +195,7 @@ func (c *Client) openStream(ctx context.Context, path string, q map[string][]str
 	}
 	if resp.StatusCode != http.StatusOK {
 		defer func() { _ = resp.Body.Close() }()
-		raw, _ := io.ReadAll(io.LimitReader(resp.Body, errorBodyLimit))
+		raw, _ := readErrorBody(resp.Body, errorBodyTimeout)
 		return nil, c.withContext(parseAPIError(resp, req, raw), path)
 	}
 	return resp, nil
@@ -228,7 +239,7 @@ func endError(connCtx, ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if errors.Is(err, ErrLineTooLong) {
+	if errors.Is(err, ErrLineTooLong) || errors.Is(err, ErrFrameTooLong) {
 		return fmt.Errorf("%w: %w", ErrProtocol, err)
 	}
 	if errors.Is(err, io.EOF) {

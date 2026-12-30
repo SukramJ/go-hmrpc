@@ -33,7 +33,7 @@ func TestUPnPReadsTheDeviceDescription(t *testing.T) {
 			_, _ = io.WriteString(w, upnpDocument)
 		},
 	})
-	d, err := newClient(t, b.URL(), "").UPnP(context.Background())
+	d, err := newClient(t, b.URL(), testToken).UPnP(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

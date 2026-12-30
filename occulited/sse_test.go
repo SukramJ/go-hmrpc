@@ -72,6 +72,34 @@ func TestSSEParserRefusesAnEndlessLine(t *testing.T) {
 	}
 }
 
+// TestSSEParserRefusesAnEndlessFrame: a frame that gets line after line and no
+// blank one ends at a limit, whatever kind the lines are. The lines are as
+// short as they can be, because each costs more memory than its bytes.
+func TestSSEParserRefusesAnEndlessFrame(t *testing.T) {
+	for _, line := range []string{"data\n", ":\n", "id\n", "other: x\n"} {
+		p := occulited.NewParser(0)
+		chunk := []byte(strings.Repeat(line, 1024))
+		var err error
+		fed := 0
+		for ; err == nil && fed < 16<<20; fed += len(chunk) {
+			err = p.Feed(chunk, func(occulited.Frame) error { return nil })
+		}
+		if !errors.Is(err, occulited.ErrFrameTooLong) {
+			t.Errorf("%q: %d bytes in one frame, err %v, want ErrFrameTooLong", line, fed, err)
+		}
+	}
+}
+
+// TestSSEParserTakesTheLongestDataLineWithItsFields: the frame limit refuses no
+// frame of the box, which writes the data on one line; the count starts anew
+// with every frame.
+func TestSSEParserTakesTheLongestDataLineWithItsFields(t *testing.T) {
+	frame := ": ping\nid: a-1\nevent: event\ndata: " + strings.Repeat("x", occulited.DefaultMaxLine-len("data: ")) + "\n\n"
+	if got := parseAll(t, strings.Repeat(frame, 3)); len(got) != 3 {
+		t.Errorf("%d frames, want 3", len(got))
+	}
+}
+
 // FuzzSSEFrameParser checks that the parser never panics and that the
 // frames it emits do not depend on how the input is split into feeds:
 // the byte-at-a-time run must produce exactly the whole-input result.

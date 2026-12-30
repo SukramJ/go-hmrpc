@@ -17,6 +17,8 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   address holds at once on each listener, so that one host cannot take all of
   `MaxConnections`. Unset, nothing changes. docs/receiver.md, "Listener
   hygiene", says what is known about the number a CCU needs.
+- `occulited.ErrFrameTooLong` reports an event-stream frame above the limit
+  named under "Changed".
 - `hmrpc.Mux.SetBatchAnswerLimit` and `xmlrpc.WithAnswerLimit` set the limits
   named under "Changed".
 - `ccu.Config.CallbackPathSecret` puts the XML-RPC callback route on a path
@@ -40,6 +42,27 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `InsecureSkipVerify`, and follow no redirect. Another certificate is
   `ErrPairingFingerprintMismatch`, and the poll secret and the nonce are not
   sent. A box that changes its certificate during a pairing needs a new one.
+- `occulited.Client` follows a redirect only on the same scheme, host and port,
+  and from HTTP on port 80 to HTTPS on port 443 of the same host, as the box's
+  own HTTPS redirect does. Any other redirect is the answer: an `*APIError` with
+  the 3xx status, or the response itself from `HTTPClient()`. The token, a
+  password or a recovery key does not go to another server.
+- `occulited`: an event-stream frame is limited as a whole, comments included,
+  to the line limit and another 1 MiB (2 MiB for the stream readers). A longer
+  one ends the connection with `ErrProtocol`.
+- `occulited.Backoff`: a `Retry-After` of the box counts up to `Max`, or up to
+  60 s where `Max` is shorter; `APIError.RetryAfter` still has the value the box
+  sent.
+- `occulited.New` refuses a `TLSFingerprint` with an `http://` base URL, where
+  the pin was never checked.
+- `occulited.Client.Detect` and `UPnP` send no token. They work without a
+  readable token file, and `Detect` no longer says anything about the token.
+- `occulited.FileToken` reads a regular file of at most 1 KiB, directly or
+  through links, and refuses a pipe, a device and a larger file.
+- `occulited.Config`, `LoginResult`, `Pairing`, `PairingResult` and
+  `RestoreApplyRequest` mask their credential when `fmt` prints or `slog` logs
+  them. The error of a call that got no answer names the address without its
+  query.
 - `cmd/hmrpc-capture` replaces a name, an address or a credential also where the
   captured body writes it with JSON or XML escapes, and checks the strings
   decoded from a fixture before it writes one.
@@ -102,6 +125,14 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `xmlrpc` refuses a `dateTime.iso8601` that Go cannot write as JSON, as sent
   or in UTC: an offset of 24 hours, or a year outside 0 to 9999. All others
   decode as before, their offset included.
+- `occulited`: an error answer whose body does not end holds a stream reader, a
+  backup or a restore for at most 15 s instead of until the context ends.
+- `occulited`: a `Retry-After` too large for a `time.Duration` no longer wraps to
+  a short or a negative wait.
+- `occulited`: an event id that cannot go into a request header, or is longer
+  than 128 bytes, is refused with `ErrProtocol` instead of being kept as the
+  resume position, which failed every later connection. Such an
+  `EventsOptions.LastEventID` leads to a resync.
 - `reliability.CallOptions.Supersede` also ends older calls that wait for
   their next attempt, and a repeated call no longer cancels newer ones.
   `Caller.Purge` ends calls that wait for their next attempt too.

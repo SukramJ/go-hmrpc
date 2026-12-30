@@ -14,6 +14,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"sukramj.dev/go-hmrpc/internal/clip"
 )
 
 // The lite-rpc event stream, GET /api/rpc/v1/events: ": connected", then
@@ -195,7 +197,9 @@ const (
 
 // EventsOptions configures [Client.Events].
 type EventsOptions struct {
-	// LastEventID is the resume position to start from ("" for none).
+	// LastEventID is the resume position to start from ("" for none). One
+	// that cannot be an id of the box is not sent; the box answers the
+	// resume with a resync of reason [ResyncBoot].
 	LastEventID string
 	// Interfaces, Types, Addresses and Keys are the stream filters. A
 	// message has to match every filter that is set, and matches one when
@@ -222,7 +226,27 @@ type position struct {
 	ok   bool
 }
 
+// maxEventID bounds an event id. The box's are at most 37 bytes long: 16 hex
+// digits, "-" and a 64-bit number (occulited internal/rpcsub/rpcsub.go:298-302
+// and internal/literpc/stream.go:256-258 at 492a141).
+const maxEventID = 128
+
+// foreignEventID stands for a resume id that cannot be sent. The box takes it
+// for an id that is not its own and answers with a resync (occulited
+// internal/literpc/stream.go:261-271,402-405 at 492a141).
+const foreignEventID = "-"
+
+// usableEventID reports whether id can go back to the box in a header: it is
+// short and printable ASCII. A held id that net/http or a web server refuses
+// would fail every later connection.
+func usableEventID(id string) bool {
+	return len(id) <= maxEventID && !strings.ContainsFunc(id, func(r rune) bool { return r <= ' ' || r > '~' })
+}
+
 func parsePosition(id string) position {
+	if !usableEventID(id) {
+		return position{raw: id}
+	}
 	boot, seqText, found := strings.CutLast(id, "-")
 	if !found || boot == "" {
 		return position{raw: id}
@@ -348,6 +372,9 @@ func (s *Stream) connect(ctx context.Context, send func(Message) bool) (bool, er
 	defer cancel(nil)
 	header := http.Header{}
 	if p := s.Position(); p != "" {
+		if !usableEventID(p) {
+			p = foreignEventID
+		}
 		header.Set("Last-Event-ID", p)
 	}
 	resp, err := s.c.openStream(connCtx, "/api/rpc/v1/events", s.query(), header)
@@ -406,7 +433,7 @@ func (s *Stream) decode(st *connState, f Frame) ([]pending, error) {
 		typ = "message"
 	}
 	if !st.helloSeen && typ != string(KindHello) {
-		return nil, fmt.Errorf("%w: first message is %q, want hello", ErrProtocol, typ)
+		return nil, fmt.Errorf("%w: first message is %q, want hello", ErrProtocol, clip.Name(typ))
 	}
 	m := Message{Type: typ, ID: f.ID, Data: json.RawMessage(f.Data)}
 	switch typ {
@@ -414,7 +441,7 @@ func (s *Stream) decode(st *connState, f Frame) ([]pending, error) {
 		return s.decodeHello(st, f, m, out)
 	case string(KindResync):
 		if f.HasID {
-			return nil, fmt.Errorf("%w: resync carries id %q", ErrProtocol, f.ID)
+			return nil, fmt.Errorf("%w: resync carries id %q", ErrProtocol, clip.Name(f.ID))
 		}
 		m.Kind = KindResync
 		if err := decodeInto(f.Data, &m.Resync, typ); err != nil {
@@ -437,7 +464,7 @@ func (s *Stream) decode(st *connState, f Frame) ([]pending, error) {
 	if f.HasID {
 		id := parsePosition(f.ID)
 		if !id.ok {
-			return nil, fmt.Errorf("%w: frame id %q is not <boot>-<seq>", ErrProtocol, f.ID)
+			return nil, fmt.Errorf("%w: frame id %q is not <boot>-<seq>", ErrProtocol, clip.Name(f.ID))
 		}
 		if held := s.position(); held.ok && held.boot == id.boot && id.seq <= held.seq {
 			s.dups.Add(1)
@@ -461,7 +488,7 @@ func (s *Stream) decodeHello(st *connState, f Frame, m Message, out []pending) (
 	}
 	id := parsePosition(f.ID)
 	if !id.ok {
-		return nil, fmt.Errorf("%w: hello id %q is not <boot>-<seq>", ErrProtocol, f.ID)
+		return nil, fmt.Errorf("%w: hello id %q is not <boot>-<seq>", ErrProtocol, clip.Name(f.ID))
 	}
 	m.Kind = KindHello
 	if err := decodeInto(f.Data, &m.Hello, string(KindHello)); err != nil {

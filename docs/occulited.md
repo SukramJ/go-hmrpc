@@ -19,7 +19,7 @@ under a caller-tunable `Backoff`.
 
 | Item | Purpose |
 | --- | --- |
-| `New(Config)` | client for one box; `Config` carries `BaseURL`, `Token` or `TokenSource` (`StaticToken`, `FileToken`), `TLSFingerprint`, `InsecureSkipVerify`, `Logger`, `Timeout` (default `DefaultTimeout`, 40 s) |
+| `New(Config)` | client for one box; `Config` carries `BaseURL`, `Token` or `TokenSource` (`StaticToken`, `FileToken`), `TLSFingerprint`, `InsecureSkipVerify`, `Logger`, `Timeout` (default `DefaultTimeout`, 40 s). `TLSFingerprint` needs an `https` base URL. `FileToken` reads a regular file of at most 1 KiB |
 | `Client.Detect(ctx)` | classifies a base URL: `DetectLite`, `DetectLiteNotReady`, `DetectCCU`, `DetectUnknown` |
 | `Client.XMLRPCURL(iface)`, `Client.HTTPClient()` | the lite-rpc proxy endpoint of an interface and the HTTP client to hand to `xmlrpc.NewClient` |
 | `ClassifyFault(err)`, `ParseTierFault(msg)` | recognise the proxy's refusals that arrive as XML-RPC faults over HTTP 200 |
@@ -47,7 +47,8 @@ under a caller-tunable `Backoff`.
 | A stream event carries the value as JSON: the XML-RPC type is lost on the way (a double 1.0 arrives as 1, a dateTime or base64 as its raw string); the consumer re-types it from the paramset description. | `occulited.Event` |
 | A `resync` message reports missed messages: `boot` (the box restarted or the resume id is foreign), `gap` (the ring no longer covers the resume position), `overflow` (the stream's queue overflowed; the stream ends right after). | `occulited.Resync` |
 | On the metadata stream every event of one mutation carries the same revision. Since openccu-lite 2.2.0-rc.1 a subscriber receives a revision whole; one without room for all of its events gets `{"kind":"resync"}` in their place and the stream ends (occulited `internal/meta/store.go:164-176`, `internal/httpapi/meta.go:677-681` at `201da94`). An older box drops the events that do not fit, which can cut a revision short without a revision gap. The consumer re-reads the snapshot on a resync or a revision gap. | `occulited.MetaResync` |
-| `Detect` reads `GET /api/meta/v1/version` (a JSON document with `"api":"meta"` is a lite box), treats 503 `starting` as a starting box, and otherwise asks `GET /ise/checkrega.cgi` (body `OK`) to tell a CCU from unknown. | `occulited.Client.Detect`; `hmrpctest/golden/occulited/lite/detect.response` |
+| `Detect` reads `GET /api/meta/v1/version` (a JSON document with `"api":"meta"` is a lite box), treats 503 `starting` as a starting box, and otherwise asks `GET /ise/checkrega.cgi` (body `OK`) to tell a CCU from unknown. Neither request carries the token; the box answers the version document without one. | `occulited.Client.Detect`; occulited `internal/httpapi/auth.go:451` at `492a141`; `hmrpctest/golden/occulited/lite/detect.response` |
+| With its HTTPS redirect on, the box sends a request on port 80 to the same host over HTTPS. The client follows that redirect, and one on the same scheme, host and port; it follows no other, so credentials stay on the box. | `occulited.Client.HTTPClient`; openccu-lite `buildroot-external/overlay/base/etc/lighttpd/conf.d/httpsredirect.conf:12-16` at `67ae1da08` |
 | A metadata ref in a URL path has `:` encoded too. | `occulited.EscapeRef` |
 
 `TestGoldenLiteBoxReplays` in `occulited/golden_test.go` serves every answer
@@ -73,13 +74,23 @@ non-success answer is an `*APIError` (`Status`, `Code`, `Message`, `Scope`,
 | 409 `revision-conflict` | `ErrRevisionConflict` |
 | 404 `unknown-object`, `unknown-group` | `ErrUnknownObject`, `ErrUnknownGroup` |
 | 429 `too-many-streams` | `ErrTooManyStreams` |
+| redirect to another host or port, or from HTTPS to HTTP | `*APIError` with the 3xx status; nothing is sent there |
 | answer that breaks the contract | `ErrProtocol` |
+| stream line above 1 MiB (`DefaultMaxLine`), stream frame above 2 MiB | `ErrProtocol`, wrapping `ErrLineTooLong` or `ErrFrameTooLong` |
 | API major above the supported one | `ErrUnsupportedMajor` |
 | box without the paramset route | `ErrNoParamsetRoute` |
 | TLS certificate other than the pinned one | `*FingerprintError`, matches `ErrFingerprintMismatch` |
 | certificate the box reports at the start of a pairing differs from the one seen, or a poll or cancel meets another one than the start | `ErrPairingFingerprintMismatch`; the poll secret and the nonce are not sent |
 | ref, enum, node path, notice id, pairing id or interface name that is empty or has an empty, `.` or `..` part between slashes | `ErrPathSegment`, nothing sent; `XMLRPCURL` returns `""` |
 | stream silent past its heartbeat timeout, stream closed by the box | `ErrHeartbeatTimeout`, `ErrStreamEnded` |
+
+A stream reader waits as long as the box asks with `Retry-After`, but at most
+`Backoff.Max` or 60 s, whichever is longer. The body of an error answer is read
+for at most 15 s.
+
+`Config`, `LoginResult`, `Pairing`, `PairingResult` and `RestoreApplyRequest`
+mask their credential when they are printed with `fmt` or logged with `slog`;
+the fields and their JSON form are unchanged.
 
 ## Example
 
