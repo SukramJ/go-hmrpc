@@ -81,6 +81,9 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   a longer deadline, and follows a redirect only to the same server or from
   http to https on the same host. Any other redirect fails the call with its
   HTTP status. A consumer that needs something else passes its own client.
+- `ccu`: a panic in a hook, in the watcher, or, on an openccu-lite
+  connection, in the handler or `Lite.TypeValue` is logged with its stack
+  instead of ending the process; a hook is reported as `HookFailed`.
 - `ccu`: `New` logs a warning for an interface with an `http://` URL when both
   `TLS` and `Credentials` are set.
 

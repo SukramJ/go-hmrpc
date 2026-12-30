@@ -181,10 +181,14 @@ type Config struct {
 
 	// Handler receives the CCU's callbacks for every interface. PONG events
 	// never reach it; they are the connection's own keep-alive. Required.
+	// On an openccu-lite connection, where it runs on the connection's own
+	// goroutines, a panic in it is logged and ends only the call it
+	// happened in.
 	Handler callback.Handler
 	// Hooks are where the consumer's own order enters.
 	Hooks Hooks
-	// Watcher receives every [Event]; nil drops them.
+	// Watcher receives every [Event]; nil drops them. A panic in it is
+	// logged and loses that event.
 	Watcher Watcher
 	// Observer sees the calls of the connection's clients (interface
 	// processes, JSON-RPC, ReGa), not its requests to checkrega.cgi or to

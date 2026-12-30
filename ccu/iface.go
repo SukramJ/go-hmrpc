@@ -509,7 +509,7 @@ func (ic *iface) attempt(ctx context.Context, n int) (Stage, error) {
 	ic.mu.Unlock()
 	if h := ic.c.cfg.Hooks.AfterReconnect; h != nil && again {
 		enter(StageAfterReconnect)
-		if err := h(ctx, ic.name); err != nil {
+		if err := ic.c.guard("AfterReconnect", func() error { return h(ctx, ic.name) }); err != nil {
 			if ctx.Err() == nil {
 				ic.c.emit(HookFailed{Base: ic.c.base(), Hook: "AfterReconnect", Interface: ic.name, Err: err})
 			}

@@ -30,7 +30,8 @@ import (
 
 // Hooks are the two places where the consumer's own order enters. Both
 // run on the connection's goroutines with a context that ends on
-// [Connection.Close]; nil skips a hook.
+// [Connection.Close]; nil skips a hook. A panic counts as an error: it is
+// logged with its stack and reported as [HookFailed].
 type Hooks struct {
 	// BeforeRegister runs once, after the readiness gate and before the
 	// first interface is registered: what must exist before devices are
@@ -431,7 +432,7 @@ func (c *Connection) boot(ctx context.Context) {
 		return
 	}
 	if h := c.cfg.Hooks.BeforeRegister; h != nil {
-		if err := h(ctx); err != nil && ctx.Err() == nil {
+		if err := c.guard("BeforeRegister", func() error { return h(ctx) }); err != nil && ctx.Err() == nil {
 			c.log.Warn("before-register hook failed", slog.Any("err", err))
 			c.emit(HookFailed{Base: c.base(), Hook: "BeforeRegister", Err: err})
 		}
@@ -687,5 +688,8 @@ func (c *Connection) emit(e Event) {
 	}
 	c.notifyMu.Lock()
 	defer c.notifyMu.Unlock()
-	c.cfg.Watcher.Notify(e)
+	_ = c.guard("Watcher", func() error {
+		c.cfg.Watcher.Notify(e)
+		return nil
+	})
 }

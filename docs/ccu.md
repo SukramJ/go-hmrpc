@@ -217,6 +217,15 @@ the throttle, and later writes to that interface wait behind it; without a
 although `TLS` is set; the credentials then cross the network readable, and
 `New` logs a warning that names the interface.
 
+## Panics in consumer code
+
+A panic in a hook, in the watcher, or, on an openccu-lite connection, in the
+handler or `Lite.TypeValue` is logged as an error with its stack and does not
+end the process. A hook counts as failed (`HookFailed`); the watcher loses
+that event; the handler loses that call, and a failed inventory exchange is
+repeated. On a CCU or Homegear the handler runs under the receiver's
+listeners.
+
 ## Callbacks from other hosts
 
 The callback protocols carry no authentication, and supervision rests on
