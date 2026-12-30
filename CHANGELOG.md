@@ -12,6 +12,13 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   above the client's `WithResponseLimit`.
 - `occulited.ErrPathSegment` reports a value that cannot stand in a request
   path.
+- `hmrpc.Mux.SetBatchAnswerLimit` and `xmlrpc.WithAnswerLimit` set the limits
+  named under "Changed".
+- `ccu.Config.CallbackPathSecret` puts the XML-RPC callback route on a path
+  segment only the consumer and the CCU know, instead of the connection's
+  name; `receiver.WithSecretSegment` does it for one route. Unset, nothing
+  changes. docs/ccu.md, "Callbacks from other hosts", says what supervision
+  rests on and what protects BIN-RPC, which has no path.
 
 ### Changed
 
@@ -34,6 +41,51 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The golden `Device.listAllDetail` answer in `hmrpctest` has other pseudonyms
   for the eleven channel names with a slash; its structure and length are the
   same.
+- A method name, an interface id or a path a peer sent is shortened to 64
+  bytes, with its full length behind it (`abc...(1048576 bytes)`), in the log
+  records of the `receiver`, `xmlrpc` and `binrpc` servers and in the fault
+  messages the module builds from it (`method not found: …`, `no route
+  registered: …`). A logged fault message is shortened to 512 bytes; the
+  fault a handler returns is answered unchanged. Dispatch and observers use
+  the full name as before.
+- `xmlrpc.Server` answers a request that does not decode with HTTP 400 and
+  the fixed text `decode request failed`; the reason is in the debug log only.
+- The errors of the `xmlrpc` decoder quote at most 64 bytes of a value or an
+  element name. They match `hmrpc.ErrMalformed` as before; for a number they
+  wrap `strconv.ErrSyntax` or `strconv.ErrRange`, no longer a
+  `*strconv.NumError`, whose text repeats the number.
+- The answer of a `system.multicall` is limited while it is built, to 10 MiB
+  (the largest BIN-RPC message, and the default response limit of the XML-RPC
+  client): `hmrpc.DefaultBatchAnswerLimit` for an `hmrpc.Mux`,
+  `binrpc.MaxMessageSize` for the BIN-RPC listener of `receiver`. A larger
+  one is answered with one fault, and its remaining sub-calls do not run;
+  over BIN-RPC the connection was closed before.
+- `xmlrpc.Server` answers a fault when a response exceeds 10 MiB
+  (`xmlrpc.DefaultResponseLimit`). A server that has to send more, such as a
+  simulator with a very large inventory, sets `xmlrpc.WithAnswerLimit`.
+- `receiver` logs the failed sub-calls of a BIN-RPC `system.multicall` in one
+  record, `receiver: binrpc multicall sub-calls failed`, with `failed`, `calls`
+  and the first failure, instead of one record for each.
+- `receiver`: the log line of a callback on an unrouted path no longer names
+  the segment after `/RPC2/`.
+- `reliability`: a write that waits, in the queue or for its next attempt, is
+  no longer sent once a newer write to the same target was sent. It fails
+  with `ErrSuperseded` where it was sent after the newer one before, and a
+  consumer has to expect that error from calls that set no `CallOptions`. The
+  target is the single parameter (address, paramset, name); writes to
+  different parameters do not affect each other. A `putParamset` that shares
+  one member with a newer write fails as a whole. docs/reliability.md, "Order
+  of writes", has the rule.
+
+### Fixed
+
+- `reliability.CallOptions.Supersede` also ends older calls that wait for
+  their next attempt, and a repeated call no longer cancels newer ones.
+  `Caller.Purge` ends calls that wait for their next attempt too.
+- `ccu`, openccu-lite: a state message for an interface the box never
+  introduced is ignored, and the connection keeps at most 256 interface names
+  it does not carry and the value types of at most 8192 addresses per
+  interface.
 
 ## [0.2.15] - 2026-12-24
 

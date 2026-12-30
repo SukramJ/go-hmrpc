@@ -4,11 +4,13 @@
 package receiver
 
 import (
+	"crypto/subtle"
 	"log/slog"
 	"net/http"
 	"strings"
 
 	hmrpc "sukramj.dev/go-hmrpc"
+	"sukramj.dev/go-hmrpc/internal/clip"
 	"sukramj.dev/go-hmrpc/xmlrpc"
 )
 
@@ -24,8 +26,10 @@ type xmlrpcRoute struct {
 // xmlrpcRouter is the HTTP handler of the XML-RPC listener.
 type xmlrpcRouter struct{ r *Receiver }
 
-// ServeHTTP routes /RPC2/<name> to the route registered under name. The
-// bare root / is routed to the only route when exactly one is registered:
+// ServeHTTP routes /RPC2/<name> to the route registered under name, or to
+// the one whose secret segment it is ([WithSecretSegment]). The bare root /
+// is routed to the only route when exactly one is registered and that has
+// no secret segment:
 // a CCU can be told a callback URL without a path, and with one route there
 // is no doubt where it belongs; otherwise it is answered 404, as is a name
 // under /RPC2/ that is not registered. Any other path goes to
@@ -45,9 +49,10 @@ func (x xmlrpcRouter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		r.xmlrpcUnroutable.Add(1)
 		// Warn, not Debug: this is a callback a CCU delivered and nobody
 		// took. A push channel that drops silently looks exactly like a
-		// quiet one.
+		// quiet one. The segment is left out: it can be the secret one of a
+		// route that is not registered yet or no longer.
 		r.logger.Warn("receiver: xmlrpc callback on an unrouted path, dropped",
-			slog.String("path", p),
+			slog.String("path", clip.Name(loggedPath(p))),
 			slog.String("remote", req.RemoteAddr))
 		http.Error(w, "not found", http.StatusNotFound)
 		return
@@ -60,14 +65,29 @@ func (r *Receiver) resolveXMLRPC(p string) *xmlrpcRoute {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	if name, ok := routeFromPath(p); ok {
-		return r.xmlrpcRoutes[name]
+		for _, rt := range r.xmlrpcRoutes {
+			if subtle.ConstantTimeCompare([]byte(rt.segment()), []byte(name)) == 1 {
+				return rt
+			}
+		}
+		return nil
 	}
 	if (p == "/" || p == "") && len(r.xmlrpcRoutes) == 1 {
 		for _, rt := range r.xmlrpcRoutes {
-			return rt
+			if rt.secret == "" {
+				return rt
+			}
 		}
 	}
 	return nil
+}
+
+// loggedPath returns p without what follows /RPC2/.
+func loggedPath(p string) string {
+	if strings.HasPrefix(p, rpcPathPrefix) {
+		return rpcPathPrefix + "..."
+	}
+	return p
 }
 
 // routeFromPath extracts <name> from /RPC2/<name>. Exactly one segment

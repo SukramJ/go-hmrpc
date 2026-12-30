@@ -62,11 +62,31 @@ type RouteOption func(*route)
 // WithObserver sets the [Observer] of a route.
 func WithObserver(o Observer) RouteOption { return func(rt *route) { rt.obs = o } }
 
+// WithSecretSegment makes an XML-RPC route answer on /RPC2/<segment>
+// instead of /RPC2/<name>; pass segment in place of the name to
+// [Receiver.XMLRPCURL]. The route keeps its name everywhere else: for
+// [Receiver.Deregister], the [Observer] and [Stats]. It is not reachable
+// under its name nor on the bare root, and the receiver logs no segment.
+// segment must be a [ValidName]; empty changes nothing. A BIN-RPC route has
+// no path and ignores it.
+func WithSecretSegment(segment string) RouteOption {
+	return func(rt *route) { rt.secret = segment }
+}
+
 // route is one registration: the handler's mux, observed.
 type route struct {
-	key string
-	mux *hmrpc.Mux
-	obs Observer
+	key    string
+	secret string // the path segment instead of key; "" for none
+	mux    *hmrpc.Mux
+	obs    Observer
+}
+
+// segment returns the path segment the route answers on.
+func (rt *route) segment() string {
+	if rt.secret != "" {
+		return rt.secret
+	}
+	return rt.key
 }
 
 func newRoute(key string, h callback.Handler, opts []RouteOption) *route {

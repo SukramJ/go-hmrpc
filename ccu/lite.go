@@ -145,14 +145,15 @@ func (c *Connection) liteHello(ctx context.Context, h *occulited.Hello, reconnec
 			}
 		}
 	}
-	box := make(map[string]boxIface, len(h.Interfaces))
-	for _, hi := range h.Interfaces {
-		box[strings.ToLower(hi.Name)] = boxIface{name: hi.Name, state: hi.State}
-	}
 	c.liteMu.Lock()
 	prev := c.liteBox.ifaces
-	c.liteBox = liteBox{known: true, ifaces: box}
 	set := c.set.Load()
+	c.liteBox = liteBox{known: true, ifaces: map[string]boxIface{}}
+	for _, hi := range h.Interfaces {
+		key := strings.ToLower(hi.Name)
+		c.liteBox.keep(key, boxIface{name: hi.Name, state: hi.State}, set.byName[key] != nil)
+	}
+	box, full := c.liteBox.ifaces, c.liteBox.full
 	for _, ic := range set.list {
 		b, listed := box[strings.ToLower(ic.name)]
 		v := boxVerdict(b.state, listed)
@@ -183,6 +184,9 @@ func (c *Connection) liteHello(ctx context.Context, h *occulited.Hello, reconnec
 		}
 	}
 	c.liteMu.Unlock()
+	if full {
+		c.warnLiteFull()
+	}
 	for _, e := range events {
 		c.emit(e)
 	}
@@ -190,7 +194,9 @@ func (c *Connection) liteHello(ctx context.Context, h *occulited.Hello, reconnec
 
 // liteInterface follows an interface process's state change on the box,
 // and reports an interface the box added that the connection does not
-// carry, or removed while the connection carries it.
+// carry, or removed while the connection carries it. "added" introduces a
+// name; "up", "down" and "restarted" are kept only for one the box has
+// introduced or the connection carries.
 func (c *Connection) liteInterface(ch *occulited.InterfaceChange) {
 	if ch == nil {
 		return
@@ -203,19 +209,20 @@ func (c *Connection) liteInterface(ch *occulited.InterfaceChange) {
 	// name the hello listed, or a "removed" for one it left out, was
 	// reported by the hello already.
 	_, had := c.liteBox.ifaces[key]
+	ic, ok := c.find(ch.Interface)
+	kept, wasFull := false, c.liteBox.full
 	switch ch.State {
 	case "removed":
 		delete(c.liteBox.ifaces, key)
 	case "added", "up", "down", "restarted":
-		if c.liteBox.ifaces == nil {
-			c.liteBox.ifaces = map[string]boxIface{}
+		if had || ok || ch.State == "added" {
+			kept = c.liteBox.keep(key, boxIface{name: ch.Interface, state: ch.State}, ok)
 		}
-		c.liteBox.ifaces[key] = boxIface{name: ch.Interface, state: ch.State}
 	}
-	ic, ok := c.find(ch.Interface)
+	full := c.liteBox.full && !wasFull
 	var e Event
 	switch {
-	case !ok && !had && ch.State == "added":
+	case !ok && !had && kept && ch.State == "added":
 		e = InterfaceAppeared{Base: c.base(), Interface: ch.Interface}
 	case ok && had && ch.State == "removed":
 		e = InterfaceDisappeared{Base: c.base(), Interface: ic.name}
@@ -224,9 +231,18 @@ func (c *Connection) liteInterface(ch *occulited.InterfaceChange) {
 		c.liteFollow(ic, ch)
 	}
 	c.liteMu.Unlock()
+	if full {
+		c.warnLiteFull()
+	}
 	if e != nil {
 		c.emit(e)
 	}
+}
+
+// warnLiteFull says, once per hello, that the box reports more interfaces
+// than the connection keeps.
+func (c *Connection) warnLiteFull() {
+	c.log.Warn("the box reports more interfaces than are kept; further ones are ignored", slog.Int("limit", maxLiteInterfaces))
 }
 
 // liteFollow applies an interface message to an interface the connection
@@ -414,6 +430,20 @@ func (c *Connection) liteValue(ctx context.Context, ic *iface, address, paramete
 	return jsonValue(raw, ic.paramType(ctx, address, parameter))
 }
 
+// maxTypedAddresses bounds the addresses whose value types an interface
+// caches. It is an operating choice: a captured box has 66 addresses on one
+// interface (hmrpctest/golden/occulited/lite/BidCos-RF_listDevices.response),
+// and a system beyond the bound loses nothing but repeated reads.
+const maxTypedAddresses = 8192
+
+// keepTypes caches the types of an address; a full cache starts anew.
+func (ic *iface) keepTypes(address string, types map[string]string) {
+	if _, ok := ic.types[address]; !ok && len(ic.types) >= maxTypedAddresses {
+		clear(ic.types)
+	}
+	ic.types[address] = types
+}
+
 // paramType returns the TYPE of parameter in the VALUES paramset of
 // address, or "" when it is not known. A description is read once per
 // address; an address the process refuses with a fault is remembered as
@@ -428,7 +458,7 @@ func (ic *iface) paramType(ctx context.Context, address, parameter string) strin
 	if err != nil {
 		var f *hmrpc.Fault
 		if errors.As(err, &f) {
-			ic.types[address] = map[string]string{}
+			ic.keepTypes(address, map[string]string{})
 		}
 		ic.c.log.Debug("lite value type unknown", slog.String("interface", ic.name),
 			slog.String("address", address), slog.Any("err", err))
@@ -438,7 +468,7 @@ func (ic *iface) paramType(ctx context.Context, address, parameter string) strin
 	for i := range desc.Parameters {
 		types[desc.Parameters[i].ID] = desc.Parameters[i].Type
 	}
-	ic.types[address] = types
+	ic.keepTypes(address, types)
 	return types[parameter]
 }
 

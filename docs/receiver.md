@@ -22,6 +22,7 @@ routing, the binding and the listener hygiene around them. It is the
 | `Receiver.XMLRPCAddr()`, `BINRPCAddr()` | the bound address with the **effective** port (`netip.AddrPort`) |
 | `Receiver.Register(name, h, opts...)`, `Deregister(name)` | XML-RPC route `/RPC2/<name>` to a `callback.Handler` |
 | `Receiver.RegisterBINRPC(id, h, opts...)`, `DeregisterBINRPC(id)` | BIN-RPC route for one interface id |
+| `WithSecretSegment(segment)` | the XML-RPC route answers on `/RPC2/<segment>` instead of `/RPC2/<name>`; see "Routing" |
 | `WithObserver(Observer)` | per-route hook around every dispatched callback |
 | `Receiver.XMLRPCURL(host, name)` | `http://<host>:<effective port>/RPC2/<name>`, the URL to pass to `init` |
 | `Receiver.BINRPCURL(host)` | `xmlrpc_bin://<host>:<effective port>` |
@@ -39,17 +40,23 @@ URL announced in `init`, and that character set survives a URL verbatim, so
 the announced URL and the matched route are the same string; it also keeps
 `/RPC2/..`, `/RPC2/%2e%2e` and an encoded slash (`/RPC2/a%2fb`) away from
 every route. The bare root `/` goes to the only route when exactly one is
-registered and is answered 404 otherwise. A path outside `/` and `/RPC2/` is
+registered and is answered 404 otherwise. A route registered with
+`WithSecretSegment` answers on that segment only, neither on its name nor on
+the bare root; its name stays its key for `Deregister`, the observer and
+`Stats`, and a segment that is another route's segment or name is refused
+with `ErrRouteExists`. A path outside `/` and `/RPC2/` is
 served by `Config.Fallback`, or answered 404. An unroutable callback is
 answered 404 and logged at warn: a callback nobody takes must not look like
-a quiet channel.
+a quiet channel. The log line names the peer and leaves out what follows
+`/RPC2/`, which can be the secret segment of a route that is not registered
+yet or no longer.
 
 **BIN-RPC** is routed by the interface id, the first argument of a
 callback that is not a `system.*` method (the id the client passed to `init`):
 
 | Call | Routing |
 | --- | --- |
-| `system.multicall` | unwrapped first: each `{methodName, params}` entry is routed by its own first parameter, so one batch may serve several routes. A sub-call that fails, an unknown id included, is answered with a fault struct in its slot and the others proceed. A void result is answered `true`, as `hmrpc.Mux` does. A malformed envelope or entry (not an array, not a struct, no `methodName`) faults the whole batch; an entry without `params` is a call without parameters. |
+| `system.multicall` | unwrapped first: each `{methodName, params}` entry is routed by its own first parameter, so one batch may serve several routes. A sub-call that fails, an unknown id included, is answered with a fault struct in its slot and the others proceed. A void result is answered `true`, as `hmrpc.Mux` does. A malformed envelope or entry (not an array, not a struct, no `methodName`) faults the whole batch; an entry without `params` is a call without parameters. An answer that grows beyond `binrpc.MaxMessageSize` faults the batch, and its remaining sub-calls do not run. Failed sub-calls are logged at warn in one record per request, with their number and the first of them. |
 | `system.listMethods`, `system.methodHelp`, `system.methodSignature` | need no id; answered from the callback method set, which is the same for every route |
 | anything else | `params[0]` must be a string naming a registered id |
 
@@ -59,6 +66,11 @@ with an id no route is registered for is answered with fault -1
 last one wrapping `ErrNoRoute` (`binrpc event: receiver: no route
 registered: <id>`). CUxD reports its events as `system.multicall` batches
 ([callback.md](./callback.md), wire facts).
+
+In log records and in these messages a method name, an id or a path longer
+than 64 bytes is cut and followed by its full length
+(`abc...(1048576 bytes)`), so neither grows with what a peer sends. Routing
+compares the full text.
 
 Registration is safe while serving. A name or id that is registered already
 is refused with `ErrRouteExists`; one handler may be registered under
@@ -94,6 +106,9 @@ socket without sending. An IPv6 host is bracketed in the URL.
   restart. A refused peer is closed before a byte is read: in the accept
   path for XML-RPC, through `binrpc.WithPeerFilter` for BIN-RPC. IPv4-mapped
   IPv6 addresses are unmapped first. Nil, or no prefixes, admits every peer.
+  The callback protocols carry no authentication; for BIN-RPC, which has no
+  path, this list is the only protection against callbacks from other hosts
+  ([ccu.md](./ccu.md), "Callbacks from other hosts").
 - **Refused peers.** `Config.OnPeerRefused`, when set, is called once per
   refused connection with a `RefusedPeer`: the peer's address and port
   (unmapped), the listener (`ListenerXMLRPC`, `ListenerBINRPC`) and the
@@ -105,7 +120,8 @@ socket without sending. An IPv6 host is bracketed in the URL.
 - **Connection cap.** `Config.MaxConnections` caps each listener. Accept
   waits for a free slot; a refused peer never holds one.
 - **Limits and timeouts.** `Config.RequestLimit` bounds a request on both
-  listeners. The XML-RPC listener reads headers within 5 s, a request within
+  listeners, and with it the number of sub-calls in a batch, which has no
+  limit of its own. An answer is bounded by 10 MiB on both. The XML-RPC listener reads headers within 5 s, a request within
   30 s, writes within 30 s and keeps an idle connection 60 s; BIN-RPC uses
   `Config.BINRPCIOTimeout` (default `binrpc.DefaultServerIOTimeout`) per
   read, write and idle wait, and keeps a connection open across requests.

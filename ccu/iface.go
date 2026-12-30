@@ -320,7 +320,11 @@ func (ic *iface) callbackURL(ctx context.Context) (string, error) {
 		// "Wire facts"); the receiver routes by the interface id.
 		return ic.c.cfg.Receiver.BINRPCURL(host)
 	}
-	return ic.c.cfg.Receiver.XMLRPCURL(host, ic.c.cfg.Name)
+	segment := ic.c.cfg.Name
+	if s := ic.c.cfg.CallbackPathSecret; s != "" {
+		segment = s
+	}
+	return ic.c.cfg.Receiver.XMLRPCURL(host, segment)
 }
 
 // register unregisters any earlier registration of this process and
