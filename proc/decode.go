@@ -132,6 +132,22 @@ func asArray(what string, v value.Value) (value.Array, error) {
 	return a, nil
 }
 
+// arrayOf returns v as an array whose every element is a T, or reports what it
+// is instead. A decoded entry takes many times the memory of the element it is
+// read from, so a list is checked before its result is allocated.
+func arrayOf[T value.Value](what, element string, v value.Value) (value.Array, error) {
+	a, err := asArray(what, v)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range a {
+		if _, ok := e.(T); !ok {
+			return nil, malformed(element, e)
+		}
+	}
+	return a, nil
+}
+
 // emptyOrArray reads a list result that a process sends as an empty value
 // when it has nothing to list: the decoder sees an empty string there.
 func emptyOrArray(what string, v value.Value) (value.Array, error) {

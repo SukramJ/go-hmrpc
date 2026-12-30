@@ -69,6 +69,9 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The golden `Device.listAllDetail` answer in `hmrpctest` has other pseudonyms
   for the eleven channel names with a slash; its structure and length are the
   same.
+- The golden openccu-lite answers `enums`, `objects` and `snapshot` in
+  `hmrpctest` have pseudonyms for the ids of the enum nodes, too; structure and
+  length are the same.
 - A method name, an interface id or a path a peer sent is shortened to 64
   bytes, with its full length behind it (`abc...(1048576 bytes)`), in the log
   records of the `receiver`, `xmlrpc` and `binrpc` servers and in the fault
@@ -121,6 +124,28 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   list is ignored.
 - `ccu`: `New` logs a warning for an interface with an `http://` URL when both
   `TLS` and `Credentials` are set.
+- The `jsonrpc`, `rega` and `xmlrpc` clients follow no redirect: a 3xx answer
+  is `ErrClientException` (`ErrInternalBackendException` for
+  `jsonrpc.Client.DownloadBackup`). A client given with `WithHTTPClient` that
+  has a `CheckRedirect` keeps it, now also for `DownloadBackup`. An endpoint
+  that answers with a redirect to its real address has to be configured with
+  that address.
+- `jsonrpc.Client.DownloadBackup` returns an error instead of the bytes for an
+  empty answer, an HTML page and the CCU's "ERROR: creating backup", and does
+  not read the body of an error answer.
+- The errors of `NewClient` in `jsonrpc`, `rega` and `xmlrpc` name what is
+  wrong with the endpoint and no longer repeat it, and a transport error of
+  `DownloadBackup` no longer holds the URL: both can carry a credential.
+- `jsonrpc`: a login answered with HTTP 401 or 403 starts the login back-off
+  like one the CCU rejects; until it elapses, calls fail with `ErrAuthFailure`
+  and send nothing.
+- `jsonrpc.Substitute` refuses a value with a character outside ISO-8859-1 with
+  `ErrScriptParam`, which then also matches `hmrpc.ErrUnencodableString`. The
+  template itself is not checked.
+- `jsonrpc.Error`, `hmrpc.Fault` and the login log record shorten the text of the
+  CCU to 512 bytes and add its full length; the fields `Message` and `Data` stay
+  as received. Other errors of `jsonrpc`, `rega` and `proc` quote at most 64
+  bytes of an answer.
 
 ### Fixed
 
@@ -146,6 +171,19 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   than 128 bytes, is refused with `ErrProtocol` instead of being kept as the
   resume position, which failed every later connection. Such an
   `EventsOptions.LastEventID` leads to a resync.
+- `jsonrpc.Client`: `Login`, `Renew` and `Logout` run one after the other with
+  the logins the client does itself. Concurrent logins leave one session open on
+  the CCU, and `Logout` ends the session it was called for, also one whose login
+  was still under way. Waiting for another caller's login ends with `ctx`.
+- `proc`: a list or a paramset description with an element of the wrong kind is
+  refused before memory for the decoded result is allocated.
+- `cmd/hmrpc-capture` replaces IP and hardware addresses wherever they stand in
+  an exchange, the ids of openccu-lite enum nodes, the serial number and the host
+  name of a UPnP description, and every session of a run. It names the members
+  whose strings it kept, for review.
+- `cmd/hmrpc-capture`: Ctrl-C or the end of the ten minutes ends a run in order:
+  the callback registration is removed, a switched test device is set back, the
+  session is logged out, and no fixture is written.
 - `reliability.CallOptions.Supersede` also ends older calls that wait for
   their next attempt, and a repeated call no longer cancels newer ones.
   `Caller.Purge` ends calls that wait for their next attempt too.

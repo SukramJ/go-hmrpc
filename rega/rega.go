@@ -26,12 +26,12 @@ import (
 	"html"
 	"io"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
 	hmrpc "sukramj.dev/go-hmrpc"
+	"sukramj.dev/go-hmrpc/internal/clip"
 	"sukramj.dev/go-hmrpc/internal/httpx"
 	"sukramj.dev/go-hmrpc/internal/latin1"
 	"sukramj.dev/go-hmrpc/internal/sendtrack"
@@ -72,6 +72,13 @@ type Option func(*Client)
 
 // WithHTTPClient sets the HTTP client, for TLS, proxies and timeouts. The
 // default is a client with [DefaultTimeout] and a transport of its own.
+//
+// The default takes a proxy from the environment (HTTP_PROXY, HTTPS_PROXY,
+// NO_PROXY), and over plain HTTP that proxy sees the credentials. An hc whose
+// Transport has no Proxy uses none.
+//
+// No redirect is followed unless hc has a CheckRedirect of its own: the call
+// fails with the error of the HTTP status.
 func WithHTTPClient(hc *http.Client) Option { return func(c *Client) { c.hc = hc } }
 
 // WithBasicAuth sends HTTP Basic credentials with every run. A CCU with
@@ -91,9 +98,9 @@ func WithResponseLimit(n int64) Option { return func(c *Client) { c.limit = n } 
 // "http://ccu:8181" or "https://ccu:48181". An empty path or "/" becomes
 // [Path]; any other path is used as given.
 func NewClient(rawURL string, opts ...Option) (*Client, error) {
-	u, err := url.Parse(rawURL)
-	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return nil, fmt.Errorf("rega: endpoint %q is not an http(s) URL", rawURL)
+	u, err := httpx.ParseEndpoint(rawURL)
+	if err != nil {
+		return nil, fmt.Errorf("rega: %w", err)
 	}
 	if u.Path == "" || u.Path == "/" {
 		u.Path = Path
@@ -112,6 +119,7 @@ func NewClient(rawURL string, opts ...Option) (*Client, error) {
 	if c.hc == nil {
 		return nil, errors.New("rega: WithHTTPClient(nil)")
 	}
+	c.hc = httpx.WithoutRedirects(c.hc)
 	if c.observer == nil {
 		c.observer = hmrpc.NopObserver{}
 	}
@@ -281,7 +289,7 @@ func Parse(raw []byte) (*Result, error) {
 		rest = tail
 		if n < len(meta) {
 			if name != meta[n] {
-				return nil, fmt.Errorf("rega: trailer entry %d is <%s>, want <%s>: %w", n, name, meta[n], hmrpc.ErrMalformed)
+				return nil, fmt.Errorf("rega: trailer entry %d is <%s>, want <%s>: %w", n, clip.Name(name), meta[n], hmrpc.ErrMalformed)
 			}
 			continue
 		}
@@ -302,7 +310,7 @@ func element(s string) (name, val, rest string, err error) {
 	closeTag := "</" + name + ">"
 	j := strings.Index(s[end+1:], closeTag)
 	if j < 0 {
-		return "", "", "", fmt.Errorf("rega: trailer: <%s> is not closed: %w", name, hmrpc.ErrMalformed)
+		return "", "", "", fmt.Errorf("rega: trailer: <%s> is not closed: %w", clip.Name(name), hmrpc.ErrMalformed)
 	}
 	return name, s[end+1 : end+1+j], s[end+1+j+len(closeTag):], nil
 }

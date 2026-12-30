@@ -377,7 +377,7 @@ func (p *Client) GetLinks(ctx context.Context, address string, flags GetLinksFla
 	if err != nil {
 		return nil, err
 	}
-	a, err := asArray("getLinks", v)
+	a, err := arrayOf[value.Struct]("getLinks", "link", v)
 	if err != nil {
 		return nil, err
 	}
@@ -501,7 +501,7 @@ func (p *Client) ListBidcosInterfaces(ctx context.Context) ([]BidcosInterface, e
 	if err != nil {
 		return nil, err
 	}
-	a, err := asArray("listBidcosInterfaces", v)
+	a, err := arrayOf[value.Struct]("listBidcosInterfaces", "BidCos interface", v)
 	if err != nil {
 		return nil, err
 	}

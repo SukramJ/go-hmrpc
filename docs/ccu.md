@@ -213,8 +213,9 @@ all its HTTP requests:
 
 A client passed in `Config.HTTPClient` is used as it is. Without a `Timeout`,
 a call without a deadline to a process that never answers keeps its place in
-the throttle, and later writes to that interface wait behind it; without a
-`CheckRedirect`, net/http follows a redirect to any host.
+the throttle, and later writes to that interface wait behind it. Without a
+`CheckRedirect`, the calls follow no redirect, and the readiness probe, which
+carries no call, follows one to any host.
 
 `Credentials` go to every interface URL. An explicit `http://` URL is used
 although `TLS` is set; the credentials then cross the network readable, and

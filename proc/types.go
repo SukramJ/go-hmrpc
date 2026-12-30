@@ -4,6 +4,7 @@
 package proc
 
 import (
+	"sukramj.dev/go-hmrpc/internal/clip"
 	"sukramj.dev/go-hmrpc/value"
 )
 
@@ -171,7 +172,7 @@ func DecodeDeviceDescription(v value.Value) (DeviceDescription, error) {
 }
 
 func decodeDeviceDescriptions(what string, v value.Value) ([]DeviceDescription, error) {
-	a, err := asArray(what, v)
+	a, err := arrayOf[value.Struct](what, "device description", v)
 	if err != nil {
 		return nil, err
 	}
@@ -295,6 +296,11 @@ func DecodeParamsetDescription(v value.Value) (ParamsetDescription, error) {
 	if err != nil {
 		return ParamsetDescription{}, err
 	}
+	for i := range s.Members { // before the result is allocated, as in arrayOf
+		if _, ok := s.Members[i].Value.(value.Struct); !ok {
+			return ParamsetDescription{}, malformed("parameter description "+clip.Name(s.Members[i].Name), s.Members[i].Value)
+		}
+	}
 	out := ParamsetDescription{Raw: s, Parameters: make([]ParameterDescription, 0, len(s.Members))}
 	for i := range s.Members {
 		d, err := decodeParameterDescription(s.Members[i].Name, s.Members[i].Value)
@@ -307,7 +313,8 @@ func DecodeParamsetDescription(v value.Value) (ParamsetDescription, error) {
 }
 
 func decodeParameterDescription(id string, v value.Value) (ParameterDescription, error) {
-	m, err := newMembers("parameter description "+id, v)
+	what := "parameter description " + clip.Name(id)
+	m, err := newMembers(what, v)
 	if err != nil {
 		return ParameterDescription{}, err
 	}
@@ -329,12 +336,12 @@ func decodeParameterDescription(id string, v value.Value) (ParameterDescription,
 		return ParameterDescription{}, m.err
 	}
 	if sv, ok := m.s.Get("SPECIAL"); ok {
-		a, err := asArray("parameter description "+id+" member SPECIAL", sv)
+		a, err := asArray(what+" member SPECIAL", sv)
 		if err != nil {
 			return ParameterDescription{}, err
 		}
 		for _, e := range a {
-			em, err := newMembers("special value of "+id, e)
+			em, err := newMembers("special value of "+clip.Name(id), e)
 			if err != nil {
 				return ParameterDescription{}, err
 			}

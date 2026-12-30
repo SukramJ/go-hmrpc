@@ -182,11 +182,33 @@ func (r *run) lite(base, token string) error {
 	return nil
 }
 
-// collectBody records the identifying strings of a JSON answer; other
-// bodies are walked by the protocol-specific collectors.
+// collectBody records the identifying strings of a JSON answer and of a UPnP
+// description; other bodies are walked by the protocol-specific collectors.
 func (r *run) collectBody(b []byte) {
 	var v any
 	if json.Unmarshal(b, &v) == nil {
 		r.collectJSON("", v)
+		return
+	}
+	if d, err := occulited.ParseUPnP(bytes.NewReader(b)); err == nil {
+		r.collectUPnP(d)
+	}
+}
+
+// collectUPnP records the serial number, the end of the UDN, and every word of
+// the friendly name and the model description that is not the manufacturer's or
+// the model's name: the box puts its host name and its serial number there. They
+// go straight to the mapper, because a serial number may be digits alone, which
+// flush keeps.
+func (r *run) collectUPnP(d occulited.UPnPDevice) {
+	r.anon.Add(d.SerialNumber)
+	if i := strings.LastIndexAny(d.UDN, ":_"); i >= 0 {
+		// "uuid:<uuid>", or "uuid:upnp-BasicDevice-1_0-<serial>".
+		r.anon.Add(strings.TrimPrefix(d.UDN[i+1:], "0-"))
+	}
+	for _, w := range strings.Fields(d.FriendlyName + " " + d.ModelDescription) {
+		if w != d.Manufacturer && w != d.ModelName && len(w) > 2 {
+			r.anon.Add(w)
+		}
 	}
 }

@@ -16,7 +16,11 @@
 // the box's token alone. The run aborts without writing anything when a string
 // it replaced (address, name, credential, session id, host) survives in any
 // fixture byte. Strings below three characters, numbers and protocol words are
-// kept, and how many is printed.
+// kept, and how many is printed, with the names of the members whose strings
+// nothing marks as identifying: read those before a commit. A number is kept
+// whatever it means, the value of a system variable among them.
+//
+// Ctrl-C ends the run: what it registered or switched is taken back first.
 package main
 
 import (
@@ -33,14 +37,18 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -70,6 +78,9 @@ var readMethods = map[string]bool{
 // callTimeout bounds one call, so a peer that never answers costs one
 // call, not the run.
 const callTimeout = time.Minute
+
+// maxRun bounds the whole run.
+const maxRun = 10 * time.Minute
 
 // readScript is the script the json part sends through ReGa.runScript; it
 // writes a constant. The rega part has its own, regaScripts.
@@ -201,6 +212,9 @@ type run struct {
 	vocab   map[string]bool
 	pending map[string]bool
 	skipped []string
+	// unlisted holds the names of the members whose strings were kept because
+	// nothing says that they identify anyone; write prints them for review.
+	unlisted map[string]bool
 }
 
 func main() {
@@ -224,6 +238,40 @@ func main() {
 	}
 }
 
+// runContext is the context of one run: it ends after maxRun, and with Ctrl-C or
+// SIGTERM, so the run can take back on the CCU what it set up. A second signal
+// ends the process at once.
+func runContext() (context.Context, context.CancelFunc) {
+	timed, cancel := context.WithTimeout(context.Background(), maxRun)
+	ctx, stop := signal.NotifyContext(timed, os.Interrupt, syscall.SIGTERM)
+	context.AfterFunc(ctx, stop)
+	return ctx, func() { stop(); cancel() }
+}
+
+// over is the error of a run that ended early, nil while it goes on. The calls
+// after that point fail for this reason alone, so nothing of the run is kept.
+func (r *run) over() error {
+	if r.ctx.Err() == nil {
+		return nil
+	}
+	return fmt.Errorf("the run ended early: %w; nothing written", context.Cause(r.ctx))
+}
+
+// closing is the context for a call that takes something back on the CCU, such
+// as the removal of a registration or the final off. It is sent also when the
+// run is over.
+func (r *run) closing() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(r.ctx), callTimeout)
+}
+
+// pause waits for d, or until the run is over.
+func (r *run) pause(d time.Duration) {
+	select {
+	case <-time.After(d):
+	case <-r.ctx.Done():
+	}
+}
+
 func capture(host, credFile, outDir, only string) error {
 	if host == "" || credFile == "" {
 		return errors.New("-host and -cred are required")
@@ -242,7 +290,7 @@ func capture(host, credFile, outDir, only string) error {
 	if _, err := rand.Read(key); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	ctx, cancel := runContext()
 	defer cancel()
 	r := &run{host: host, user: user, pass: pass, anon: anon.New(key), ctx: ctx, stats: map[string]int{}, vocab: map[string]bool{}, pending: map[string]bool{}}
 	for _, w := range strings.Fields("methodCall methodResponse methodName params param value i4 int boolean string double dateTime.iso8601 base64 struct member name array data nil fault faultCode faultString result error id version jsonrpc code message true false null") {
@@ -325,6 +373,9 @@ func capture(host, credFile, outDir, only string) error {
 	if on("rega") {
 		r.regaRuns("ReGaHss", "http://"+host+":8181")
 	}
+	if err := r.over(); err != nil {
+		return err
+	}
 	r.flush()
 	return r.write(outDir)
 }
@@ -334,8 +385,13 @@ var numeric = regexp.MustCompile(`^[-+]?\d+(\.\d+)?([eE][-+]?\d+)?$`)
 // flush hands every pending token that is safe to replace to the mapper.
 // An address is always replaced. Any other token is kept when it is a word
 // of the grammar, a number, or shorter than three bytes; those are listed
-// for review.
+// for review. A network address goes to the mapper from wherever it stands in
+// an exchange.
 func (r *run) flush() {
+	for _, e := range r.out {
+		r.collectNetwork(e.req)
+		r.collectNetwork(e.resp)
+	}
 	for t := range r.pending {
 		if serial.MatchString(t) && strings.ContainsAny(t, "0123456789") {
 			// An address, even when it reads as a number. Only the device
@@ -414,21 +470,24 @@ func (r *run) writeSwitch(url string) {
 	set := func(name string, on bool) error {
 		v := value.Bool(on)
 		guardWrite("setValue", writeAddress, writeParameter, v)
-		ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
+		ctx, cancel := r.closing()
 		_, err := c.Call(ctx, "setValue", value.String(writeAddress), value.String(writeParameter), v)
 		cancel()
 		r.keep(r.rec.take(), "xmlrpc", "HmIP-RF", name, "setValue", err)
 		return err
 	}
 	read("write_getValue_before")
+	if r.ctx.Err() != nil {
+		return
+	}
 	_ = set("write_setValue_on", true)
-	time.Sleep(3 * time.Second)
+	r.pause(3 * time.Second)
 	read("write_getValue_on")
 	if err := set("write_setValue_off", false); err != nil {
 		fmt.Fprintln(os.Stderr, "WARNING: the final off failed; switch", writeAddress, "may be on:", errorClass(err))
 		return
 	}
-	time.Sleep(3 * time.Second)
+	r.pause(3 * time.Second)
 	read("write_getValue_off")
 }
 
@@ -614,6 +673,8 @@ func (r *run) json(endpoint string) {
 		cancel()
 		r.keep(r.rec.take(), "jsonrpc", "api", name, method, err)
 		r.collectJSON("", out)
+		// A session the CCU dropped during the run was replaced by a new one.
+		r.anon.Add(c.SessionID())
 	}
 	// The first call logs in; record the login exchange on its own.
 	r.guard("Session.login")
@@ -636,7 +697,9 @@ func (r *run) json(endpoint string) {
 	call("error_method_not_found", "system.notAMethod", nil)
 	call("error_missing_argument", "Interface.getValue", jsonrpc.Params{"interface": "HmIP-RF"})
 	r.guard("Session.logout")
-	err = c.Logout(r.ctx)
+	ctx, cancel := r.closing()
+	err = c.Logout(ctx)
+	cancel()
 	r.keep(r.rec.take(), "jsonrpc", "api", "Session.logout", "Session.logout", err)
 }
 
@@ -709,6 +772,22 @@ var identifyingMembers = map[string]bool{
 	"hostname": true, "user": true, "ntp_servers": true, "ntp_servers_active": true,
 }
 
+// treeMembers are the members that hold the nodes of an openccu-lite enum tree
+// (occulited.Enum, occulited.Node). The id of a node is made from its name, a room
+// for one; elsewhere an id is a number or a protocol word.
+var treeMembers = map[string]bool{"tree": true, "children": true}
+
+// noteKept records that a string of the named member stays as it is.
+func (r *run) noteKept(member string) {
+	if member == "" {
+		return
+	}
+	if r.unlisted == nil {
+		r.unlisted = map[string]bool{}
+	}
+	r.unlisted[member] = true
+}
+
 func (r *run) collect(v value.Value) { r.walk("", v) }
 
 func (r *run) walk(member string, v value.Value) {
@@ -717,6 +796,8 @@ func (r *run) walk(member string, v value.Value) {
 		s := string(x)
 		if identifyingMembers[member] || (serial.MatchString(s) && strings.ContainsAny(s, "0123456789")) {
 			r.addWithChannel(s)
+		} else {
+			r.noteKept(member)
 		}
 	case value.Struct:
 		for _, m := range x.Members {
@@ -746,10 +827,16 @@ func (r *run) collectJSON(key string, v any) {
 	case string:
 		if identifyingMembers[key] || ipv4.MatchString(x) || (serial.MatchString(x) && strings.ContainsAny(x, "0123456789")) {
 			r.addWithChannel(x)
+		} else {
+			r.noteKept(key)
 		}
 	case map[string]any:
 		for k, e := range x {
 			r.vocab[k] = true
+			if id, ok := e.(string); ok && k == "id" && treeMembers[key] {
+				r.pending[id] = true
+				continue
+			}
 			r.collectJSON(k, e)
 		}
 	case []any:
@@ -791,6 +878,10 @@ func (r *run) write(dir string) error {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "pseudonymised %d identifying strings in %d exchanges; kept %d short or structural ones\n", r.anon.Len(), len(r.out), len(r.skipped))
+	if len(r.unlisted) > 0 {
+		fmt.Fprintf(os.Stderr, "review: strings of these members were kept unless they looked like an address: %s\n",
+			strings.Join(slices.Sorted(maps.Keys(r.unlisted)), ", "))
+	}
 	if os.Getenv("HMRPC_CAPTURE_SHOW_KEPT") != "" {
 		fmt.Fprintf(os.Stderr, "kept: %q\n", r.skipped)
 	}

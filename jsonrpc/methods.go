@@ -4,8 +4,10 @@
 package jsonrpc
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,6 +17,7 @@ import (
 	"time"
 
 	hmrpc "sukramj.dev/go-hmrpc"
+	"sukramj.dev/go-hmrpc/internal/clip"
 )
 
 // backupDownloadTimeout is the per-request HTTP timeout for the CCU backup
@@ -546,6 +549,14 @@ func (c *Client) GetSystemVariable(ctx context.Context, name string) (any, error
 // Wire: GET
 // {baseURL}/config/cp_security.cgi?sid=@{session_id}@&action=create_backup
 // (5-minute timeout).
+//
+// The archive is read into memory whatever its size: how large a CCU's backup
+// gets is not recorded, so there is no limit to name here. An answer that is no
+// archive is an error. An empty one matches [hmrpc.ErrMalformed]: the CGI
+// prints nothing for a session it does not accept
+// (www/config/cp_security.cgi:1632). So does an HTML page. The CGI's own report
+// "ERROR: creating backup" (www/config/backup.tcl:48) matches
+// [hmrpc.ErrInternalBackendException].
 func (c *Client) DownloadBackup(ctx context.Context) ([]byte, error) {
 	c.mu.Lock()
 	sid := c.sessionID
@@ -556,28 +567,29 @@ func (c *Client) DownloadBackup(ctx context.Context) ([]byte, error) {
 
 	base := c.backupBaseURL()
 	if base == "" {
-		return nil, c.wrap("download_backup", fmt.Errorf("cannot derive base URL from endpoint %q: %w", c.cfg.endpoint, hmrpc.ErrUnsupported))
+		return nil, c.wrap("download_backup", fmt.Errorf("cannot derive the base URL from the endpoint: %w", hmrpc.ErrUnsupported))
 	}
 
 	downloadURL := base + "/config/cp_security.cgi?sid=@" + url.QueryEscape(sid) + "@&action=create_backup"
 
 	// The archive is created before it is served, which takes far longer
-	// than an API call; keep the transport, replace the timeout.
-	hc := &http.Client{Transport: c.httpClient.Transport, Timeout: backupDownloadTimeout}
+	// than an API call; keep the client, replace the timeout.
+	hc := *c.httpClient
+	hc.Timeout = backupDownloadTimeout
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, http.NoBody)
 	if err != nil {
-		return nil, c.wrap("download_backup", fmt.Errorf("build request: %w", err))
+		return nil, c.wrap("download_backup", fmt.Errorf("build request: %w", withoutURL(err)))
 	}
 
 	resp, err := hc.Do(req)
 	if err != nil {
-		return nil, c.wrap("download_backup", fmt.Errorf("%w: %w", hmrpc.ErrNoConnection, err))
+		return nil, c.wrap("download_backup", fmt.Errorf("%w: %w", hmrpc.ErrNoConnection, withoutURL(err)))
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		_, _ = io.Copy(io.Discard, resp.Body)
+		// The body is left unread: nothing uses it, and it has no known end.
 		return nil, c.wrap("download_backup", fmt.Errorf("CCU returned HTTP %d: %w", resp.StatusCode, hmrpc.ErrInternalBackendException))
 	}
 
@@ -585,7 +597,32 @@ func (c *Client) DownloadBackup(ctx context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, c.wrap("download_backup", fmt.Errorf("read response body: %w", err))
 	}
+	if err := checkArchive(data); err != nil {
+		return nil, c.wrap("download_backup", err)
+	}
 	return data, nil
+}
+
+// withoutURL drops the URL net/http puts in front of a transport error: the
+// backup's URL carries the session ID, and the error may reach a log.
+func withoutURL(err error) error {
+	if ue, ok := errors.AsType[*url.Error](err); ok {
+		return ue.Err
+	}
+	return err
+}
+
+// checkArchive reports an answer of the backup CGI that is no archive.
+func checkArchive(data []byte) error {
+	switch {
+	case len(data) == 0:
+		return fmt.Errorf("empty answer instead of an archive: %w", hmrpc.ErrMalformed)
+	case strings.HasPrefix(http.DetectContentType(data), "text/html"):
+		return fmt.Errorf("HTML page instead of an archive: %w", hmrpc.ErrMalformed)
+	case bytes.HasPrefix(bytes.TrimLeft(data, "\r\n"), []byte("ERROR: creating backup")):
+		return fmt.Errorf("the CCU could not create the backup: %w", hmrpc.ErrInternalBackendException)
+	}
+	return nil
 }
 
 // GetHTTPSRedirectEnabled queries the CCU for its current HTTPS-redirect flag.
@@ -626,7 +663,7 @@ func (c *Client) callFlag(ctx context.Context, method string) (bool, error) {
 			return v == 1, nil
 		}
 	}
-	return false, c.wrap(method, fmt.Errorf("flag answered as %v: %w", result, hmrpc.ErrMalformed))
+	return false, c.wrap(method, fmt.Errorf("flag answered as %s: %w", clip.Name(fmt.Sprint(result)), hmrpc.ErrMalformed))
 }
 
 // InterfaceEntry is one entry returned by [Client.ListInterfaces].

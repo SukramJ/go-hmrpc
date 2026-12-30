@@ -138,7 +138,8 @@ type Config struct {
 	// host. Proxies and dialers are the consumer's to set here, and so is
 	// then a Timeout: a call without a deadline to a process that never
 	// answers otherwise holds up every later write to it. The client's own
-	// CheckRedirect applies; net/http's default follows a redirect anywhere.
+	// CheckRedirect applies. Without one the calls follow no redirect, and the
+	// readiness probe follows one to any host.
 	HTTPClient *http.Client
 
 	// Receiver is the shared callback receiver. Required, with its XML-RPC
