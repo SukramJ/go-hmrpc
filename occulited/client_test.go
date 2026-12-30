@@ -50,7 +50,9 @@ func TestNewRejectsBadConfig(t *testing.T) {
 		{},
 		{BaseURL: "ftp://box"},
 		{BaseURL: "http://"},
-		{BaseURL: "http://box", TLSFingerprint: "abcd"},
+		{BaseURL: "https://box", TLSFingerprint: "abcd"},
+		// A pin is checked in the TLS handshake, and here there is none.
+		{BaseURL: "http://box", TLSFingerprint: strings.Repeat("ab", 32)},
 		{BaseURL: "http://box/%zz"},
 	} {
 		if _, err := occulited.New(cfg); err == nil {

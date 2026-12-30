@@ -72,14 +72,14 @@ func TestDetectStartingBox(t *testing.T) {
 }
 
 // ccuLike answers like a CCU: no meta API, checkrega answering rega. It
-// fails the test when the lite token reaches it.
+// fails the test when the lite token reaches it, on any path.
 func ccuLike(t *testing.T, rega string, versionStatus int) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			t.Errorf("token sent to %s", r.URL.Path)
+		}
 		if r.URL.Path == "/ise/checkrega.cgi" {
-			if r.Header.Get("Authorization") != "" {
-				t.Errorf("token sent to the CCU probe")
-			}
 			_, _ = io.WriteString(w, rega)
 			return
 		}

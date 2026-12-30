@@ -19,7 +19,7 @@ under a caller-tunable `Backoff`.
 
 | Item | Purpose |
 | --- | --- |
-| `New(Config)` | client for one box; `Config` carries `BaseURL`, `Token` or `TokenSource` (`StaticToken`, `FileToken`), `TLSFingerprint`, `InsecureSkipVerify`, `Logger`, `Timeout` (default `DefaultTimeout`, 40 s) |
+| `New(Config)` | client for one box; `Config` carries `BaseURL`, `Token` or `TokenSource` (`StaticToken`, `FileToken`), `TLSFingerprint`, `InsecureSkipVerify`, `Logger`, `Timeout` (default `DefaultTimeout`, 40 s). `TLSFingerprint` needs an `https` base URL. `FileToken` reads a regular file of at most 1 KiB |
 | `Client.Detect(ctx)` | classifies a base URL: `DetectLite`, `DetectLiteNotReady`, `DetectCCU`, `DetectUnknown` |
 | `Client.XMLRPCURL(iface)`, `Client.HTTPClient()` | the lite-rpc proxy endpoint of an interface and the HTTP client to hand to `xmlrpc.NewClient` |
 | `ClassifyFault(err)`, `ParseTierFault(msg)` | recognise the proxy's refusals that arrive as XML-RPC faults over HTTP 200 |
@@ -88,6 +88,9 @@ A stream reader waits as long as the box asks with `Retry-After`, but at most
 `Backoff.Max` or 60 s, whichever is longer. The body of an error answer is read
 for at most 15 s.
 
+`Config`, `LoginResult`, `Pairing`, `PairingResult` and `RestoreApplyRequest`
+mask their credential when they are printed with `fmt` or logged with `slog`;
+the fields and their JSON form are unchanged.
 
 ## Example
 

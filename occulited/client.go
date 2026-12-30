@@ -76,6 +76,8 @@ type Config struct {
 	// TLSFingerprint pins the server certificate: the hex SHA-256 of the
 	// leaf certificate's DER, colons and case ignored. When set, the
 	// certificate chain is not verified against a CA; only the pin is.
+	// It needs an https BaseURL: over plain HTTP there is no certificate to
+	// compare, and [New] refuses the combination.
 	TLSFingerprint string
 	// InsecureSkipVerify accepts any certificate. Ignored when a
 	// fingerprint is set (the pin is the stronger check).
@@ -91,7 +93,6 @@ type Config struct {
 // Client talks to one openccu-lite box. Safe for concurrent use.
 type Client struct {
 	base   *url.URL
-	cfg    Config
 	logger *slog.Logger
 	calls  *http.Client
 	stream *http.Client
@@ -122,6 +123,9 @@ func New(cfg Config) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	if cfg.TLSFingerprint != "" && base.Scheme != "https" {
+		return nil, errors.New("occulited: Config.TLSFingerprint needs an https base URL: a plain HTTP connection has no certificate to compare")
+	}
 	tlsCfg, err := tlsConfig(cfg)
 	if err != nil {
 		return nil, err
@@ -145,7 +149,6 @@ func New(cfg Config) (*Client, error) {
 	}
 	return &Client{
 		base:   base,
-		cfg:    cfg,
 		logger: logger,
 		calls:  &http.Client{Timeout: timeout, Transport: NewTransport(callT, source), CheckRedirect: stayOnBox},
 		stream: &http.Client{Transport: NewTransport(streamT, source), CheckRedirect: stayOnBox},
@@ -366,16 +369,17 @@ var fileTokenShape = regexp.MustCompile(`^olt_[0-9a-f]{32}$`)
 // the file lives on a tmpfs and the box replaces it whenever occulited
 // mints anew. The path must be absolute and the content must be an
 // occulited API token; anything else fails the request naming the file
-// — never quoting its content.
+// — never quoting its content. The path has to name a regular file of at most
+// 1 KiB, directly or through links: reading a pipe or a device might not end.
 func FileToken(path string) TokenSource {
 	clean := filepath.Clean(path)
 	return func() (string, error) {
 		if !filepath.IsAbs(clean) {
 			return "", fmt.Errorf("occulited: token file %s: an absolute path is required", clean)
 		}
-		raw, err := os.ReadFile(clean) //nolint:gosec // an admin-configured absolute path; the content is shape-checked below
+		raw, err := readTokenFile(clean)
 		if err != nil {
-			return "", fmt.Errorf("occulited: token file %s: %w", clean, err)
+			return "", err
 		}
 		token := strings.TrimSpace(string(raw))
 		if !fileTokenShape.MatchString(token) {
@@ -383,6 +387,31 @@ func FileToken(path string) TokenSource {
 		}
 		return token, nil
 	}
+}
+
+// readTokenFile reads a small regular file. The type is looked up before the
+// file is opened, because opening a pipe waits for a writer.
+func readTokenFile(path string) ([]byte, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, fmt.Errorf("occulited: token file %s: %w", path, err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("occulited: token file %s is not a regular file", path)
+	}
+	f, err := os.Open(path) //nolint:gosec // an admin-configured absolute path; the caller checks the content's shape
+	if err != nil {
+		return nil, fmt.Errorf("occulited: token file %s: %w", path, err)
+	}
+	defer func() { _ = f.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(f, tokenFileLimit+1))
+	if err != nil {
+		return nil, fmt.Errorf("occulited: token file %s: %w", path, err)
+	}
+	if len(raw) > tokenFileLimit {
+		return nil, fmt.Errorf("occulited: token file %s is larger than %d bytes", path, tokenFileLimit)
+	}
+	return raw, nil
 }
 
 type roundTripper struct {
@@ -393,8 +422,9 @@ type roundTripper struct {
 type noAuthKey struct{}
 
 // withoutCredential marks a request context so the transport does not
-// attach the token; used for probes that may reach a system that is not
-// the box (a CCU during detection).
+// attach the token; used for a request with a credential of its own, for open
+// routes, and for probes that may reach a system that is not the box (a CCU
+// during detection).
 func withoutCredential(ctx context.Context) context.Context {
 	return context.WithValue(ctx, noAuthKey{}, true)
 }
@@ -716,6 +746,11 @@ func (c *Client) send(ctx context.Context, hc *http.Client, r request) (*http.Re
 	if err != nil {
 		if apiErr, ok := errors.AsType[*APIError](err); ok {
 			return nil, c.withContext(apiErr, r.path)
+		}
+		// net/http names the whole address, and a pairing's query carries
+		// its nonce.
+		if ue, ok := errors.AsType[*url.Error](err); ok {
+			ue.URL, _, _ = strings.Cut(ue.URL, "?")
 		}
 		return nil, c.withContext(fmt.Errorf("occulited: %s %s: %w: %w", r.method, req.URL.Path, hmrpc.ErrNoConnection, err), r.path)
 	}

@@ -48,6 +48,16 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `occulited.Backoff`: a `Retry-After` of the box counts up to `Max`, or up to
   60 s where `Max` is shorter; `APIError.RetryAfter` still has the value the box
   sent.
+- `occulited.New` refuses a `TLSFingerprint` with an `http://` base URL, where
+  the pin was never checked.
+- `occulited.Client.Detect` and `UPnP` send no token. They work without a
+  readable token file, and `Detect` no longer says anything about the token.
+- `occulited.FileToken` reads a regular file of at most 1 KiB, directly or
+  through links, and refuses a pipe, a device and a larger file.
+- `occulited.Config`, `LoginResult`, `Pairing`, `PairingResult` and
+  `RestoreApplyRequest` mask their credential when `fmt` prints or `slog` logs
+  them. The error of a call that got no answer names the address without its
+  query.
 - `cmd/hmrpc-capture` replaces a name, an address or a credential also where the
   captured body writes it with JSON or XML escapes, and checks the strings
   decoded from a fixture before it writes one.

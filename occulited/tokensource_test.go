@@ -91,6 +91,20 @@ func TestFileTokenRefusesNonTokenContent(t *testing.T) {
 	}
 }
 
+// TestFileTokenReadsNoMoreThanATokenNeeds: a file far larger than a token is
+// refused by its size, whatever it begins with.
+func TestFileTokenReadsNoMoreThanATokenNeeds(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "large")
+	content := "olt_11111111111111111111111111111111" + strings.Repeat("\n", tokenFileLimit)
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if token, err := FileToken(path)(); err == nil || !strings.Contains(err.Error(), path) {
+		t.Errorf("token %q, error %v; want an error naming the file", token, err)
+	}
+}
+
 // TestFileTokenRequiresAnAbsolutePath pins that a relative path is
 // refused outright — it would resolve against the process's working
 // directory, wherever that happens to be.

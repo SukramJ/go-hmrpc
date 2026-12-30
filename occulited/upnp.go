@@ -51,9 +51,10 @@ func ParseUPnP(r io.Reader) (UPnPDevice, error) {
 	return root.Device, nil
 }
 
-// UPnP reads and parses GET /upnp/basic_dev.cgi (open).
+// UPnP reads and parses GET /upnp/basic_dev.cgi. The description is open, so
+// the request carries no token.
 func (c *Client) UPnP(ctx context.Context) (UPnPDevice, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.endpoint(upnpPath, nil), http.NoBody)
+	req, err := http.NewRequestWithContext(withoutCredential(ctx), http.MethodGet, c.endpoint(upnpPath, nil), http.NoBody)
 	if err != nil {
 		return UPnPDevice{}, c.withContext(fmt.Errorf("occulited: build request: %w", err), upnpPath)
 	}

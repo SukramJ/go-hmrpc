@@ -210,12 +210,15 @@ type Detection struct {
 //     together with an error matching [ErrUnsupportedMajor];
 //  2. 503 with the JSON error "starting" is a lite box that is starting;
 //  3. anything else (404, HTML, other JSON) is not a lite box: then GET
-//     /ise/checkrega.cgi without the token decides between a CCU (body
-//     "OK") and unknown.
+//     /ise/checkrega.cgi decides between a CCU (body "OK") and unknown.
+//
+// No request carries the token: what answers is not known to be the box yet,
+// and the box answers the version document without a credential (occulited
+// internal/httpapi/auth.go:451 at 492a141).
 //
 // A transport failure (no connection, TLS) is returned as an error.
 func (c *Client) Detect(ctx context.Context) (Detection, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.endpoint(versionPath, nil), http.NoBody)
+	req, err := http.NewRequestWithContext(withoutCredential(ctx), http.MethodGet, c.endpoint(versionPath, nil), http.NoBody)
 	if err != nil {
 		return Detection{}, c.withContext(fmt.Errorf("occulited: build request: %w", err), versionPath)
 	}
