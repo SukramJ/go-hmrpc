@@ -551,23 +551,37 @@ func (c *Client) GetSystemVariable(ctx context.Context, name string) (any, error
 // (5-minute timeout).
 //
 // The archive is read into memory whatever its size: how large a CCU's backup
-// gets is not recorded, so there is no limit to name here. An answer that is no
+// gets is not recorded, so there is no limit to name here.
+// [Client.DownloadBackupTo] leaves the limit to the caller. An answer that is no
 // archive is an error. An empty one matches [hmrpc.ErrMalformed]: the CGI
 // prints nothing for a session it does not accept
 // (www/config/cp_security.cgi:1632). So does an HTML page. The CGI's own report
 // "ERROR: creating backup" (www/config/backup.tcl:48) matches
 // [hmrpc.ErrInternalBackendException].
 func (c *Client) DownloadBackup(ctx context.Context) ([]byte, error) {
+	var b bytes.Buffer
+	if _, err := c.DownloadBackupTo(ctx, &b); err != nil {
+		return nil, err
+	}
+	return b.Bytes(), nil
+}
+
+// DownloadBackupTo is [Client.DownloadBackup] for an archive that goes to w as it
+// arrives, a file for one, and returns how many bytes w took. An error of w ends
+// the download, so a w that refuses more than it wants to hold is the limit of
+// its size. An answer that is no archive writes nothing; after any other error w
+// may hold a part of the archive.
+func (c *Client) DownloadBackupTo(ctx context.Context, w io.Writer) (int64, error) {
 	c.mu.Lock()
 	sid := c.sessionID
 	c.mu.Unlock()
 	if sid == "" {
-		return nil, c.wrap("download_backup", fmt.Errorf("no active JSON-RPC session: %w", hmrpc.ErrAuthFailure))
+		return 0, c.wrap("download_backup", fmt.Errorf("no active JSON-RPC session: %w", hmrpc.ErrAuthFailure))
 	}
 
 	base := c.backupBaseURL()
 	if base == "" {
-		return nil, c.wrap("download_backup", fmt.Errorf("cannot derive the base URL from the endpoint: %w", hmrpc.ErrUnsupported))
+		return 0, c.wrap("download_backup", fmt.Errorf("cannot derive the base URL from the endpoint: %w", hmrpc.ErrUnsupported))
 	}
 
 	downloadURL := base + "/config/cp_security.cgi?sid=@" + url.QueryEscape(sid) + "@&action=create_backup"
@@ -579,29 +593,39 @@ func (c *Client) DownloadBackup(ctx context.Context) ([]byte, error) {
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, http.NoBody)
 	if err != nil {
-		return nil, c.wrap("download_backup", fmt.Errorf("build request: %w", withoutURL(err)))
+		return 0, c.wrap("download_backup", fmt.Errorf("build request: %w", withoutURL(err)))
 	}
 
 	resp, err := hc.Do(req)
 	if err != nil {
-		return nil, c.wrap("download_backup", fmt.Errorf("%w: %w", hmrpc.ErrNoConnection, withoutURL(err)))
+		return 0, c.wrap("download_backup", fmt.Errorf("%w: %w", hmrpc.ErrNoConnection, withoutURL(err)))
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		// The body is left unread: nothing uses it, and it has no known end.
-		return nil, c.wrap("download_backup", fmt.Errorf("CCU returned HTTP %d: %w", resp.StatusCode, hmrpc.ErrInternalBackendException))
+		return 0, c.wrap("download_backup", fmt.Errorf("CCU returned HTTP %d: %w", resp.StatusCode, hmrpc.ErrInternalBackendException))
 	}
 
-	data, err := io.ReadAll(resp.Body)
+	head := make([]byte, archiveHead)
+	n, err := io.ReadFull(resp.Body, head)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return 0, c.wrap("download_backup", fmt.Errorf("read response body: %w", err))
+	}
+	head = head[:n]
+	if err := checkArchive(head); err != nil {
+		return 0, c.wrap("download_backup", err)
+	}
+	written, err := io.Copy(w, io.MultiReader(bytes.NewReader(head), resp.Body))
 	if err != nil {
-		return nil, c.wrap("download_backup", fmt.Errorf("read response body: %w", err))
+		return written, c.wrap("download_backup", fmt.Errorf("copy the archive: %w", err))
 	}
-	if err := checkArchive(data); err != nil {
-		return nil, c.wrap("download_backup", err)
-	}
-	return data, nil
+	return written, nil
 }
+
+// archiveHead is how much of a backup answer tells whether it is an archive:
+// what [http.DetectContentType] looks at.
+const archiveHead = 512
 
 // withoutURL drops the URL net/http puts in front of a transport error: the
 // backup's URL carries the session ID, and the error may reach a log.
@@ -612,7 +636,8 @@ func withoutURL(err error) error {
 	return err
 }
 
-// checkArchive reports an answer of the backup CGI that is no archive.
+// checkArchive reports by its beginning an answer of the backup CGI that is no
+// archive.
 func checkArchive(data []byte) error {
 	switch {
 	case len(data) == 0:

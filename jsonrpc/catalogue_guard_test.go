@@ -116,7 +116,7 @@ var uncataloguedWrappers = []uncataloguedWrapper{
 // wrappers of one catalogue method.
 var nonWrapperMethods = []string{
 	"Call", "Login", "Logout", "Renew", "EnsureSession", "SessionID", "IsActivated",
-	"CheckSupportedMethods", "IsMethodSupported", "RunScriptJSON", "DownloadBackup",
+	"CheckSupportedMethods", "IsMethodSupported", "RunScriptJSON", "DownloadBackup", "DownloadBackupTo",
 }
 
 type wireCall struct {

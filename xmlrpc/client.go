@@ -46,9 +46,9 @@ type Option func(*Client)
 // settings. The default is a client with [DefaultTimeout] and a
 // transport of its own, cloned from the standard one.
 //
-// The default takes a proxy from the environment (HTTP_PROXY, HTTPS_PROXY,
-// NO_PROXY), and over plain HTTP that proxy sees the credentials. An hc whose
-// Transport has no Proxy uses none.
+// The default uses no proxy, whatever the environment names (HTTP_PROXY): over
+// plain HTTP a proxy sees the credentials. An hc whose Transport has a Proxy
+// uses that.
 //
 // No redirect is followed unless hc has a CheckRedirect of its own: the call
 // fails with the error of the HTTP status.

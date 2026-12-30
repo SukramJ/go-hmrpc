@@ -29,6 +29,7 @@ library: it runs a script the caller supplies.
 | `RunScript`, `RunScriptJSON`, `Substitute`, `EscapeString`, `SanitizeJSON` | ReGa scripts with safe `##NAME##` substitution |
 | typed methods (`GetDeviceDetails`, `GetAllRoomsRaw`, `GetAllFunctionsRaw`, `GetAllPrograms`, `GetAllSystemVariables`, `SetValue`, `PutParamset`, `SetLinkInfo`, …) | the namespaces in daily use; each doc names its wire method |
 | `DownloadBackup` | `GET /config/cp_security.cgi?sid=@<session>@&action=create_backup`; the archive is read into memory without a limit; an empty answer, an HTML page and the CGI's own error text are errors |
+| `DownloadBackupTo` | the same, written to an `io.Writer` as it arrives; an error of the writer ends the download |
 | `Methods()`, `Lookup(name)`, `CatalogueRevision()` | the CCU's method table (`www/api/methods.conf`): access level, session flag, declared arguments |
 | `CheckSupportedMethods`, `IsMethodSupported` | `system.listMethods`, cached |
 

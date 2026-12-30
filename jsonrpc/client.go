@@ -65,9 +65,9 @@ func WithCredentials(username, password string) Option {
 // WithHTTPClient sets the HTTP client, and with it TLS, proxy and timeout
 // settings. The default has a [DefaultTimeout] timeout.
 //
-// The default takes a proxy from the environment (HTTP_PROXY, HTTPS_PROXY,
-// NO_PROXY), and over plain HTTP that proxy sees the credentials. An hc whose
-// Transport has no Proxy uses none.
+// The default uses no proxy, whatever the environment names (HTTP_PROXY): over
+// plain HTTP a proxy sees the credentials. An hc whose Transport has a Proxy
+// uses that.
 //
 // No redirect is followed unless hc has a CheckRedirect of its own: the call
 // fails with the error of the HTTP status.

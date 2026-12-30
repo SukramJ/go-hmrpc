@@ -42,7 +42,8 @@ the network, and an "attacker" is whoever can send them through a consumer
 | XML-RPC decoder | on | `MaxDecodeDepth`, body limit | `xmlrpc/decode.go`, `xmlrpc/message.go` |
 | BIN-RPC decoder | on | `MaxMessageSize`, `MaxDecodeDepth`, count against the remaining bytes | `binrpc/decode.go` |
 | Answers of the interface processes | on | response limits | `xmlrpc/client.go`, `binrpc/client.go`, `proc/decode.go` |
-| JSON-RPC answers, backup download | on | `DefaultResponseLimit` | `jsonrpc/client.go`, `jsonrpc/methods.go`, `jsonrpc/valuechange.go` |
+| JSON-RPC answers | on | `DefaultResponseLimit` | `jsonrpc/client.go`, `jsonrpc/methods.go`, `jsonrpc/valuechange.go` |
+| Backup download | on call | no size limit; the writer given to `DownloadBackupTo` sets one | `DownloadBackup`, `DownloadBackupTo` in `jsonrpc/methods.go` |
 | ReGa answers | on | response limit, marker variable | `rega/rega.go`, `jsonrpc/rega.go` |
 | openccu-lite answers, event streams, UPnP description | on | `answerBodyLimit`, `errorBodyLimit`, line limit, watchdog | `occulited/` |
 | Capture tool | run by a developer only | method allow-list, pseudonyms, leak check | `cmd/hmrpc-capture/`, `internal/anon/` |
@@ -54,6 +55,8 @@ the network, and an "attacker" is whoever can send them through a consumer
 | Interface processes, JSON-RPC and ReGa of a CCU | plain HTTP or TLS as the consumer configures; Basic authentication or a session | `ccu/connection.go`, `xmlrpc/client.go`, `jsonrpc/client.go`, `rega/rega.go` |
 | openccu-lite box | bearer token; certificate pin, CA, or no verification on request | `New`, `NewTransport`, `tlsConfig` in `occulited/client.go` |
 | Detection probe | sent without the token | `Detect` in `occulited/version.go` |
+
+The HTTP clients the module builds take no proxy from the environment.
 
 ## Expected from libraries
 
@@ -90,6 +93,10 @@ From the profile of openccu-loom; an audit here confirms or rejects each.
 | A refused peer is reported once per connection, without a rate limit | `Config.OnPeerRefused` |
 | Certificate verification can be turned off for an openccu-lite box | `Config.InsecureSkipVerify` in `occulited/client.go` |
 | `Redact` is a best effort, not a guarantee | `redact.go` |
+| With TLS set, an `http://` interface URL still gets the credentials and is logged as a warning, because the consumer wrote that URL itself | `Config.Credentials` in `ccu/config.go` |
+| Many empty XML elements take a multiple of the message's size in memory; the body limit bounds it, and a second scanner in front of the decoder would gain about a factor of 1.5 | here |
+| A device description without `ADDRESS` in a list is handed on, not refused | here |
+| The text of a script template is not checked for characters outside ISO-8859-1, only the values put into it: the template is the author's own | `Substitute` in `jsonrpc/rega.go` |
 
 ## Slices
 
