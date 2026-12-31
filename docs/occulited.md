@@ -29,7 +29,7 @@ under a caller-tunable `Backoff`.
 | `MetaVersion`, `Snapshot`, `Objects`, `Object`, `Enums`, `EnumTree`, `PutObject`, `PatchObject`, `Bulk`, … | the metadata API |
 | `Health`, `Status`, `Time`, `ServiceMessages`, `SystemUpdate`, `BackupTargets`, `DownloadBackup`, `Groups`, `Reboot`, `Halt`, … | the system API |
 | `StartPairing`, `PollPairing`, `CancelPairing`, `PairingCode` | client pairing |
-| `AuthState`, `AuthStateOf`, `Login`, `Logout`, `ExpandScopes` | credentials and scopes |
+| `AuthState`, `AuthStateOf`, `PeekAuthStateOf`, `Login`, `Logout`, `ExpandScopes` | credentials and scopes |
 | `AddonNotices`, `PutAddonNotice`, `DeleteAddonNotice` | add-on notices |
 | `UPnP` | the open UPnP device description |
 | `NewTransport`, `NewFrameReader`, `Fingerprint`, `ParseFingerprint`, `FingerprintOf` | the building blocks, usable on their own |
@@ -49,6 +49,7 @@ under a caller-tunable `Backoff`.
 | On the metadata stream every event of one mutation carries the same revision. Since openccu-lite 2.2.0-rc.1 a subscriber receives a revision whole; one without room for all of its events gets `{"kind":"resync"}` in their place and the stream ends (occulited `internal/meta/store.go:164-176`, `internal/httpapi/meta.go:677-681` at `201da94`). An older box drops the events that do not fit, which can cut a revision short without a revision gap. The consumer re-reads the snapshot on a resync or a revision gap. | `occulited.MetaResync` |
 | `Detect` reads `GET /api/meta/v1/version` (a JSON document with `"api":"meta"` is a lite box), treats 503 `starting` as a starting box, and otherwise asks `GET /ise/checkrega.cgi` (body `OK`) to tell a CCU from unknown. Neither request carries the token; the box answers the version document without one. | `occulited.Client.Detect`; occulited `internal/httpapi/auth.go:451` at `492a141`; `hmrpctest/golden/occulited/lite/detect.response` |
 | With its HTTPS redirect on, the box sends a request on port 80 to the same host over HTTPS. The client follows that redirect, and one on the same scheme, host and port; it follows no other, and none that would turn a POST into a GET, so credentials stay on the box. | `occulited.Client.HTTPClient`; openccu-lite `buildroot-external/overlay/base/etc/lighttpd/conf.d/httpsredirect.conf:12-16` at `67ae1da08` |
+| Reading the auth state counts as activity of the session and restarts its idle time. `GET /api/auth/v1/state?peek=1` does not, and its answer carries `"peek": true`. An occulited before 2.0.0-beta.7 ignores the parameter, counts the request and leaves the mark out; so does a box whose authentication is switched off, which has no session to spare. | `occulited.Client.PeekAuthStateOf`; occulited `internal/httpapi/auth.go:812-821`, `:881-918` and `internal/auth/auth.go:1586-1604` at `492a141`; not among the golden captures |
 | A metadata ref in a URL path has `:` encoded too. | `occulited.EscapeRef` |
 
 `TestGoldenLiteBoxReplays` in `occulited/golden_test.go` serves every answer

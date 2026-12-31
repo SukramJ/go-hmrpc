@@ -446,6 +446,65 @@ func TestAuthStateOfCarriesOnlyTheForeignCredential(t *testing.T) {
 	}
 }
 
+// TestPeekAuthStateOfAsksWithoutTouching: a peek reaches the box as
+// ?peek=1 with the foreign credential alone, the other two calls never carry
+// the parameter, and the mark of the answer tells a box that peeked from one
+// that does not know how.
+func TestPeekAuthStateOfAsksWithoutTouching(t *testing.T) {
+	t.Parallel()
+	const (
+		session = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+		own     = "olt_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	)
+	for name, knowsPeek := range map[string]bool{"box that peeks": true, "older box": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var mu sync.Mutex
+			var seen []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				seen = append(seen, r.Header.Get("Authorization")+" "+r.URL.RequestURI())
+				mu.Unlock()
+				mark := ""
+				if knowsPeek && r.URL.Query().Get("peek") != "" {
+					mark = `,"peek":true`
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"authenticated":true,"user":"alice","level":"operate"` + mark + `}`))
+			}))
+			t.Cleanup(srv.Close)
+			c := newClient(t, srv.URL, own)
+
+			st, err := c.PeekAuthStateOf(context.Background(), session)
+			if err != nil {
+				t.Fatalf("PeekAuthStateOf: %v", err)
+			}
+			if !st.Authenticated || st.User != "alice" || st.Level != "operate" || st.Peeked != knowsPeek {
+				t.Fatalf("state = %+v, want authenticated alice with level operate and Peeked %v", st, knowsPeek)
+			}
+			for call, ask := range map[string]func() (occulited.AuthState, error){
+				"AuthStateOf": func() (occulited.AuthState, error) { return c.AuthStateOf(context.Background(), session) },
+				"AuthState":   func() (occulited.AuthState, error) { return c.AuthState(context.Background()) },
+			} {
+				if st, err := ask(); err != nil || st.Peeked {
+					t.Fatalf("%s = %+v, %v; want no error and Peeked false", call, st, err)
+				}
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			slices.Sort(seen[1:])
+			want := []string{
+				"Bearer " + session + " /api/auth/v1/state?peek=1",
+				"Bearer " + session + " /api/auth/v1/state",
+				"Bearer " + own + " /api/auth/v1/state",
+			}
+			if !slices.Equal(seen, want) {
+				t.Fatalf("requests = %q, want %q", seen, want)
+			}
+		})
+	}
+}
+
 // TestAuthStateOfInvalidCredentialIsUnauthenticated: the route is open, so
 // an unknown session reads as not authenticated rather than as an error.
 func TestAuthStateOfInvalidCredentialIsUnauthenticated(t *testing.T) {

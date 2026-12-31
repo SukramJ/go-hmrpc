@@ -6,6 +6,21 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `occulited.Client.PeekAuthStateOf` reads the auth state of a foreign
+  credential without counting as activity of its session, for a program that
+  asks repeatedly whether a session still stands. `AuthState.Peeked` tells
+  whether the box knew how to.
+
+### Changed
+
+- Breaking: `receiver.Config.MaxConnectionsPerPeer` is now
+  `receiver.Listen.MaxConnectionsPerPeer`, set per listener. CUxD opens a
+  BIN-RPC connection per event and does not repeat one that was refused, so a
+  cap that suits the XML-RPC listener loses events there. docs/receiver.md,
+  "Listener hygiene", has the measured numbers.
+
 ## [0.3.0] - 2026-12-30
 
 ### Added

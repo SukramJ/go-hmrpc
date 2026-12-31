@@ -32,6 +32,19 @@ type Listen struct {
 	// operator who sets a range behind a narrow firewall would otherwise get
 	// the default port with nothing saying the range was ignored.
 	PortRange *PortRange
+	// MaxConnectionsPerPeer caps the connections one source address holds at
+	// once on this listener; zero or less means no cap of its own. With it
+	// below [Config.MaxConnections] one host cannot take every slot and keep
+	// the CCU out. A connection above it is closed at once, not left waiting.
+	//
+	// It is set per listener because the two are used differently. An
+	// interface process keeps a connection to the XML-RPC listener open and
+	// needs few. CUxD opens one to the BIN-RPC listener for every event, as
+	// many at once as events are unanswered, and does not repeat an event
+	// whose connection was closed: a cap there loses events when the handler
+	// is slow. docs/receiver.md, "Listener hygiene", has the numbers. Every
+	// CCU behind one NAT address shares that address's count.
+	MaxConnectionsPerPeer int
 }
 
 // PortRange is an inclusive range of ports, scanned from Lo upwards.
