@@ -7,6 +7,7 @@ import (
 	"context"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 )
 
@@ -120,6 +121,11 @@ type AuthState struct {
 	Role string `json:"role"`
 	// Scopes is the credential's stored list, implications not expanded.
 	Scopes []string `json:"scopes"`
+	// Peeked reports that the box answered without counting the request as
+	// activity of the session. False in the answer to [Client.PeekAuthStateOf]
+	// means a box that does not know the parameter and has restarted the
+	// session's idle time, or one whose authentication is switched off.
+	Peeked bool `json:"peek"`
 }
 
 // AuthState reads the auth state of the client's credential. The route is
@@ -134,9 +140,31 @@ func (c *Client) AuthState(ctx context.Context) (AuthState, error) {
 // rather than accompanying it, and it is never stored, logged, or quoted
 // in an error. The route is open: an invalid credential answers with
 // Authenticated false rather than an error.
+//
+// The box counts the request as activity of the session and restarts its
+// idle time. [Client.PeekAuthStateOf] asks without that.
 func (c *Client) AuthStateOf(ctx context.Context, credential string) (AuthState, error) {
+	return c.authStateOf(ctx, credential, nil)
+}
+
+// PeekAuthStateOf is [Client.AuthStateOf] without counting as activity: the
+// box leaves the session's idle time running. It is for a program that holds
+// something open for a user's session and asks from time to time whether the
+// session still stands; asking with AuthStateOf would keep it from ever
+// idling out.
+//
+// The answer has [AuthState.Peeked] set. A box whose occulited is older
+// than 2.0.0-beta.7 ignores the request to peek, counts it as activity and answers
+// with Peeked false; the state itself is valid either way. A box in public
+// mode does not answer a peek with its public principal, so an unknown
+// session reads as not authenticated there.
+func (c *Client) PeekAuthStateOf(ctx context.Context, credential string) (AuthState, error) {
+	return c.authStateOf(ctx, credential, url.Values{"peek": {"1"}})
+}
+
+func (c *Client) authStateOf(ctx context.Context, credential string, query url.Values) (AuthState, error) {
 	return call[AuthState](withoutCredential(ctx), c, request{
-		method: http.MethodGet, path: "/api/auth/v1/state",
+		method: http.MethodGet, path: "/api/auth/v1/state", query: query,
 		header: http.Header{"Authorization": {"Bearer " + credential}},
 	})
 }

@@ -82,13 +82,13 @@ func TestOnePeerCannotHoldEverySlot(t *testing.T) {
 		t.Run(kind.String(), func(t *testing.T) {
 			log := &lockedBuffer{}
 			cfg := Config{
-				MaxConnections: slots, MaxConnectionsPerPeer: share,
-				Logger: slog.New(slog.NewTextHandler(log, &slog.HandlerOptions{Level: slog.LevelWarn})),
+				MaxConnections: slots,
+				Logger:         slog.New(slog.NewTextHandler(log, &slog.HandlerOptions{Level: slog.LevelWarn})),
 			}
 			if kind == ListenerXMLRPC {
-				cfg.XMLRPC = &Listen{Host: "127.0.0.1"}
+				cfg.XMLRPC = &Listen{Host: "127.0.0.1", MaxConnectionsPerPeer: share}
 			} else {
-				cfg.BINRPC = &Listen{Host: "127.0.0.1"}
+				cfg.BINRPC = &Listen{Host: "127.0.0.1", MaxConnectionsPerPeer: share}
 			}
 			r, err := New(cfg)
 			if err != nil {
@@ -136,6 +136,31 @@ func TestOnePeerCannotHoldEverySlot(t *testing.T) {
 			waitReleased(t, r, kind)
 			if err := call(); err != nil {
 				t.Errorf("first peer after it closed a connection: %v", err)
+			}
+		})
+	}
+}
+
+// TestTheCapPerPeerBelongsToOneListener: a cap on one listener leaves the
+// other without one.
+func TestTheCapPerPeerBelongsToOneListener(t *testing.T) {
+	for _, capped := range []ListenerKind{ListenerXMLRPC, ListenerBINRPC} {
+		t.Run(capped.String(), func(t *testing.T) {
+			cfg := Config{XMLRPC: &Listen{Host: "127.0.0.1"}, BINRPC: &Listen{Host: "127.0.0.1"}}
+			if capped == ListenerXMLRPC {
+				cfg.XMLRPC.MaxConnectionsPerPeer = 1
+			} else {
+				cfg.BINRPC.MaxConnectionsPerPeer = 1
+			}
+			r, err := New(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = r.Close() }()
+			for kind, ln := range map[ListenerKind]net.Listener{ListenerXMLRPC: r.xmlrpcLn, ListenerBINRPC: r.binrpcLn} {
+				if _, has := ln.(*peerLimitListener); has != (kind == capped) {
+					t.Errorf("the %s listener has a cap per peer: %t", kind, has)
+				}
 			}
 		})
 	}
