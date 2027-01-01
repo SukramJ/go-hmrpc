@@ -133,6 +133,36 @@ func TestReplaceDeviceIsListed(t *testing.T) {
 	}
 }
 
+// lister is a recorder that hears who asks for the methods.
+type lister struct {
+	recorder
+	asked []string
+}
+
+func (l *lister) MethodsListed(_ context.Context, interfaceID string) {
+	l.asked = append(l.asked, interfaceID)
+}
+
+// A MethodLister hears every question with the interface it came from, and the
+// answer is the one a handler without it gives.
+func TestMethodListerHearsTheQuestion(t *testing.T) {
+	l := &lister{}
+	m := callback.NewMux(l)
+	plain, err := callback.NewMux(&recorder{}).ServeRPC(t.Context(), "system.listMethods", []value.Value{s("if")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, params := range [][]value.Value{{s("if")}, nil, {value.Int(1)}} {
+		got, err := m.ServeRPC(t.Context(), "system.listMethods", params)
+		if err != nil || !reflect.DeepEqual(got, plain) {
+			t.Errorf("%v: %v, %v, want %v", params, got, err, plain)
+		}
+	}
+	if want := []string{"if", "", ""}; !slices.Equal(l.asked, want) {
+		t.Errorf("asked by %q, want %q", l.asked, want)
+	}
+}
+
 func TestListDevicesAnswersTheHandlersList(t *testing.T) {
 	dev := value.Struct{Members: []value.Member{{Name: "ADDRESS", Value: s("A")}, {Name: "VERSION", Value: value.Int(5)}}}
 	got, err := callback.NewMux(&recorder{list: []value.Value{dev}}).ServeRPC(context.Background(), "listDevices", []value.Value{s("if")})
