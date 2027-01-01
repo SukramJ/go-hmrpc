@@ -323,7 +323,8 @@ func TestUnroutedCallbacksAreLoggedOnce(t *testing.T) {
 // The reason why no port of a range could be bound is part of the error.
 func TestPortRangeNamesTheReason(t *testing.T) {
 	_, err := New(Config{XMLRPC: &Listen{Host: "192.0.2.1", PortRange: &PortRange{Lo: 40000, Hi: 40002}}})
-	if !errors.Is(err, ErrNoPortInRange) || !errors.Is(err, syscall.EADDRNOTAVAIL) {
+	// The number behind it differs between the systems, so any will do.
+	if _, ok := errors.AsType[syscall.Errno](err); !errors.Is(err, ErrNoPortInRange) || !ok {
 		t.Errorf("err = %v", err)
 	}
 }
