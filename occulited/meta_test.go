@@ -294,7 +294,8 @@ func TestMetaStreamDeliversChangesAndResumes(t *testing.T) {
 		t.Errorf("closed with %v", m.Err)
 	}
 	conn = b.accept(t)
-	if conn.req.URL.RawQuery != "since=20" {
+	// The box does not say that revision 20 has no third event.
+	if conn.req.URL.RawQuery != "since=19" {
 		t.Fatalf("reconnect query %q", conn.req.URL.RawQuery)
 	}
 	conn.send(t, "data: {\"revision\":3,\"kind\":\"resync\"}\n\n")
@@ -310,6 +311,37 @@ func TestMetaStreamDeliversChangesAndResumes(t *testing.T) {
 	conn.send(t, "data: nope\n\n")
 	if m := waitMeta(t, s, occulited.MetaClosed); !errors.Is(m.Err, occulited.ErrProtocol) {
 		t.Errorf("a broken frame closed with %v", m.Err)
+	}
+}
+
+// A revision counts as whole once two heartbeats in a row followed it, and a
+// resume then repeats nothing.
+func TestMetaStreamResumesAfterAWholeRevision(t *testing.T) {
+	t.Parallel()
+	b := newSSEBox(t)
+	s := newClient(t, b.URL(), testToken).MetaEvents(t.Context(), occulited.MetaStreamOptions{Backoff: fastBackoff()})
+	const change = "data: {\"revision\":8,\"kind\":\"enum.updated\",\"enum\":\"room\"}\n\n"
+	conn := b.accept(t)
+	conn.send(t, change+": ping\n\n"+change+": ping\n\n")
+	for range 2 {
+		waitMeta(t, s, occulited.MetaChange)
+		waitMeta(t, s, occulited.MetaComment)
+	}
+	conn.close()
+	conn = b.accept(t)
+	if q := conn.req.URL.RawQuery; q != "since=7" {
+		t.Errorf("after one heartbeat %q, want the revision again", q)
+	}
+	conn.send(t, change+": ping\n\n: ping\n\n")
+	waitMeta(t, s, occulited.MetaChange)
+	waitMeta(t, s, occulited.MetaComment)
+	waitMeta(t, s, occulited.MetaComment)
+	conn.close()
+	if q := b.accept(t).req.URL.RawQuery; q != "since=8" {
+		t.Errorf("after two heartbeats %q", q)
+	}
+	if rev, _ := s.Revision(); rev != 8 {
+		t.Errorf("revision %d", rev)
 	}
 }
 

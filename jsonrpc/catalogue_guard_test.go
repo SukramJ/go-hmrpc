@@ -115,7 +115,7 @@ var uncataloguedWrappers = []uncataloguedWrapper{
 // nonWrapperMethods are the exported methods of *Client that are not typed
 // wrappers of one catalogue method.
 var nonWrapperMethods = []string{
-	"Call", "Login", "Logout", "Renew", "EnsureSession", "SessionID", "IsActivated",
+	"Call", "Login", "Logout", "Close", "Renew", "EnsureSession", "SessionID", "IsActivated",
 	"CheckSupportedMethods", "IsMethodSupported", "RunScriptJSON", "DownloadBackup", "DownloadBackupTo",
 }
 

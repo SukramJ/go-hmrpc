@@ -25,13 +25,14 @@ library: it runs a script the caller supplies.
 | `Client.Call(ctx, method, params, out, ...CallOption)` | any method of the method table; injects `_session_id_`, decodes the result into `out` |
 | `RepeatAfterLostReply()` | marks one call as safe to send once more after `hmrpc.ErrReplyLost` |
 | `LimitResponse(n)` | bounds the response body of one call to `n` bytes, in place of the client's limit |
-| `Login`, `Renew`, `EnsureSession`, `Logout`, `SessionID`, `IsActivated` | the session ladder; `EnsureSession` is the one a caller reaches for |
+| `Login`, `Renew`, `EnsureSession`, `Logout`, `SessionID`, `IsActivated` | the session ladder; `EnsureSession` is the one a caller reaches for. A login that has begun is finished although the caller leaves, so that its session is used and not lost in the CCU's small pool |
+| `Client.Close(ctx)` | hands the session back; later calls fail with `ErrClosed` instead of logging in again |
 | `RunScript`, `RunScriptJSON`, `Substitute`, `EscapeString`, `SanitizeJSON` | ReGa scripts with safe `##NAME##` substitution |
 | typed methods (`GetDeviceDetails`, `GetAllRoomsRaw`, `GetAllFunctionsRaw`, `GetAllPrograms`, `GetAllSystemVariables`, `SetValue`, `PutParamset`, `SetLinkInfo`, …) | the namespaces in daily use; each doc names its wire method |
 | `DownloadBackup` | `GET /config/cp_security.cgi?sid=@<session>@&action=create_backup`; the archive is read into memory without a limit; an empty answer, an HTML page and the CGI's own error text are errors |
 | `DownloadBackupTo` | the same, written to an `io.Writer` as it arrives; an error of the writer ends the download |
 | `Methods()`, `Lookup(name)`, `CatalogueRevision()` | the CCU's method table (`www/api/methods.conf`): access level, session flag, declared arguments |
-| `CheckSupportedMethods`, `IsMethodSupported` | `system.listMethods`, cached |
+| `CheckSupportedMethods`, `IsMethodSupported` | `system.listMethods`, cached once the CCU has answered |
 
 ## Wire facts
 
@@ -47,6 +48,15 @@ library: it runs a script the caller supplies.
 | The captured answers are valid UTF-8, non-ASCII names included. A body that is not valid UTF-8 is read as ISO-8859-1; no capture holds one. | `hmrpctest/golden/jsonrpc/api/`; `jsonrpc/client_charset_test.go` |
 | `ReGa.runScript` is one method for reading and writing scripts, so nothing about it is safe to resend by default. A script the CCU cannot parse yields empty output rather than an error. | `jsonrpc.Client.RunScript` |
 | The backup CGI takes the session id wrapped in `@…@`. | OpenCCU-Base `www/tcl/eq3_old/session.tcl:312`, `:339`, `www/config/cp_security.cgi:1027`, `www/config/backup.tcl:24-56` |
+
+## Sessions of a killed process
+
+The session id lives in memory only. A process that is killed leaves its
+session open until the CCU drops it as idle: after 300 s by default, settable
+from 180 to 600 s (OpenCCU `buildroot-external/overlay/base/etc/rega.conf:77`;
+OpenCCU-Base `www/config/cp_security.cgi:917`). Restarts that follow each
+other faster add up, and a full pool refuses everyone, the WebUI included. A
+host that is restarted automatically needs a pause between two starts.
 
 ## Errors
 

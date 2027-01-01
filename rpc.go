@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -74,6 +76,24 @@ type Mux struct {
 	// answerLimit bounds the answer of a system.multicall; zero means
 	// [DefaultBatchAnswerLimit].
 	answerLimit atomic.Int64
+	onPanic     atomic.Pointer[PanicFunc]
+}
+
+// PanicFunc hears of a panic in a method of a [Mux]: the method, the
+// recovered value and the stack of the panic.
+type PanicFunc func(method string, v any, stack []byte)
+
+// OnPanic makes the mux answer a method that panics with one [FaultGeneral]
+// and report the panic to f. In a system.multicall only that sub-call fails,
+// and those after it still run. Without it, or with nil, a panic reaches the
+// server, and the rest of the batch is lost. A panic with
+// [http.ErrAbortHandler] is never recovered.
+func (m *Mux) OnPanic(f PanicFunc) {
+	if f == nil {
+		m.onPanic.Store(nil)
+		return
+	}
+	m.onPanic.Store(&f)
 }
 
 // NewMux returns a Mux with the system methods registered.
@@ -134,7 +154,20 @@ func (m *Mux) Methods() []string {
 }
 
 // ServeRPC implements [Handler].
-func (m *Mux) ServeRPC(ctx context.Context, method string, params []value.Value) (value.Value, error) {
+func (m *Mux) ServeRPC(ctx context.Context, method string, params []value.Value) (result value.Value, err error) {
+	if f := m.onPanic.Load(); f != nil {
+		defer func() {
+			v := recover()
+			if v == nil {
+				return
+			}
+			if v == http.ErrAbortHandler { //nolint:errorlint // the sentinel panics as itself
+				panic(v)
+			}
+			(*f)(method, v, debug.Stack())
+			result, err = nil, &Fault{Code: FaultGeneral, Message: "internal error"}
+		}()
+	}
 	ctx = StampReceipt(ctx, m.nextBatch)
 	m.mu.RLock()
 	fn, ok := m.methods[method]

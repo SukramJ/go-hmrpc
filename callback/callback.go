@@ -32,6 +32,12 @@ import (
 // faults (OpenCCU-Base src/libhsscomm/HSSXmlRpcEventDispatcher.cpp:73-93). What
 // the HmIP-RF and VirtualDevices processes do with a fault is not witnessed, so
 // a Handler should fail only on a call it cannot accept.
+//
+// The process waits for the answer, and sends nothing else to this client
+// meanwhile: rfd and VirtualDevices for 10 s, HmIP-RF for 30 s (docs/ccu.md,
+// "Wire facts"). A handler that takes longer gets the same events again while
+// it still works on them, and later ones are lost. A handler that stores or
+// forwards an event therefore hands it on and returns.
 type Handler interface {
 	// Event reports one changed value of a channel parameter.
 	Event(ctx context.Context, interfaceID, address, parameter string, v value.Value) error
@@ -61,11 +67,36 @@ type Handler interface {
 	Error(ctx context.Context, interfaceID string, code int, message string)
 }
 
+// MethodLister is implemented by a [Handler] that wants to know when an
+// interface process asks for the client's methods. rfd and hs485d do so for
+// every init, and for each client they saved when they start (OpenCCU-Base
+// src/libhsscomm/HSSManager.cpp:248-257, :430-452).
+type MethodLister interface {
+	// MethodsListed reports a system.listMethods call; interfaceID is its
+	// first argument, empty when there is none.
+	MethodsListed(ctx context.Context, interfaceID string)
+}
+
 // NewMux returns a mux serving h. Besides the [Handler] methods it answers
 // setReadyConfig, which only needs an acknowledgement, and the system
 // methods of [hmrpc.NewMux].
 func NewMux(h Handler) *hmrpc.Mux {
 	m := hmrpc.NewMux()
+	if l, ok := h.(MethodLister); ok {
+		m.Handle("system.listMethods", func(ctx context.Context, p []value.Value) (value.Value, error) {
+			var id string
+			if len(p) > 0 {
+				id = lenientString(p[0])
+			}
+			l.MethodsListed(ctx, id)
+			names := m.Methods()
+			out := make(value.Array, len(names))
+			for i, n := range names {
+				out[i] = value.String(n)
+			}
+			return out, nil
+		})
+	}
 	m.Handle("event", func(ctx context.Context, p []value.Value) (value.Value, error) {
 		if err := arity("event", p, 4); err != nil {
 			return nil, err

@@ -451,8 +451,10 @@ func (s *Stream) decode(st *connState, f Frame) ([]pending, error) {
 		if m.Resync.Reason != ResyncOverflow {
 			// After boot or gap nothing before this connection's hello
 			// can be replayed any more; continue from there. After an
-			// overflow the held position stays: the ring may still hold
-			// what the queue dropped, and a resume replays it.
+			// overflow the held position stays. That does not bring back
+			// what the queue dropped when later messages followed the gap,
+			// as they do unless the box fell silent: the position is then
+			// past it. Current values can be read again, button presses not.
 			p.pos, p.setPo = st.helloPos, true
 		}
 		return append(out, p), nil

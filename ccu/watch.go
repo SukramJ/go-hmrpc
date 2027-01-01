@@ -28,8 +28,9 @@ const (
 	// StateFailed: recovery gave up after its maximum number of attempts;
 	// one more attempt follows every heartbeat interval.
 	StateFailed
-	// StateStopped: the connection was closed, or
-	// [Connection.RemoveInterface] took the interface off it.
+	// StateStopped: the connection was closed, the context of
+	// [Connection.Start] ended, or [Connection.RemoveInterface] took the
+	// interface off it.
 	StateStopped
 )
 
@@ -160,6 +161,11 @@ const (
 	// CauseInterfaceDown: an openccu-lite box reports the interface down
 	// or removed, or no longer reports it.
 	CauseInterfaceDown
+	// CauseProcessRestarted: rfd or hs485d asked for the client's methods
+	// outside a registration, as it does for the clients it saved when it
+	// starts. It was away for less than a check, and what changed meanwhile
+	// has to be read back.
+	CauseProcessRestarted
 )
 
 // String returns the cause's lower-case name.
@@ -185,6 +191,8 @@ func (c Cause) String() string {
 		return "stream_closed"
 	case CauseInterfaceDown:
 		return "interface_down"
+	case CauseProcessRestarted:
+		return "process_restarted"
 	default:
 		return "unknown"
 	}
@@ -263,6 +271,20 @@ type ConnectionLost struct {
 	// Cause and Err are as in [StateChanged].
 	Cause Cause
 	Err   error
+}
+
+// StreamFailed reports why the event stream of an openccu-lite box ended or
+// could not be opened. It comes once per kind of error since the stream last
+// worked, not per attempt: a box that is switched off and then refuses the
+// token is two reports. The stream is tried again either way.
+type StreamFailed struct {
+	Base
+	// Err matches [hmrpc.ErrAuthFailure] for a refused token and
+	// [hmrpc.ErrPermissionDenied] for one without the scope; a certificate
+	// the client does not accept is in the chain as the TLS error.
+	Err error
+	// RetryIn is the wait before the next attempt.
+	RetryIn time.Duration
 }
 
 // PongMissed reports a keep-alive ping whose PONG did not arrive by the

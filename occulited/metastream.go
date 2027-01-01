@@ -92,7 +92,9 @@ type MetaStreamOptions struct {
 //
 // Lifecycle: [Client.MetaEvents] starts one goroutine that connects,
 // delivers messages on [MetaStream.Messages] and reconnects after every
-// ended connection with ?since= set to the newest revision delivered. It
+// ended connection with ?since= set to the newest revision delivered, or to
+// the one before when the connection ended while events of the newest could
+// be missing: those that had arrived then come again. It
 // stops when the context passed to MetaEvents ends; it then closes the
 // message channel and [MetaStream.Done].
 type MetaStream struct {
@@ -104,6 +106,10 @@ type MetaStream struct {
 	mu       sync.Mutex
 	revision int
 	hasRev   bool
+	// whole is set once every event of revision is known to have arrived.
+	whole bool
+	// quiet counts the heartbeats since the last event.
+	quiet int
 }
 
 // MetaEvents starts reading the metadata change stream (scope
@@ -117,7 +123,7 @@ func (c *Client) MetaEvents(ctx context.Context, opts MetaStreamOptions) *MetaSt
 	}
 	s := &MetaStream{c: c, opts: opts, msgs: make(chan MetaMessage, opts.Buffer), done: make(chan struct{})}
 	if opts.Since != nil {
-		s.revision, s.hasRev = *opts.Since, true
+		s.revision, s.hasRev, s.whole = *opts.Since, true, true
 	}
 	go func() {
 		defer close(s.done)
@@ -147,9 +153,35 @@ func (s *MetaStream) Revision() (rev int, ok bool) {
 func (s *MetaStream) advance(rev int, resync bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.quiet = 0
 	if resync || !s.hasRev || rev > s.revision {
-		s.revision, s.hasRev = rev, true
+		// A resync stands for the whole document at its revision.
+		s.revision, s.hasRev, s.whole = rev, true, resync
 	}
+}
+
+// heartbeat notes a heartbeat. The box writes a revision event by event,
+// without marking the last one, but queues it whole; when a full heartbeat
+// interval passes without an event, nothing of it is left.
+func (s *MetaStream) heartbeat() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.quiet++
+	if s.quiet >= 2 {
+		s.whole = true
+	}
+}
+
+// resume returns the revision to continue after: the newest delivered, or
+// the one before while events of it may be missing.
+func (s *MetaStream) resume() (rev int, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.quiet = 0
+	if s.hasRev && !s.whole {
+		return max(s.revision-1, 0), true
+	}
+	return s.revision, s.hasRev
 }
 
 // connect runs one connection (see connectFunc). A connection counts as
@@ -158,7 +190,7 @@ func (s *MetaStream) connect(ctx context.Context, send func(MetaMessage) bool) (
 	connCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	q := url.Values{}
-	if rev, ok := s.Revision(); ok {
+	if rev, ok := s.resume(); ok {
 		q.Set("since", strconv.Itoa(rev))
 	}
 	resp, err := s.c.openStream(connCtx, "/api/meta/v1/events/sse", q, nil)
@@ -186,6 +218,8 @@ func (s *MetaStream) connect(ctx context.Context, send func(MetaMessage) bool) (
 			// then asks for Revision must already see it.
 			if m.Event != nil {
 				s.advance(m.Event.Revision, m.Kind == MetaResync)
+			} else if m.Kind == MetaComment {
+				s.heartbeat()
 			}
 			wd.pause()
 			ok := send(m)

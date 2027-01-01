@@ -48,6 +48,18 @@ func (b *binrpcRouter) ServeRPC(ctx context.Context, method string, params []val
 		return b.multicall(ctx, params)
 	}
 	if introspectionMethods[method] {
+		// rfd and hs485d name the client they ask; its handler may want to
+		// know ([callback.MethodLister]).
+		if len(params) > 0 {
+			if id, err := value.AsString(params[0]); err == nil {
+				b.r.mu.RLock()
+				rt := b.r.binrpcRoutes[id]
+				b.r.mu.RUnlock()
+				if rt != nil {
+					return rt.ServeRPC(ctx, method, params)
+				}
+			}
+		}
 		return b.introspect.ServeRPC(ctx, method, params)
 	}
 	b.r.binrpcCalls.Add(1)
@@ -131,7 +143,7 @@ func (b *binrpcRouter) logFailures(run *batch.Run) {
 	if failed == 0 {
 		return
 	}
-	b.r.logger.Warn("receiver: binrpc multicall sub-calls failed",
+	b.r.repeats.Log(slog.LevelWarn, "sub-calls "+first.Method+" "+first.Message, "receiver: binrpc multicall sub-calls failed",
 		slog.Int("failed", failed),
 		slog.Int("calls", calls),
 		slog.String("method", first.Method),

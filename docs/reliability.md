@@ -93,6 +93,15 @@ sets. Calls queued or between two attempts end with `ErrSuperseded`; one on
 the wire finishes its attempt and is not repeated. A newer call is never
 cancelled, not even when the superseding call itself is repeated.
 
+## Ending the calls that wait
+
+`Caller.Abort(err)` ends every call in the queue of a throttle or between two
+attempts with `err`, which is neither repeated nor counted against the
+breaker; later calls pass. It is for a link found dead: a command that
+outlives the outage in the queue would act long after it was given. `ccu` uses
+it when an interface is lost. `Caller.Close` ends the same calls with
+`ErrThrottleClosed` and refuses later ones.
+
 ## Breaker
 
 Closed → open after `FailureThreshold` consecutive wire failures; open →
@@ -108,7 +117,7 @@ Only a **wire failure** counts (`IsWireFailure`). These do not:
 | `ErrAuthFailure`, `ErrPermissionDenied` | the remote answered and refused; the link is healthy |
 | `ErrUnencodableString` | the request was never sent |
 | `context.Canceled` / `DeadlineExceeded` while the caller's own context is done | the caller left; a transport timeout with a live caller context does count |
-| `ErrQueueFull`, `ErrThrottleClosed`, `ErrSuperseded`, `ErrCoalescerCleared`, `ErrCircuitOpen` | this package ended the call; a read whose coalescer was cleared may have been sent, and a superseded call may have had earlier attempts; the others were not sent |
+| `ErrQueueFull`, `ErrThrottleClosed`, `ErrSuperseded`, `ErrCoalescerCleared`, `ErrCircuitOpen`, the error of `Caller.Abort` | this package ended the call; a read whose coalescer was cleared may have been sent, and a superseded call may have had earlier attempts; the others were not sent |
 
 A `PriorityCritical` call may send one probe through an open breaker (for a
 command that must be attempted even on a link that looks dead). Its success

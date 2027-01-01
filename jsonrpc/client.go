@@ -203,6 +203,9 @@ type Client struct {
 	// beside them would open a second session or be ended by their logout.
 	sessionLoginMu ctxMutex
 
+	// closed is set by Close: no session is opened any more.
+	closed bool
+
 	// supportedMethods caches the result of CheckSupportedMethods. nil
 	// means "not yet probed"; non-nil is the set of method names the CCU
 	// responded with in system.listMethods.
@@ -341,7 +344,12 @@ type wireError struct {
 // Everything else, Session.* included, is sent once: the CCU may already
 // have executed it. A connection that was never
 // established is not a lost reply and is returned as is.
+//
+// After [Client.Close] it fails with [ErrClosed].
 func (c *Client) Call(ctx context.Context, method string, params Params, out any, opts ...CallOption) error {
+	if c.isClosed() {
+		return c.wrap(method, ErrClosed)
+	}
 	var o callOptions
 	for _, opt := range opts {
 		opt(&o)
@@ -512,12 +520,12 @@ func (c *Client) roundTrip(ctx context.Context, w wire, method string, params Pa
 		// fall through
 	case http.StatusUnauthorized, http.StatusForbidden:
 		if allowRetry && c.cfg.username != "" {
-			if loginErr := c.reloginLocked(ctx, sessionOf(merged)); loginErr == nil {
-				return c.roundTrip(ctx, w, method, params, out, false)
+			if loginErr := c.reloginLocked(ctx, sessionOf(merged)); loginErr != nil {
+				return loginErr
 			}
-		} else {
-			c.invalidateStaleSession(sessionOf(merged))
+			return c.roundTrip(ctx, w, method, params, out, false)
 		}
+		c.invalidateStaleSession(sessionOf(merged))
 		return c.wrap(method, hmrpc.ErrAuthFailure)
 	default:
 		if resp.StatusCode >= 500 {
@@ -542,9 +550,13 @@ func (c *Client) roundTrip(ctx context.Context, w wire, method string, params Pa
 		// genuine privilege mismatch fails again with the same code on
 		// the fresh session and propagates below.
 		if isStaleSessionCode(replyErr.Code) && allowRetry && c.cfg.username != "" {
-			if loginErr := c.reloginLocked(ctx, sessionOf(merged)); loginErr == nil {
-				return c.roundTrip(ctx, w, method, params, out, false)
+			// Without the login it stays open which of the two it was, so
+			// the login's error is the answer: reporting a privilege
+			// mismatch would tell the caller that a repeat cannot help.
+			if loginErr := c.reloginLocked(ctx, sessionOf(merged)); loginErr != nil {
+				return fmt.Errorf("%s answered %q, login again: %w", method, clip.Message(replyErr.Message), loginErr)
 			}
+			return c.roundTrip(ctx, w, method, params, out, false)
 		}
 		return c.wrap(method, &Error{
 			Code:    replyErr.Code,
@@ -576,22 +588,72 @@ func (c *Client) roundTrip(ctx context.Context, w wire, method string, params Pa
 // [hmrpc.ErrAuthFailure] immediately instead of waiting it out — see the
 // comment inside the function for why the wait must never block here.
 // The backoff and counter are reset on the first successful login.
+//
+// A login that has begun is finished although ctx ends; Login then returns
+// without waiting for it, and the next call uses the session.
 func (c *Client) Login(ctx context.Context) error {
 	if c.cfg.username == "" {
 		return nil
 	}
+	return c.sessionStep(ctx, "Session.login", c.login)
+}
+
+// sessionStep runs step, a change of the client's session, under
+// sessionLoginMu. Once begun the step is finished whatever becomes of ctx:
+// the CCU opens a session for a login it received although nobody reads the
+// answer, and a session whose id is lost takes a place in the CCU's small
+// pool until it idles out. The caller waits no longer than ctx lives; the
+// step keeps the lock until it is done.
+func (c *Client) sessionStep(ctx context.Context, method string, step func(context.Context) error) error {
 	if err := c.sessionLoginMu.lock(ctx); err != nil {
 		return err
 	}
-	defer c.sessionLoginMu.unlock()
-	return c.login(ctx)
+	if err := ctx.Err(); err != nil {
+		c.sessionLoginMu.unlock()
+		return err
+	}
+	done := make(chan error, 1)
+	go func() {
+		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), max(DefaultTimeout, c.httpClient.Timeout))
+		defer cancel()
+		err := step(sctx)
+		c.sessionLoginMu.unlock()
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return c.wrap(method, fmt.Errorf("%w: %w", hmrpc.ErrNoConnection, ctx.Err()))
+	}
+}
+
+// ErrClosed is returned for a call on a client after [Client.Close].
+var ErrClosed = errors.New("jsonrpc: client closed")
+
+// Close ends the client: it hands the session back to the CCU, as
+// [Client.Logout] does within ctx, and every later call fails with
+// [ErrClosed] instead of opening another session. A login still under way
+// when ctx ends gives its session back by itself. Calls in progress finish.
+// Safe to call more than once.
+func (c *Client) Close(ctx context.Context) error {
+	c.mu.Lock()
+	c.closed = true
+	c.mu.Unlock()
+	return c.Logout(ctx)
+}
+
+func (c *Client) isClosed() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.closed
 }
 
 // login is [Client.Login] for a caller that holds sessionLoginMu and has
 // credentials.
 func (c *Client) login(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
-		return err
+	if c.isClosed() {
+		return c.wrap("Session.login", ErrClosed)
 	}
 
 	// Enforce backoff from the first failure, not from the tenth — a
@@ -673,6 +735,11 @@ func (c *Client) login(ctx context.Context) error {
 	// Success: store session and reset failure counters. The freshness
 	// stamp lets the next Call skip an immediate Session.renew round-trip.
 	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		c.logoutStale(ctx, session)
+		return c.wrap("Session.login", ErrClosed)
+	}
 	c.sessionID = session
 	c.lastSessionRefresh = time.Now()
 	c.failedLoginAttempts = 0
@@ -743,11 +810,7 @@ func (c *Client) Logout(ctx context.Context) error {
 // leaked CCU session per freshness window, until the CCU's session pool is
 // exhausted and no one (including the WebUI) can log in any more.
 func (c *Client) Renew(ctx context.Context) error {
-	if err := c.sessionLoginMu.lock(ctx); err != nil {
-		return err
-	}
-	defer c.sessionLoginMu.unlock()
-	return c.renew(ctx)
+	return c.sessionStep(ctx, "Session.renew", c.renew)
 }
 
 // renew is [Client.Renew] for a caller that holds sessionLoginMu.
@@ -839,10 +902,12 @@ func (c *Client) loginOrRenew(ctx context.Context) error {
 	// Serialize so a burst of concurrent callers at cold start does not
 	// race into multiple parallel Session.login calls, which would create
 	// several CCU sessions at once and trip the "too many sessions" limit.
-	if err := c.sessionLoginMu.lock(ctx); err != nil {
-		return err
-	}
-	defer c.sessionLoginMu.unlock()
+	return c.sessionStep(ctx, "Session.login", c.ensureSession)
+}
+
+// ensureSession is [Client.loginOrRenew] for a caller that holds
+// sessionLoginMu.
+func (c *Client) ensureSession(ctx context.Context) error {
 	// Re-check under the lock: another goroutine may have logged in or
 	// renewed the session while we were waiting for it.
 	if c.hasFreshSession() {
@@ -883,10 +948,11 @@ func (c *Client) hasFreshSession() bool {
 // is a no-op so a burst of simultaneous auth failures triggers a single
 // Session.login rather than one per caller.
 func (c *Client) reloginLocked(ctx context.Context, staleSession string) error {
-	if err := c.sessionLoginMu.lock(ctx); err != nil {
-		return err
-	}
-	defer c.sessionLoginMu.unlock()
+	return c.sessionStep(ctx, "Session.login", func(ctx context.Context) error { return c.relogin(ctx, staleSession) })
+}
+
+// relogin is [Client.reloginLocked] for a caller that holds sessionLoginMu.
+func (c *Client) relogin(ctx context.Context, staleSession string) error {
 	c.mu.Lock()
 	current := c.sessionID
 	c.mu.Unlock()
@@ -1000,9 +1066,14 @@ func (c *Client) CheckSupportedMethods(ctx context.Context) (map[string]bool, er
 		}
 	}
 
-	c.mu.Lock()
-	c.supportedMethods = supported
-	c.mu.Unlock()
+	_, answered := errors.AsType[*Error](err)
+	if err == nil || answered {
+		// Only an answer of the CCU is worth keeping; after an outage the
+		// next call asks again.
+		c.mu.Lock()
+		c.supportedMethods = supported
+		c.mu.Unlock()
+	}
 
 	if err != nil {
 		return supported, fmt.Errorf("jsonrpc.CheckSupportedMethods: %w", err)
