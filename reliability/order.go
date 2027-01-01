@@ -5,6 +5,7 @@ package reliability
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync"
 
@@ -128,12 +129,32 @@ type ticket struct {
 	throttle *Throttle
 	// cancel ends the call's waits: in the throttle's queue, for its
 	// pacing, and between two attempts. An attempt on the wire goes on.
-	cancel context.CancelFunc
+	// Its cause is why, when the order ended them.
+	cancel context.CancelCauseFunc
 
 	// Guarded by the lock of the order.
-	superseded bool
-	onWire     bool
+
+	// ended is why the call is not sent any more, nil while it may be.
+	ended  error
+	onWire bool
 }
+
+// endedError is why the order ended a call, as the caller gets it. Being
+// this type it is neither repeated nor counted against the breaker,
+// whatever it wraps.
+type endedError struct{ err error }
+
+func (e *endedError) Error() string { return e.err.Error() }
+func (e *endedError) Unwrap() error { return e.err }
+
+// isEnded reports whether err says that the order ended the call.
+func isEnded(err error) bool {
+	_, ok := errors.AsType[*endedError](err)
+	return ok
+}
+
+// errSuperseded is [ErrSuperseded] as the reason a call ended.
+var errSuperseded = &endedError{ErrSuperseded}
 
 // callOrder keeps the calls in progress in the order they were made, so a
 // call that waited, for a permit or for its next attempt, is not sent once
@@ -142,11 +163,13 @@ type callOrder struct {
 	mu   sync.Mutex
 	seq  uint64
 	live map[*ticket]struct{}
+	// closed is set by close: every later call is ended when it enters.
+	closed error
 }
 
 // enter gives a call its place and returns the context of its waits.
 func (o *callOrder) enter(ctx context.Context, t *Throttle, address string, targets []target) (*ticket, context.Context) {
-	waits, cancel := context.WithCancel(ctx)
+	waits, cancel := context.WithCancelCause(ctx)
 	tk := &ticket{address: address, targets: targets, throttle: t, cancel: cancel}
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -156,6 +179,10 @@ func (o *callOrder) enter(ctx context.Context, t *Throttle, address string, targ
 	o.seq++
 	tk.seq = o.seq
 	o.live[tk] = struct{}{}
+	if o.closed != nil {
+		tk.ended = o.closed
+		cancel(o.closed)
+	}
 	return tk, waits
 }
 
@@ -164,26 +191,26 @@ func (o *callOrder) leave(tk *ticket) {
 	o.mu.Lock()
 	delete(o.live, tk)
 	o.mu.Unlock()
-	tk.cancel()
+	tk.cancel(nil)
 }
 
 // send puts tk on the wire and supersedes every older call with a common
-// target. It reports false when tk itself was superseded; it must then not
-// be sent. The check and the mark are one step, so of two writes to one
+// target. It returns why when tk itself was ended; it must then not be
+// sent. The check and the mark are one step, so of two writes to one
 // target the older one is never sent second.
-func (o *callOrder) send(tk *ticket) bool {
+func (o *callOrder) send(tk *ticket) error {
 	o.mu.Lock()
-	if tk.superseded {
-		o.mu.Unlock()
-		return false
+	if tk.ended != nil {
+		defer o.mu.Unlock()
+		return tk.ended
 	}
 	tk.onWire = true
-	old, _ := o.markLocked(func(t *ticket) bool {
+	old, _ := o.markLocked(errSuperseded, func(t *ticket) bool {
 		return t.seq < tk.seq && slices.ContainsFunc(t.targets, func(x target) bool { return slices.Contains(tk.targets, x) })
 	})
 	o.mu.Unlock()
 	release(old)
-	return true
+	return nil
 }
 
 // sent takes tk off the wire.
@@ -197,7 +224,7 @@ func (o *callOrder) sent(tk *ticket) {
 // those of the same throttle.
 func (o *callOrder) supersede(tk *ticket) {
 	o.mu.Lock()
-	old, _ := o.markLocked(func(t *ticket) bool {
+	old, _ := o.markLocked(errSuperseded, func(t *ticket) bool {
 		return t.seq < tk.seq && t.address == tk.address && t.throttle == tk.throttle
 	})
 	o.mu.Unlock()
@@ -208,7 +235,7 @@ func (o *callOrder) supersede(tk *ticket) {
 // them were waiting.
 func (o *callOrder) purge(addrs []string) int {
 	o.mu.Lock()
-	old, waiting := o.markLocked(func(t *ticket) bool {
+	old, waiting := o.markLocked(errSuperseded, func(t *ticket) bool {
 		return t.address != "" && slices.Contains(addrs, t.address)
 	})
 	o.mu.Unlock()
@@ -216,21 +243,44 @@ func (o *callOrder) purge(addrs []string) int {
 	return waiting
 }
 
-// isSuperseded reports whether tk was superseded.
-func (o *callOrder) isSuperseded(tk *ticket) bool {
+// abort ends every call in progress with err and returns how many of them
+// were waiting.
+func (o *callOrder) abort(err error) int {
 	o.mu.Lock()
-	defer o.mu.Unlock()
-	return tk.superseded
+	all, waiting := o.markLocked(&endedError{err}, func(*ticket) bool { return true })
+	o.mu.Unlock()
+	release(all)
+	return waiting
 }
 
-// markLocked marks the calls match selects and returns them, with the
-// number of those not on the wire.
-func (o *callOrder) markLocked(match func(*ticket) bool) (marked []*ticket, waiting int) {
+// close ends every call in progress, and every later one, with err.
+func (o *callOrder) close(err error) {
+	o.mu.Lock()
+	if o.closed == nil {
+		o.closed = &endedError{err}
+	}
+	all, _ := o.markLocked(o.closed, func(*ticket) bool { return true })
+	o.mu.Unlock()
+	for _, t := range all {
+		t.cancel(t.ended)
+	}
+}
+
+// whyEnded returns why tk was ended, or nil.
+func (o *callOrder) whyEnded(tk *ticket) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return tk.ended
+}
+
+// markLocked ends the calls match selects with err and returns them, with
+// the number of those not on the wire.
+func (o *callOrder) markLocked(err error, match func(*ticket) bool) (marked []*ticket, waiting int) {
 	for t := range o.live {
-		if t.superseded || !match(t) {
+		if t.ended != nil || !match(t) {
 			continue
 		}
-		t.superseded = true
+		t.ended = err
 		marked = append(marked, t)
 		if !t.onWire {
 			waiting++
@@ -239,11 +289,11 @@ func (o *callOrder) markLocked(match func(*ticket) bool) (marked []*ticket, wait
 	return marked, waiting
 }
 
-// release ends the waits of superseded calls. The queue goes first, so its
+// release ends the waits of ended calls. The queue goes first, so its
 // counter sees them.
 func release(old []*ticket) {
 	for _, t := range old {
 		t.throttle.purge(func(w *waiter) bool { return w.tk == t })
-		t.cancel()
+		t.cancel(t.ended)
 	}
 }

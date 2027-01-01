@@ -72,13 +72,19 @@ func bind(ctx context.Context, l *Listen) (net.Listener, error) {
 	if l.PortRange == nil {
 		return lc.Listen(ctx, "tcp", net.JoinHostPort(l.Host, strconv.Itoa(l.Port)))
 	}
+	var first error
 	for p := l.PortRange.Lo; p <= l.PortRange.Hi; p++ {
 		ln, err := lc.Listen(ctx, "tcp", net.JoinHostPort(l.Host, strconv.Itoa(p)))
 		if err == nil {
 			return ln, nil
 		}
+		if first == nil {
+			first = err
+		}
 	}
-	return nil, fmt.Errorf("%w: [%d, %d] on %q", ErrNoPortInRange, l.PortRange.Lo, l.PortRange.Hi, l.Host)
+	// The reason may be another than ports in use: an address the machine
+	// does not have, a missing right.
+	return nil, fmt.Errorf("%w: [%d, %d] on %q: %w", ErrNoPortInRange, l.PortRange.Lo, l.PortRange.Hi, l.Host, first)
 }
 
 // addrPort reads the bound address of a TCP listener.
@@ -157,12 +163,33 @@ type RefusedPeer struct {
 
 // refusedFunc returns what a listener of kind calls for a refused peer:
 // observe, when set, with the peer described. The result is never nil.
-func refusedFunc(observe func(RefusedPeer), kind ListenerKind) func(net.Addr) {
+func (r *Receiver) refusedFunc(observe func(RefusedPeer), kind ListenerKind) func(net.Addr) {
 	if observe == nil {
 		return func(net.Addr) {}
 	}
 	return func(remote net.Addr) {
-		observe(RefusedPeer{Remote: remoteAddrPort(remote), Listener: kind, Time: time.Now()})
+		r.guard("OnPeerRefused", func() {
+			observe(RefusedPeer{Remote: remoteAddrPort(remote), Listener: kind, Time: time.Now()})
+		})
+	}
+}
+
+// guardedAllowlist returns allow, which refuses the peer when it panics.
+func (r *Receiver) guardedAllowlist(allow func() []netip.Prefix) func() []netip.Prefix {
+	return func() []netip.Prefix {
+		// A prefix no peer lies in, since an empty list admits every one.
+		out := []netip.Prefix{{}}
+		r.guard("PeerAllowlist", func() { out = allow() })
+		return out
+	}
+}
+
+// full returns what a listener of kind calls when it has to wait because
+// limit connections are open.
+func (r *Receiver) full(kind ListenerKind, limit int) func() {
+	return func() {
+		r.repeats.Log(slog.LevelWarn, "full "+kind.String(), "receiver: connection limit reached, callbacks wait",
+			slog.String("listener", kind.String()), slog.Int("limit", limit))
 	}
 }
 
@@ -217,18 +244,24 @@ type limitListener struct {
 	net.Listener
 	slots     chan struct{}
 	done      chan struct{}
+	full      func() // called when Accept has to wait for a slot
 	closeOnce sync.Once
 }
 
-func newLimitListener(ln net.Listener, n int) *limitListener {
-	return &limitListener{Listener: ln, slots: make(chan struct{}, n), done: make(chan struct{})}
+func newLimitListener(ln net.Listener, n int, full func()) *limitListener {
+	return &limitListener{Listener: ln, slots: make(chan struct{}, n), done: make(chan struct{}), full: full}
 }
 
 func (l *limitListener) Accept() (net.Conn, error) {
 	select {
 	case l.slots <- struct{}{}:
-	case <-l.done:
-		return nil, net.ErrClosed
+	default:
+		l.full()
+		select {
+		case l.slots <- struct{}{}:
+		case <-l.done:
+			return nil, net.ErrClosed
+		}
 	}
 	c, err := l.Listener.Accept()
 	if err != nil {

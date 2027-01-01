@@ -27,9 +27,9 @@ openccu-lite box.
 | Item | Purpose |
 | --- | --- |
 | `New(Config) (*Connection, error)` | validates and builds the clients; sends nothing |
-| `Connection.Start(ctx)` | registers the callback routes (`/RPC2/<Name>`, and the interface id of each BIN-RPC interface) and starts the connection in the background; runs until `ctx` ends or `Close` |
-| `Connection.Close()` | stops every goroutine, sends `deinit` for every registration within `Policy.DeinitTimeout`, logs out of JSON-RPC, removes the route (an openccu-lite connection has none of the three); idempotent |
-| `Connection.Interface(name)` | `*proc.Client` whose calls run through `reliability` and fail at once with `ErrNotConnected` while the interface is not registered |
+| `Connection.Start(ctx)` | registers the callback routes (`/RPC2/<Name>`, and the interface id of each BIN-RPC interface) and starts the connection in the background; runs until `ctx` ends (every interface is then `Stopped` and refuses calls, but stays registered at the CCU) or `Close` |
+| `Connection.Close()` | stops every goroutine, sends `deinit` for every registration within `Policy.DeinitTimeout`, closes the JSON-RPC client, whose later calls fail instead of logging in again, removes the route (an openccu-lite connection has none of the three). A hook, watcher or handler that has not returned after `DeinitTimeout` is not waited for, and the error wraps `ErrStillRunning` and names it; idempotent |
+| `Connection.Interface(name)` | `*proc.Client` whose calls run through `reliability` and fail at once with `ErrNotConnected` while the interface is not registered. A call that waits when the interface is lost, in the queue or for its next attempt, fails then too and is not sent after the return; one on the wire finishes |
 | `Connection.Caller(name)` | the same caller as an `hmrpc.Caller`, for a method `proc` does not carry |
 | `Connection.JSONRPC()`, `ReGa()` | the session-managed JSON-RPC client and the `/tclrega.exe` client, over the connection's HTTP client and credentials; nil on Homegear and openccu-lite |
 | `Connection.State(name)`, `States()` | the current `State` per interface |
@@ -162,6 +162,18 @@ or `removed` (occulited `internal/rpcsub/rpcsub.go:433-479` at
    `UnaskedNotOwed`, a case no fixture shows. `UnaskedNotOwed` alone is
    therefore no proof of a second registration under the same id.
 
+   A `CheckInterval` not shorter than `CallbackFreshness` is refused by `New`:
+   the PONG of the last ping would be too old at every check.
+
+   rfd and hs485d can also restart between two checks. They then load the
+   clients they saved and ask each for `system.listMethods`, which they do at
+   no other time but during an `init` (OpenCCU-Base
+   `src/libhsscomm/HSSManager.cpp:248-257`, `:430-452`). Such a call outside an
+   `init` of the connection counts as a loss (`process_restarted`), so that
+   what changed meanwhile is read back. Read in the source and tested against
+   the fake; not witnessed on a live CCU. A short restart of another process
+   goes unnoticed.
+
    A negative `CheckInterval` turns all of this off, the interface list
    probe below included; a dropped registration then goes unnoticed until
    `Reconnect`.
@@ -183,7 +195,7 @@ or `removed` (occulited `internal/rpcsub/rpcsub.go:433-479` at
 
    | Stage | What |
    | --- | --- |
-   | `readiness` | `checkrega.cgi` OK within `Readiness.RecoveryTimeout` |
+   | `readiness` | `checkrega.cgi` OK within `Readiness.RecoveryTimeout`. Once the recovery has lasted `Readiness.RecoveryLimit`, the attempt goes on without: the marker speaks for ReGaHss, and the interface process may serve although ReGaHss stays away. `AfterReconnect` can then run without ReGaHss |
    | `probe` | `system.listMethods` on the interface process |
    | `cooldown` | `Recovery.Cooldown` (skipped when negative) |
    | `register` | `deinit`, `init` as in step 3; calls pass from here on |
@@ -223,12 +235,13 @@ although `TLS` is set; the credentials then cross the network readable, and
 
 ## Panics in consumer code
 
-A panic in a hook, in the watcher, or, on an openccu-lite connection, in the
-handler or `Lite.TypeValue` is logged as an error with its stack and does not
+A panic in a hook, in the watcher, in the `Observer`, or, on an openccu-lite
+connection, in the handler or `Lite.TypeValue` is logged as an error with its stack and does not
 end the process. A hook counts as failed (`HookFailed`); the watcher loses
 that event; the handler loses that call, and a failed inventory exchange is
-repeated. On a CCU or Homegear the handler runs under the receiver's
-listeners.
+repeated. On a CCU or Homegear the handler runs under the receiver, which
+logs the panic, answers that call with a fault and goes on with the rest of
+the batch ([receiver.md](./receiver.md), "Handlers").
 
 ## Callbacks from other hosts
 
@@ -281,7 +294,7 @@ unchanged. They are operating choices, not CCU facts.
 | Field | Default |
 | --- | --- |
 | `Calls` | `reliability.DefaultPolicy()` |
-| `Readiness.Interval` / `ProbeTimeout` / `BootTimeout` / `RecoveryTimeout` | 3 s / 5 s / unbounded / 30 s |
+| `Readiness.Interval` / `ProbeTimeout` / `BootTimeout` / `RecoveryTimeout` / `RecoveryLimit` | 3 s / 5 s / unbounded / 30 s / 5 min (negative: insists for ever) |
 | `Supervision.CheckInterval` | 30 s (negative: supervision off) |
 | `Supervision.CallbackFreshness` | 180 s |
 | `Supervision.MissedPongs` | 3 |
@@ -298,8 +311,13 @@ unchanged. They are operating choices, not CCU facts.
 `RecoveryAttempted`, `RecoveryCompleted`, `RecoveryFailed`,
 `CircuitChanged`, `CallCoalesced`, `RetryExhausted`,
 `ReGaLivenessChanged`, `HookFailed`, `InterfaceAppeared`,
-`InterfaceDisappeared`. Each embeds `Base` (connection name and
+`InterfaceDisappeared`, `StreamFailed`. Each embeds `Base` (connection name and
 time).
+
+`StreamFailed` says why the event stream of an openccu-lite box ended or was
+refused (`Err`: a refused token matches `hmrpc.ErrAuthFailure`), once per kind
+of error since the stream last worked. Without it a wrong token looks like a
+box that is switched off.
 
 `StateChanged`, `ConnectionLost` and `RecoveryStarted` carry, next to the
 human-readable `Reason`, a `Cause` and the error behind it (`Err`, matched
@@ -316,6 +334,7 @@ with `errors.Is`):
 | `recovery_exhausted` | `MaxAttempts` reached; the move to `Failed` | the last attempt's error |
 | `stream_closed` | openccu-lite: the event stream closed | the stream's error, if any |
 | `interface_down` | openccu-lite: the box reports the interface down or removed, or no longer reports it | nil |
+| `process_restarted` | rfd or hs485d restarted between two checks (see "Lifecycle", step 4) | nil |
 
 `PongReceived` carries the round-trip time since the latest ping and the
 number of pings missed before it; after a miss the PONG may answer an

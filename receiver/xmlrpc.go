@@ -6,6 +6,7 @@ package receiver
 import (
 	"crypto/subtle"
 	"log/slog"
+	"net"
 	"net/http"
 	"strings"
 
@@ -51,7 +52,9 @@ func (x xmlrpcRouter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		// took. A push channel that drops silently looks exactly like a
 		// quiet one. The segment is left out: it can be the secret one of a
 		// route that is not registered yet or no longer.
-		r.logger.Warn("receiver: xmlrpc callback on an unrouted path, dropped",
+		// One per peer and hour: the registration may be an old one of this
+		// program, and then every event of the process ends here.
+		r.repeats.Log(slog.LevelWarn, "unrouted "+remoteHost(req.RemoteAddr), "receiver: xmlrpc callback on an unrouted path, dropped",
 			slog.String("path", clip.Name(loggedPath(p))),
 			slog.String("remote", req.RemoteAddr))
 		http.Error(w, "not found", http.StatusNotFound)
@@ -80,6 +83,15 @@ func (r *Receiver) resolveXMLRPC(p string) *xmlrpcRoute {
 		}
 	}
 	return nil
+}
+
+// remoteHost returns the host of a remote address, without the port, which
+// is another for every connection.
+func remoteHost(addr string) string {
+	if host, _, err := net.SplitHostPort(addr); err == nil {
+		return host
+	}
+	return addr
 }
 
 // loggedPath returns p without what follows /RPC2/.

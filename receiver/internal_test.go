@@ -56,7 +56,7 @@ func TestRemoteAddrPortIsUnmapped(t *testing.T) {
 		}
 	}
 	// Without an observer the refusal hook is a no-op, never nil.
-	refusedFunc(nil, ListenerXMLRPC)(fakeAddr("192.0.2.1:1"))
+	(&Receiver{}).refusedFunc(nil, ListenerXMLRPC)(fakeAddr("192.0.2.1:1"))
 }
 
 func TestListenerKindString(t *testing.T) {

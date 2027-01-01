@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"net/url"
+	"slices"
 	"sync"
 	"time"
 
@@ -53,6 +54,9 @@ type iface struct {
 	// pendingURL is the URL of an init in flight: the CCU may have
 	// accepted it although the call was cut short, so Close deinits it too.
 	pendingURL string
+	// staleURLs are former URLs whose deinit went unanswered: the process
+	// may still hold them, so the next registration and Close try again.
+	staleURLs []string
 	// listed is set once the CCU's interface list has named the
 	// interface, and cleared when the interface is lost for missing in it;
 	// only an interface that was listed can go missing.
@@ -65,7 +69,13 @@ type iface struct {
 	lostAt      time.Time
 	// types caches the VALUES parameter types per address; only the
 	// stream goroutine of an openccu-lite connection touches it.
-	types        map[string]map[string]string
+	types map[string]map[string]string
+	// typesHung is when the process last left a type lookup unanswered;
+	// touched like types.
+	typesHung time.Time
+	// stopReadBack ends the context of the latest read-back; openccu-lite
+	// only.
+	stopReadBack context.CancelFunc
 	awaitingPong bool
 	// pingsOwed counts the keep-alive pings sent whose PONG has not
 	// arrived, whether or not the PONG check is on; an own PONG when it is
@@ -105,9 +115,13 @@ func (ic *iface) State() State {
 func (ic *iface) setState(s State, why loss) {
 	ic.mu.Lock()
 	from := ic.state
-	ic.state = s
+	if from != StateStopped {
+		// Nothing follows a stop, although a hook that outlived Close may
+		// still return.
+		ic.state = s
+	}
 	ic.mu.Unlock()
-	if from == s {
+	if from == s || from == StateStopped {
 		return
 	}
 	ic.c.log.Info("interface state", slog.String("interface", ic.name),
@@ -131,16 +145,52 @@ func (ic *iface) isCallable() bool {
 	return ic.callable
 }
 
+// refuseCalls stops calls from passing and ends those that wait: sent after
+// the interface's return, a command would act on a device long after it was
+// given.
+func (ic *iface) refuseCalls(why string) {
+	ic.mu.Lock()
+	was := ic.callable
+	ic.callable = false
+	ic.mu.Unlock()
+	if was {
+		ic.rel.Abort(fmt.Errorf("%w: %s: %s", ErrNotConnected, ic.name, why))
+	}
+}
+
+// ended is run when the interface's goroutine returns: nothing would notice
+// the registration dying any more. Close and RemoveInterface report the
+// stop themselves, once the interface is unregistered.
+func (ic *iface) ended() {
+	ic.refuseCalls("the connection stopped")
+	if ic.c.set.Load().byID[ic.id] == ic && !ic.c.stopping() {
+		ic.setState(StateStopped, loss{reason: "the context of Start ended"})
+	}
+}
+
+// restarted drops a connected registration because its process asked for
+// the client's methods outside an init of this connection.
+//
+// rfd and hs485d ask for them in one function only, which runs for an init
+// and, when the process starts, for each client it saved (OpenCCU-Base
+// src/libhsscomm/HSSManager.cpp:248-257, :430-452). Whether another process
+// asks at other times is not witnessed, so none is judged by it.
+func (ic *iface) restarted() {
+	if ic.name != hmrpc.ProcBidCosRF.String() && ic.name != hmrpc.ProcBidCosWired.String() {
+		return
+	}
+	ic.mu.Lock()
+	own := ic.state != StateConnected || ic.pendingURL != ""
+	ic.mu.Unlock()
+	if !own {
+		ic.signal(loss{cause: CauseProcessRestarted, reason: "the process was restarted"})
+	}
+}
+
 // run registers the interface once the connection has booted, then
 // supervises it until ctx ends.
 func (ic *iface) run(ctx context.Context) {
-	// Without supervision nothing would notice a registration dying, so
-	// calls stop passing when the goroutine ends.
-	defer func() {
-		ic.mu.Lock()
-		ic.callable = false
-		ic.mu.Unlock()
-	}()
+	defer ic.ended()
 	select {
 	case <-ctx.Done():
 		return
@@ -189,9 +239,7 @@ func (ic *iface) run(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		ic.mu.Lock()
-		ic.callable = false
-		ic.mu.Unlock()
+		ic.refuseCalls(why.reason)
 		ic.c.log.Warn("interface lost", slog.String("interface", ic.name), slog.String("reason", why.reason))
 		ic.c.emit(ConnectionLost{Base: ic.c.base(), Interface: ic.name, Reason: why.reason, Cause: why.cause, Err: why.err})
 		if !ic.recover(ctx, why) {
@@ -328,6 +376,9 @@ func (ic *iface) callbackURL(ctx context.Context) (string, error) {
 	return ic.c.cfg.Receiver.XMLRPCURL(host, segment)
 }
 
+// maxStaleURLs bounds [iface.staleURLs]; the newest stay.
+const maxStaleURLs = 3
+
 // register unregisters any earlier registration of this process and
 // registers again with the current callback URL.
 func (ic *iface) register(ctx context.Context) error {
@@ -337,7 +388,7 @@ func (ic *iface) register(ctx context.Context) error {
 	}
 	p := proc.New(ic.raw)
 	ic.mu.Lock()
-	prev := ic.registeredURL
+	urls := uniq(append(slices.Clone(ic.staleURLs), ic.registeredURL, ic.pendingURL, cb)...)
 	ic.mu.Unlock()
 	// An earlier run of this process may still be registered, under this
 	// URL or, when the advertised host moved, the previous one. rfd and
@@ -347,14 +398,27 @@ func (ic *iface) register(ctx context.Context) error {
 	// one under this URL keeps its old interface id (:271-275). They
 	// accept a deinit of a URL they do not hold (:345-355); a deinit error
 	// is ignored here, whatever the process.
-	for _, u := range uniq(prev, cb) {
+	var stale []string
+	for _, u := range urls {
 		dctx, cancel := context.WithTimeout(ctx, ic.c.pol.CallTimeout)
-		if err := p.Deinit(dctx, u); err != nil && ctx.Err() == nil {
+		err := p.Deinit(dctx, u)
+		cancel()
+		if err == nil {
+			continue
+		}
+		if ctx.Err() == nil {
 			ic.c.log.Debug("deinit before init failed", slog.String("interface", ic.name), slog.Any("err", err))
 		}
-		cancel()
+		if u != cb && !errors.Is(err, hmrpc.ErrClientException) {
+			stale = append(stale, u)
+		}
 	}
+	// An address that keeps changing must not add a wait for each of its
+	// former values to every attempt.
+	stale = stale[max(0, len(stale)-maxStaleURLs):]
 	ic.mu.Lock()
+	ic.staleURLs = stale
+	ic.registeredURL = ""
 	ic.pendingURL = cb
 	ic.mu.Unlock()
 	ictx, cancel := context.WithTimeout(ctx, ic.c.pol.CallTimeout)
@@ -397,24 +461,24 @@ func (ic *iface) register(ctx context.Context) error {
 // unregister sends deinit for the current registration; used by Close.
 func (ic *iface) unregister() error {
 	ic.mu.Lock()
-	reg, pending := ic.registeredURL, ic.pendingURL
-	ic.registeredURL, ic.pendingURL = "", ""
+	reg := ic.registeredURL
+	urls := uniq(append(ic.staleURLs, reg, ic.pendingURL)...)
+	ic.registeredURL, ic.pendingURL, ic.staleURLs = "", "", nil
 	ic.callable = false
 	ic.mu.Unlock()
-	if reg == "" && pending == "" {
-		return nil
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), ic.c.pol.DeinitTimeout)
 	defer cancel()
-	var errs []error
-	for _, u := range uniq(reg, pending) {
-		if u == "" {
-			continue
-		}
-		if err := proc.New(ic.raw).Deinit(ctx, u); err != nil {
-			errs = append(errs, fmt.Errorf("ccu: deinit %s: %w", ic.name, err))
-		}
+	// Side by side, so that one that hangs takes no time from the others.
+	var wg sync.WaitGroup
+	errs := make([]error, len(urls))
+	for i, u := range urls {
+		wg.Go(func() {
+			if err := proc.New(ic.raw).Deinit(ctx, u); err != nil {
+				errs[i] = fmt.Errorf("ccu: deinit %s: %w", ic.name, err)
+			}
+		})
 	}
+	wg.Wait()
 	// A registration whose init was cut short may never have reached the
 	// CCU; its deinit failing then says nothing.
 	if reg == "" {
@@ -431,7 +495,7 @@ func (ic *iface) recover(ctx context.Context, why loss) bool {
 	ic.setState(StateReconnecting, why)
 	ic.c.emit(RecoveryStarted{Base: ic.c.base(), Interface: ic.name, Reason: why.reason, Cause: why.cause, Err: why.err})
 	for attempt := 1; ; attempt++ {
-		stage, err := ic.attempt(ctx, attempt)
+		stage, err := ic.attempt(ctx, attempt, start)
 		if err == nil {
 			// A signal raised while the attempt ran is about the
 			// registration just replaced.
@@ -446,9 +510,7 @@ func (ic *iface) recover(ctx context.Context, why loss) bool {
 		if ctx.Err() != nil {
 			return false
 		}
-		ic.mu.Lock()
-		ic.callable = false
-		ic.mu.Unlock()
+		ic.refuseCalls(err.Error())
 		ic.c.log.Info("recovery attempt failed", slog.String("interface", ic.name),
 			slog.Int("attempt", attempt), slog.String("stage", stage.String()), slog.Any("err", err))
 
@@ -470,9 +532,9 @@ func (ic *iface) recover(ctx context.Context, why loss) bool {
 	}
 }
 
-// attempt runs the stages of one recovery attempt and returns the stage
-// that failed.
-func (ic *iface) attempt(ctx context.Context, n int) (Stage, error) {
+// attempt runs the stages of attempt n of the recovery that began at since
+// and returns the stage that failed.
+func (ic *iface) attempt(ctx context.Context, n int, since time.Time) (Stage, error) {
 	enter := func(s Stage) {
 		ic.c.emit(RecoveryStageChanged{Base: ic.c.base(), Interface: ic.name, Attempt: n, Stage: s})
 	}
@@ -481,7 +543,11 @@ func (ic *iface) attempt(ctx context.Context, n int) (Stage, error) {
 	if ic.c.cfg.hasWebUI() {
 		enter(StageReadiness)
 		if ok, reason := ic.c.waitReady(ctx, pol.Readiness.RecoveryTimeout, nil); !ok {
-			return StageReadiness, errors.New(reason)
+			limit := pol.Readiness.RecoveryLimit
+			if ctx.Err() != nil || limit < 0 || time.Since(since) < limit {
+				return StageReadiness, errors.New(reason)
+			}
+			ic.c.log.Info("ccu still not ready, recovering without it", slog.String("interface", ic.name), slog.String("reason", reason))
 		}
 	}
 
@@ -549,12 +615,15 @@ func backoff(p RecoveryPolicy, n int) time.Duration {
 	return d
 }
 
-// uniq returns b, preceded by a when a is set and differs.
-func uniq(a, b string) []string {
-	if a == "" || a == b {
-		return []string{b}
+// uniq returns urls without the empty ones and the repeats.
+func uniq(urls ...string) []string {
+	var out []string
+	for _, u := range urls {
+		if u != "" && !slices.Contains(out, u) {
+			out = append(out, u)
+		}
 	}
-	return []string{a, b}
+	return out
 }
 
 // gate is the caller behind [Connection.Interface]: it refuses a call at

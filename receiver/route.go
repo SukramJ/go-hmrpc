@@ -6,11 +6,15 @@ package receiver
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"regexp"
+	"runtime/debug"
 	"time"
 
 	hmrpc "sukramj.dev/go-hmrpc"
 	"sukramj.dev/go-hmrpc/callback"
+	"sukramj.dev/go-hmrpc/internal/clip"
 	"sukramj.dev/go-hmrpc/value"
 )
 
@@ -75,6 +79,7 @@ func WithSecretSegment(segment string) RouteOption {
 
 // route is one registration: the handler's mux, observed.
 type route struct {
+	r      *Receiver
 	key    string
 	secret string // the path segment instead of key; "" for none
 	mux    *hmrpc.Mux
@@ -89,8 +94,13 @@ func (rt *route) segment() string {
 	return rt.key
 }
 
-func newRoute(key string, h callback.Handler, opts []RouteOption) *route {
-	rt := &route{key: key, mux: callback.NewMux(h)}
+func (r *Receiver) newRoute(key string, h callback.Handler, opts []RouteOption) *route {
+	rt := &route{r: r, key: key, mux: callback.NewMux(h)}
+	rt.mux.OnPanic(func(method string, v any, stack []byte) {
+		r.logger.Error("receiver: callback handler panicked",
+			slog.String("route", key), slog.String("method", clip.Name(method)),
+			slog.String("panic", clip.Message(fmt.Sprint(v))), slog.String("stack", string(stack)))
+	})
 	for _, o := range opts {
 		o(rt)
 	}
@@ -99,12 +109,35 @@ func newRoute(key string, h callback.Handler, opts []RouteOption) *route {
 
 // ServeRPC implements [hmrpc.Handler].
 func (rt *route) ServeRPC(ctx context.Context, method string, params []value.Value) (value.Value, error) {
-	if rt.obs == nil {
-		return rt.mux.ServeRPC(ctx, method, params)
+	if rt.obs != nil {
+		rt.r.guard("Observer", func() { rt.obs.CallbackStarted(rt.key, method) })
 	}
-	rt.obs.CallbackStarted(rt.key, method)
 	start := time.Now()
 	v, err := rt.mux.ServeRPC(ctx, method, params)
-	rt.obs.CallbackFinished(rt.key, method, time.Since(start), err)
+	d := time.Since(start)
+	if d >= rt.r.slowCallback {
+		rt.r.repeats.Log(slog.LevelWarn, "slow "+rt.key+" "+method, "receiver: callback handler took longer than an interface process waits",
+			slog.String("route", rt.key), slog.String("method", clip.Name(method)), slog.Duration("took", d))
+	}
+	if rt.obs != nil {
+		rt.r.guard("Observer", func() { rt.obs.CallbackFinished(rt.key, method, d, err) })
+	}
 	return v, err
+}
+
+// slowCallback is the time rfd and VirtualDevices wait for the answer to a
+// callback (docs/ccu.md, "Wire facts"); HmIP-RF waits 30 s.
+const slowCallback = 10 * time.Second
+
+// guard runs code of the consumer and turns a panic into a log record. On
+// the accepting goroutine it would otherwise end the process.
+func (r *Receiver) guard(what string, f func()) {
+	defer func() {
+		if v := recover(); v != nil {
+			r.repeats.Log(slog.LevelError, "panic "+what, "receiver: consumer code panicked",
+				slog.String("in", what), slog.String("panic", clip.Message(fmt.Sprint(v))),
+				slog.String("stack", string(debug.Stack())))
+		}
+	}()
+	f()
 }

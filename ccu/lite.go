@@ -6,6 +6,7 @@ package ccu
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"sukramj.dev/go-hmrpc"
 	"sukramj.dev/go-hmrpc/occulited"
 	"sukramj.dev/go-hmrpc/proc"
+	"sukramj.dev/go-hmrpc/reliability"
 	"sukramj.dev/go-hmrpc/value"
 )
 
@@ -90,6 +92,7 @@ func (c *Connection) runLite(ctx context.Context) {
 	opts.Addresses, opts.Keys, opts.Devices = nil, nil, false
 	stream := c.cfg.Lite.Client.Events(ctx, opts)
 	helloSeen := false
+	var failures map[string]bool // the kinds reported since the last hello
 	for m := range stream.Messages() {
 		if ctx.Err() != nil {
 			continue // drain until the reader closes the channel
@@ -97,7 +100,7 @@ func (c *Connection) runLite(ctx context.Context) {
 		switch m.Kind {
 		case occulited.KindHello:
 			c.liteHello(ctx, m.Hello, helloSeen)
-			helloSeen = true
+			helloSeen, failures = true, nil
 		case occulited.KindClosed:
 			why := loss{cause: CauseStreamClosed, reason: "event stream closed", err: m.Err}
 			if m.Err != nil {
@@ -109,6 +112,14 @@ func (c *Connection) runLite(ctx context.Context) {
 				ic.liteSet(liteState{why: why})
 			}
 			c.liteMu.Unlock()
+			if kind := streamFailure(m.Err); m.Err != nil && !failures[kind] {
+				if failures == nil {
+					failures = map[string]bool{}
+				}
+				failures[kind] = true
+				c.log.Warn("the box's event stream failed, retrying", slog.Any("err", m.Err), slog.Duration("retry_in", m.RetryIn))
+				c.emit(StreamFailed{Base: c.base(), Err: m.Err, RetryIn: m.RetryIn})
+			}
 		case occulited.KindInterface:
 			c.liteInterface(m.Interface)
 		case occulited.KindResync:
@@ -126,6 +137,24 @@ func (c *Connection) runLite(ctx context.Context) {
 		default:
 			c.log.Debug("lite stream message ignored", slog.String("type", m.Type))
 		}
+	}
+}
+
+// streamFailure names the kind of a stream error, so that a repeated one is
+// reported once.
+func streamFailure(err error) string {
+	var cert *tls.CertificateVerificationError
+	switch {
+	case errors.As(err, &cert), errors.Is(err, occulited.ErrFingerprintMismatch):
+		return "certificate"
+	case errors.Is(err, hmrpc.ErrAuthFailure):
+		return "authentication"
+	case errors.Is(err, hmrpc.ErrPermissionDenied):
+		return "permission"
+	case errors.Is(err, hmrpc.ErrNoConnection), errors.Is(err, hmrpc.ErrInternalBackendException):
+		return "unavailable"
+	default:
+		return "other"
 	}
 }
 
@@ -326,7 +355,19 @@ func (c *Connection) liteDevices(ctx context.Context, kind occulited.Kind, d *oc
 	var err error
 	switch kind {
 	case occulited.KindNewDevices:
-		if descs := c.liteDescribe(ctx, ic, d.Addresses); len(descs) > 0 {
+		descs, readErr := c.liteDescribe(ctx, ic, d.Addresses)
+		if readErr != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			// The message does not come again. The exchange announces what
+			// the handler does not know, and is repeated until it works.
+			c.log.Warn("lite newDevices: descriptions not read, reading the inventory", slog.String("interface", ic.name),
+				slog.Int("addresses", len(d.Addresses)), slog.Any("err", readErr))
+			ic.readInventory("announced devices not read")
+			return
+		}
+		if len(descs) > 0 {
 			err = c.guard("Handler", func() error { return h.NewDevices(ctx, ic.id, descs) })
 		}
 	case occulited.KindDeleteDevices:
@@ -364,23 +405,60 @@ func (c *Connection) liteDevices(ctx context.Context, kind occulited.Kind, d *oc
 	}
 }
 
+// maxSingleDescriptions is how many announced addresses are read one by
+// one. More are picked out of one listDevices: a process that restarts
+// announces everything it has, and the events of all interfaces wait until
+// the descriptions are there.
+const maxSingleDescriptions = 4
+
 // liteDescribe reads the descriptions of the announced addresses and of
-// the channels each lists in CHILDREN, each address once.
-func (c *Connection) liteDescribe(ctx context.Context, ic *iface, addresses []string) []value.Value {
+// the channels each lists in CHILDREN, each address once. An address the
+// process does not know is left out; any other failure is returned, since a
+// device handed on without some of its channels looks complete.
+func (c *Connection) liteDescribe(ctx context.Context, ic *iface, addresses []string) ([]value.Value, error) {
+	// The stream waits for these reads, so they go before the consumer's.
+	ctx = reliability.WithCallOptions(ctx, reliability.CallOptions{Priority: reliability.PriorityHigh})
+	read := func(addr string) (value.Value, error) {
+		cctx, cancel := context.WithTimeout(ctx, c.pol.CallTimeout)
+		defer cancel()
+		v, err := ic.rel.Call(cctx, "getDeviceDescription", value.String(addr))
+		if f, ok := errors.AsType[*hmrpc.Fault](err); ok && !f.Transient() {
+			c.log.Warn("lite newDevices: description refused", slog.String("interface", ic.name),
+				slog.String("address", addr), slog.Any("err", err))
+			return nil, nil
+		}
+		return v, err
+	}
+	if len(addresses) > maxSingleDescriptions {
+		all, err := ic.listDevices(ctx)
+		if err != nil {
+			return nil, err
+		}
+		byAddr := make(map[string]value.Value, len(all))
+		for _, d := range all {
+			if s, ok := d.(value.Struct); ok {
+				a, _ := s.Get("ADDRESS")
+				addr, _ := a.(value.String)
+				byAddr[string(addr)] = d
+			}
+		}
+		read = func(addr string) (value.Value, error) { return byAddr[addr], nil }
+	}
 	seen := map[string]bool{}
 	var out []value.Value
+	var failed error
 	var walk func(addr string, children bool)
 	walk = func(addr string, children bool) {
-		if seen[addr] {
+		if seen[addr] || failed != nil {
 			return
 		}
 		seen[addr] = true
-		cctx, cancel := context.WithTimeout(ctx, c.pol.CallTimeout)
-		v, err := ic.rel.Call(cctx, "getDeviceDescription", value.String(addr))
-		cancel()
+		v, err := read(addr)
 		if err != nil {
-			c.log.Warn("lite newDevices: description not read", slog.String("interface", ic.name),
-				slog.String("address", addr), slog.Any("err", err))
+			failed = fmt.Errorf("getDeviceDescription %s: %w", addr, err)
+			return
+		}
+		if v == nil {
 			return
 		}
 		out = append(out, v)
@@ -404,7 +482,22 @@ func (c *Connection) liteDescribe(ctx context.Context, ic *iface, addresses []st
 	for _, a := range addresses {
 		walk(a, true)
 	}
-	return out
+	return out, failed
+}
+
+// listDevices reads the descriptions of everything the process has.
+func (ic *iface) listDevices(ctx context.Context) (value.Array, error) {
+	cctx, cancel := context.WithTimeout(ctx, ic.c.pol.CallTimeout)
+	defer cancel()
+	all, err := ic.rel.Call(cctx, "listDevices")
+	if err != nil {
+		return nil, fmt.Errorf("listDevices: %w", err)
+	}
+	arr, ok := all.(value.Array)
+	if !ok {
+		return nil, fmt.Errorf("listDevices: answer is %s, not an array", all.Kind())
+	}
+	return arr, nil
 }
 
 // liteFirmware hands a firmware message to a [FirmwareStateHandler].
@@ -441,6 +534,12 @@ func (c *Connection) liteValue(ctx context.Context, ic *iface, address, paramete
 // and a system beyond the bound loses nothing but repeated reads.
 const maxTypedAddresses = 8192
 
+// The limits of reading a value type while the event stream waits.
+const (
+	typeTimeout = 2 * time.Second
+	typePause   = 30 * time.Second
+)
+
 // keepTypes caches the types of an address; a full cache starts anew.
 func (ic *iface) keepTypes(address string, types map[string]string) {
 	if _, ok := ic.types[address]; !ok && len(ic.types) >= maxTypedAddresses {
@@ -452,18 +551,29 @@ func (ic *iface) keepTypes(address string, types map[string]string) {
 // paramType returns the TYPE of parameter in the VALUES paramset of
 // address, or "" when it is not known. A description is read once per
 // address; an address the process refuses with a fault is remembered as
-// undescribed, a transport failure is tried again with the next event.
+// undescribed, a transport failure is tried again with the next event. A
+// process that does not answer within typeTimeout is not asked again for
+// typePause, since the events of every interface wait for the answer.
 func (ic *iface) paramType(ctx context.Context, address, parameter string) string {
 	if types, ok := ic.types[address]; ok {
 		return types[parameter]
 	}
-	cctx, cancel := context.WithTimeout(ctx, ic.c.pol.CallTimeout)
+	if time.Since(ic.typesHung) < typePause && !ic.typesHung.IsZero() {
+		return ""
+	}
+	ctx = reliability.WithCallOptions(ctx, reliability.CallOptions{Priority: reliability.PriorityHigh})
+	cctx, cancel := context.WithTimeout(ctx, min(typeTimeout, ic.c.pol.CallTimeout))
 	defer cancel()
 	desc, err := proc.New(ic.rel).GetParamsetDescription(cctx, address, "VALUES")
 	if err != nil {
 		var f *hmrpc.Fault
 		if errors.As(err, &f) {
 			ic.keepTypes(address, map[string]string{})
+		}
+		if cctx.Err() != nil && ctx.Err() == nil {
+			ic.typesHung = time.Now()
+			ic.c.log.Warn("lite value types not answered in time; values keep the type of their JSON meanwhile",
+				slog.String("interface", ic.name), slog.Duration("pause", typePause))
 		}
 		ic.c.log.Debug("lite value type unknown", slog.String("interface", ic.name),
 			slog.String("address", address), slog.Any("err", err))
@@ -488,7 +598,10 @@ func (ic *iface) forgetTypes(address string) {
 }
 
 // clearTypes drops every cached type of the interface.
-func (ic *iface) clearTypes() { clear(ic.types) }
+func (ic *iface) clearTypes() {
+	clear(ic.types)
+	ic.typesHung = time.Time{}
+}
 
 // jsonValue converts a stream value to the wire kind its parameter TYPE
 // has on the interface processes: BOOL and ACTION a boolean, INTEGER an
@@ -557,8 +670,31 @@ func (ic *iface) liteSet(s liteState) {
 	if !s.up {
 		ic.liteBounced = true
 	}
+	stop := ic.stopReadBack
 	ic.mu.Unlock()
+	if !s.up {
+		// The goroutine may be in a read-back. Its calls can only run into
+		// their timeouts now, and until it ends the loss goes unreported.
+		ic.refuseCalls(s.why.reason)
+		if stop != nil {
+			stop()
+		}
+	}
 	ic.signal(s.why)
+}
+
+// readInventory asks for the inventory exchange of an interface that is up;
+// one that is not has it when it comes back.
+func (ic *iface) readInventory(reason string) {
+	ic.mu.Lock()
+	up := ic.lite.up
+	if up {
+		ic.lite.sync = true
+	}
+	ic.mu.Unlock()
+	if up {
+		ic.signal(loss{reason: reason})
+	}
 }
 
 // liteBounce treats a connected interface as lost and brought back:
@@ -575,11 +711,7 @@ func (ic *iface) liteBounce(why loss) {
 // events, the device inventory and the AfterReconnect hook, until ctx
 // ends.
 func (ic *iface) runLite(ctx context.Context) {
-	defer func() {
-		ic.mu.Lock()
-		ic.callable = false
-		ic.mu.Unlock()
-	}()
+	defer ic.ended()
 	for {
 		select {
 		case <-ctx.Done():
@@ -632,16 +764,12 @@ func (ic *iface) liteSettle(ctx context.Context) bool {
 		ic.mu.Unlock()
 
 		if st == StateConnected && (!s.up || bounced) {
-			ic.mu.Lock()
-			ic.callable = false
-			ic.mu.Unlock()
+			ic.refuseCalls(s.why.reason)
 			ic.liteLost(s.why)
 			st = StateReconnecting
 		}
 		if !s.up {
-			ic.mu.Lock()
-			ic.callable = false
-			ic.mu.Unlock()
+			ic.refuseCalls(s.why.reason)
 			if st == StateWaitingForCCU && s.why.cause == CauseInterfaceDown && !s.pending {
 				ic.setState(StateRegistering, loss{})
 				ic.liteFirstFailed(s.why)
@@ -655,14 +783,38 @@ func (ic *iface) liteSettle(ctx context.Context) bool {
 			ic.setState(StateRegistering, loss{})
 			st = StateRegistering
 		}
+		rctx, cancel := context.WithCancel(ctx)
 		ic.mu.Lock()
+		if !ic.lite.up {
+			// Lost since the verdict was read.
+			ic.mu.Unlock()
+			cancel()
+			continue
+		}
+		back := !ic.callable
 		ic.callable = true
+		ic.stopReadBack = cancel
 		ic.mu.Unlock()
+		if back {
+			// What failed before says nothing about the process that is back.
+			ic.rel.Breaker().Reset()
+		}
 
 		attempt++
-		stage, err := ic.liteReadBack(ctx, st, ever, attempt)
+		stage, err := ic.liteReadBack(rctx, st, ever, attempt)
+		lost := rctx.Err() != nil
+		cancel()
 		if ctx.Err() != nil {
 			return false
+		}
+		if lost {
+			if st == StateRegistering {
+				ic.mu.Lock()
+				why := ic.lite.why
+				ic.mu.Unlock()
+				ic.liteFirstFailed(why)
+			}
+			continue
 		}
 		if err == nil {
 			ic.liteConnected(st, attempt)
@@ -749,15 +901,9 @@ func (ic *iface) liteInventory(ctx context.Context) error {
 		ver, _ := v.(value.Int)
 		versions[string(addr)] = int32(ver)
 	}
-	cctx, cancel := context.WithTimeout(ctx, ic.c.pol.CallTimeout)
-	all, err := ic.rel.Call(cctx, "listDevices")
-	cancel()
+	arr, err := ic.listDevices(ctx)
 	if err != nil {
-		return fmt.Errorf("listDevices: %w", err)
-	}
-	arr, ok := all.(value.Array)
-	if !ok {
-		return fmt.Errorf("listDevices: answer is %s, not an array", all.Kind())
+		return err
 	}
 	var announce []value.Value
 	for _, d := range arr {

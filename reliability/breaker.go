@@ -382,6 +382,7 @@ func callListener(l StateListener, from, to State) {
 func IsWireFailure(ctx context.Context, err error) bool {
 	switch {
 	case err == nil,
+		isEnded(err),
 		errors.Is(err, ErrCircuitOpen),
 		errors.Is(err, hmrpc.ErrClientException),
 		errors.Is(err, hmrpc.ErrUnsupported),

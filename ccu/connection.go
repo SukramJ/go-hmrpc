@@ -55,6 +55,9 @@ var (
 	// ErrNotConnected is returned by a call on an interface that is not
 	// registered; it wraps [hmrpc.ErrNoConnection].
 	ErrNotConnected = fmt.Errorf("ccu: interface not connected: %w", hmrpc.ErrNoConnection)
+	// ErrStillRunning is returned by [Connection.Close] when code of the
+	// consumer, which the error names, did not return in time.
+	ErrStillRunning = errors.New("ccu: consumer code still running")
 	// ErrUnknownInterface is returned for an interface name the
 	// configuration does not list.
 	ErrUnknownInterface = errors.New("ccu: unknown interface")
@@ -115,6 +118,10 @@ type Connection struct {
 	wg        sync.WaitGroup
 	closeOnce sync.Once
 	closeErr  error
+
+	// runs counts the consumer's code in progress, by name.
+	runningMu sync.Mutex
+	runs      map[string]int
 }
 
 // New validates cfg and builds the connection's clients. Nothing is sent
@@ -127,9 +134,16 @@ func New(cfg Config) (*Connection, error) {
 	if err := cfg.Policy.validate(); err != nil {
 		return nil, err
 	}
+	pol := cfg.Policy.withDefaults()
+	// An openccu-lite connection sends no ping and judges no silence.
+	if cfg.SystemType != SystemLite {
+		if err := pol.validateSupervision(); err != nil {
+			return nil, err
+		}
+	}
 	c := &Connection{
 		cfg:    cfg,
-		pol:    cfg.Policy.withDefaults(),
+		pol:    pol,
 		log:    cfg.Logger,
 		hc:     cfg.HTTPClient,
 		webURL: cfg.webURL(),
@@ -139,6 +153,9 @@ func New(cfg Config) (*Connection, error) {
 		c.log = slog.New(slog.DiscardHandler)
 	}
 	c.log = c.log.With(slog.String("ccu", cfg.Name))
+	if cfg.Observer != nil {
+		c.cfg.Observer = guardedObserver{c: c, next: cfg.Observer}
+	}
 	if c.hc == nil {
 		c.hc = newHTTPClient(cfg.TLS)
 	}
@@ -307,8 +324,9 @@ func (c *Connection) Name() string { return c.cfg.Name }
 // connection in the background: readiness, [Hooks.BeforeRegister],
 // registration, supervision. It returns once the route is registered;
 // progress is reported to the [Watcher]. The connection runs until ctx
-// ends or [Connection.Close]; only Close unregisters the interfaces from
-// the CCU.
+// ends or [Connection.Close]. When ctx ends, every interface is
+// [StateStopped] and refuses calls; only Close unregisters the interfaces
+// from the CCU.
 func (c *Connection) Start(ctx context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -635,10 +653,23 @@ func (c *Connection) Reconnect(name string) error {
 	return nil
 }
 
+// stopping reports whether Close has begun.
+func (c *Connection) stopping() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.closed
+}
+
 // Close stops the connection: the goroutines end, every registered
-// interface is unregistered with deinit within [Policy.DeinitTimeout], and
-// the callback route is removed. It returns the deinit errors and is
+// interface is unregistered with deinit within [Policy.DeinitTimeout], the
+// callback route is removed and the JSON-RPC session is handed back; calls on
+// [Connection.JSONRPC] then fail. It returns the deinit errors and is
 // idempotent.
+//
+// A hook, watcher or handler that has not returned [Policy.DeinitTimeout]
+// after its context ended is not waited for: Close goes on, and its error
+// wraps [ErrStillRunning] and names it. A callback the receiver has already
+// dispatched may also reach the handler after Close.
 func (c *Connection) Close() error {
 	c.closeOnce.Do(func() {
 		c.mu.Lock()
@@ -649,13 +680,21 @@ func (c *Connection) Close() error {
 		if cancel != nil {
 			cancel()
 		}
-		c.wg.Wait()
-
+		var hangs error
+		wait := func(f func()) {
+			if hangs == nil && !within(c.pol.DeinitTimeout, f) {
+				hangs = fmt.Errorf("%w after %s: %s", ErrStillRunning, c.pol.DeinitTimeout, c.stillRunning())
+				c.log.Error("close does not wait any longer", slog.Any("err", hangs))
+			}
+		}
 		// An AddInterface or RemoveInterface in progress finishes first;
 		// every later one sees closed.
-		c.setMu.Lock()
+		wait(func() {
+			c.wg.Wait()
+			c.setMu.Lock()
+			defer c.setMu.Unlock()
+		})
 		ifaces := c.ifaces()
-		c.setMu.Unlock()
 		var wg sync.WaitGroup
 		errs := make([]error, len(ifaces))
 		for i, ic := range ifaces {
@@ -665,16 +704,32 @@ func (c *Connection) Close() error {
 		if started && c.cfg.SystemType != SystemLite {
 			c.deregisterRoutes()
 		}
-		if c.json != nil && c.cfg.Credentials != nil && started {
+		if c.json != nil {
 			ctx, cancelLogout := context.WithTimeout(context.Background(), c.pol.DeinitTimeout)
-			_ = c.json.Logout(ctx)
+			if err := c.json.Close(ctx); err != nil {
+				c.log.Warn("json-rpc logout failed; the CCU ends the session by its idle timeout", slog.Any("err", err))
+			}
 			cancelLogout()
 		}
 		for _, ic := range ifaces {
 			ic.rel.Close()
-			ic.setState(StateStopped, loss{})
 		}
-		c.closeErr = errors.Join(errs...)
+		if hangs == nil {
+			wait(func() {
+				for _, ic := range ifaces {
+					ic.setState(StateStopped, loss{})
+				}
+			})
+		}
+		if hangs != nil {
+			// A watcher that hangs hears nothing more.
+			for _, ic := range ifaces {
+				ic.mu.Lock()
+				ic.state = StateStopped
+				ic.mu.Unlock()
+			}
+		}
+		c.closeErr = errors.Join(errors.Join(errs...), hangs)
 	})
 	return c.closeErr
 }

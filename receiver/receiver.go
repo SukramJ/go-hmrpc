@@ -20,6 +20,7 @@ import (
 
 	"sukramj.dev/go-hmrpc/binrpc"
 	"sukramj.dev/go-hmrpc/callback"
+	"sukramj.dev/go-hmrpc/internal/repeatlog"
 	"sukramj.dev/go-hmrpc/xmlrpc"
 )
 
@@ -63,7 +64,7 @@ type Config struct {
 	// changes while the process runs (a CCU added, a DHCP lease moved), and
 	// a boot-time snapshot would drop those peers until a restart. It runs
 	// on the accept path and must not block. Nil, or a func reporting no
-	// prefixes, admits every peer.
+	// prefixes, admits every peer. One that panics refuses the peer.
 	//
 	// The callback protocols carry no authentication. On the BIN-RPC
 	// listener, which has no path to keep secret, this list is the only
@@ -108,10 +109,14 @@ type Config struct {
 // Receiver owns the callback listeners of one process. Its methods are
 // safe for concurrent use.
 //
+// A listener that fails is retried, and bound again at the same address when
+// its socket is gone, until Close; [Stats] tells when one does not accept.
+//
 // Goroutines: [Receiver.Start] starts one serving goroutine per configured
 // listener, which serves each connection on a goroutine of its own, and a
 // context watcher that calls Close when the Start context ends.
-// [Receiver.Close] stops all of them and returns once they have returned.
+// [Receiver.Close] stops all of them; a handler that outlives
+// [Config.ShutdownTimeout] and ignores its context is not waited for.
 type Receiver struct {
 	logger          *slog.Logger
 	advertisedHost  string
@@ -132,6 +137,12 @@ type Receiver struct {
 	closed       bool
 	stopWatch    func() bool
 	serveErrs    []error
+
+	// repeats logs what can come with every callback.
+	repeats      *repeatlog.Log
+	slowCallback time.Duration
+	// The reviving listeners under the two above; nil when not configured.
+	xmlrpcBase, binrpcBase *revivingListener
 
 	wg        sync.WaitGroup
 	closeOnce sync.Once
@@ -168,6 +179,7 @@ func New(cfg Config) (*Receiver, error) {
 		xmlrpcRoutes:    make(map[string]*xmlrpcRoute),
 		binrpcRoutes:    make(map[string]*route),
 		requestLimit:    cfg.RequestLimit,
+		slowCallback:    slowCallback,
 	}
 	if r.logger == nil {
 		r.logger = slog.New(slog.DiscardHandler)
@@ -175,23 +187,28 @@ func New(cfg Config) (*Receiver, error) {
 	if r.shutdownTimeout <= 0 {
 		r.shutdownTimeout = DefaultShutdownTimeout
 	}
+	r.repeats = repeatlog.New(r.logger)
+	allow := cfg.PeerAllowlist
+	if allow != nil {
+		allow = r.guardedAllowlist(allow)
+	}
 	ctx := context.Background()
 	if cfg.XMLRPC != nil {
 		ln, err := bind(ctx, cfg.XMLRPC)
 		if err != nil {
 			return nil, fmt.Errorf("receiver: xmlrpc listen: %w", err)
 		}
-		r.xmlrpcLn = ln
 		r.xmlrpcAddr = addrPort(ln)
+		r.xmlrpcBase = newRevivingListener(ln, ListenerXMLRPC, cfg.XMLRPC.Host, r.logger)
 		// Refuse peers first, then cap: the caps wrap the filter, so a
 		// refused peer never holds a slot, and the cap of the listener wraps
 		// that of a peer, so neither does a connection above a peer's share.
-		wrapped := ln
-		if cfg.PeerAllowlist != nil {
+		var wrapped net.Listener = r.xmlrpcBase
+		if allow != nil {
 			wrapped = &peerFilterListener{
 				Listener: wrapped,
-				allow:    cfg.PeerAllowlist,
-				refused:  refusedFunc(cfg.OnPeerRefused, ListenerXMLRPC),
+				allow:    allow,
+				refused:  r.refusedFunc(cfg.OnPeerRefused, ListenerXMLRPC),
 				logger:   r.logger,
 			}
 		}
@@ -199,7 +216,7 @@ func New(cfg Config) (*Receiver, error) {
 			wrapped = newPeerLimitListener(wrapped, n, ListenerXMLRPC, r.logger)
 		}
 		if cfg.MaxConnections > 0 {
-			wrapped = newLimitListener(wrapped, cfg.MaxConnections)
+			wrapped = newLimitListener(wrapped, cfg.MaxConnections, r.full(ListenerXMLRPC, cfg.MaxConnections))
 		}
 		r.xmlrpcLn = wrapped
 		r.httpSrv = &http.Server{
@@ -219,10 +236,11 @@ func New(cfg Config) (*Receiver, error) {
 			}
 			return nil, fmt.Errorf("receiver: binrpc listen: %w", err)
 		}
-		r.binrpcLn = ln
 		r.binrpcAddr = addrPort(ln)
+		r.binrpcBase = newRevivingListener(ln, ListenerBINRPC, cfg.BINRPC.Host, r.logger)
+		r.binrpcLn = r.binrpcBase
 		if n := cfg.BINRPC.MaxConnectionsPerPeer; n > 0 {
-			r.binrpcLn = newPeerLimitListener(ln, n, ListenerBINRPC, r.logger)
+			r.binrpcLn = newPeerLimitListener(r.binrpcLn, n, ListenerBINRPC, r.logger)
 		}
 		opts := []binrpc.ServerOption{
 			binrpc.WithLogger(r.logger),
@@ -230,8 +248,11 @@ func New(cfg Config) (*Receiver, error) {
 			binrpc.WithRequestLimit(cfg.RequestLimit),
 			binrpc.WithServerIOTimeout(cfg.BINRPCIOTimeout),
 		}
-		if allow := cfg.PeerAllowlist; allow != nil {
-			refused := refusedFunc(cfg.OnPeerRefused, ListenerBINRPC)
+		if cfg.MaxConnections > 0 {
+			opts = append(opts, binrpc.WithFullHook(r.full(ListenerBINRPC, cfg.MaxConnections)))
+		}
+		if allow != nil {
+			refused := r.refusedFunc(cfg.OnPeerRefused, ListenerBINRPC)
 			opts = append(opts, binrpc.WithPeerFilter(func(a net.Addr) bool {
 				if peerAllowed(allow, a) {
 					return true
@@ -287,6 +308,7 @@ func (r *Receiver) Start(ctx context.Context) error {
 
 // serveFailed records a listener that stopped on its own: its socket is
 // gone, and every callback sent to it is lost until a new Receiver binds.
+// [revivingListener] leaves this to a listener closed from elsewhere.
 func (r *Receiver) serveFailed(listener string, err error) {
 	r.logger.Error("receiver: listener stopped", slog.String("listener", listener), slog.Any("err", err))
 	r.mu.Lock()
@@ -294,9 +316,11 @@ func (r *Receiver) serveFailed(listener string, err error) {
 	r.mu.Unlock()
 }
 
-// Close stops the listeners: it stops accepting, lets requests in flight
-// finish within [Config.ShutdownTimeout], then closes what is left, and
-// returns once every goroutine of the receiver has returned. It reports
+// Close stops the listeners: it stops accepting on both, lets requests in
+// flight finish within [Config.ShutdownTimeout], then closes the connections
+// that are left and ends the context of their handlers. It does not wait for
+// a handler that goes on regardless: when Close reports a forced shutdown, a
+// handler may still be running. It reports
 // a listener that had stopped on its own or a shutdown that ran out of
 // time. Close is idempotent.
 func (r *Receiver) Close() error {
@@ -322,23 +346,30 @@ func (r *Receiver) shutdown() error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), r.shutdownTimeout)
 	defer cancel()
-	var errs []error
+	// Side by side, so that a handler on one listener takes no time from
+	// those on the other.
+	var xmlErr, binErr error
+	var wg sync.WaitGroup
 	if r.httpSrv != nil {
-		if err := r.httpSrv.Shutdown(ctx); err != nil {
-			_ = r.httpSrv.Close()
-			errs = append(errs, fmt.Errorf("receiver: xmlrpc shutdown: %w", err))
-		}
+		wg.Go(func() {
+			if err := r.httpSrv.Shutdown(ctx); err != nil {
+				_ = r.httpSrv.Close()
+				xmlErr = fmt.Errorf("receiver: xmlrpc shutdown: %w", err)
+			}
+		})
 	}
 	if r.binSrv != nil {
-		if err := r.binSrv.Shutdown(ctx); err != nil {
-			errs = append(errs, fmt.Errorf("receiver: binrpc shutdown: %w", err))
-		}
+		wg.Go(func() {
+			if err := r.binSrv.Shutdown(ctx); err != nil {
+				binErr = fmt.Errorf("receiver: binrpc shutdown: %w", err)
+			}
+		})
 	}
+	wg.Wait()
 	r.wg.Wait()
 	r.mu.RLock()
-	errs = append(errs, r.serveErrs...)
-	r.mu.RUnlock()
-	return errors.Join(errs...)
+	defer r.mu.RUnlock()
+	return errors.Join(append([]error{xmlErr, binErr}, r.serveErrs...)...)
 }
 
 // Register routes XML-RPC callbacks on /RPC2/<name> to h, or on another
@@ -352,7 +383,7 @@ func (r *Receiver) Register(name string, h callback.Handler, opts ...RouteOption
 	if !ValidName(name) {
 		return fmt.Errorf("%w: %q (letters, digits, - and _ only)", ErrInvalidName, name)
 	}
-	rt := &xmlrpcRoute{route: newRoute(name, h, opts)}
+	rt := &xmlrpcRoute{route: r.newRoute(name, h, opts)}
 	if !ValidName(rt.segment()) {
 		return fmt.Errorf("%w: secret segment of %q (letters, digits, - and _ only)", ErrInvalidName, name)
 	}
@@ -390,7 +421,7 @@ func (r *Receiver) RegisterBINRPC(interfaceID string, h callback.Handler, opts .
 	if interfaceID == "" {
 		return fmt.Errorf("%w: empty interface id", ErrInvalidName)
 	}
-	rt := newRoute(interfaceID, h, opts)
+	rt := r.newRoute(interfaceID, h, opts)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, ok := r.binrpcRoutes[interfaceID]; ok {
@@ -499,6 +530,10 @@ type Stats struct {
 	BINRPCCalls, BINRPCUnroutable int64
 	// BINRPCConnections is the number of BIN-RPC connections served now.
 	BINRPCConnections int64
+	// XMLRPCError and BINRPCError say why a listener accepts no callbacks
+	// now, nil while it does. The receiver keeps trying, and binds again
+	// when the socket is gone; until then the callbacks sent to it are lost.
+	XMLRPCError, BINRPCError error
 }
 
 // Stats returns a snapshot of routes and counters.
@@ -516,6 +551,10 @@ func (r *Receiver) Stats() Stats {
 	s.BINRPCUnroutable = r.binrpcUnroutable.Load()
 	if r.binSrv != nil {
 		s.BINRPCConnections = r.binSrv.ActiveConnections()
+		s.BINRPCError = r.binrpcBase.failure()
+	}
+	if r.httpSrv != nil {
+		s.XMLRPCError = r.xmlrpcBase.failure()
 	}
 	return s
 }

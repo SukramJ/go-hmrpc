@@ -22,7 +22,10 @@ const pongParameter = "PONG"
 // [Config.Handler].
 type dispatch struct{ c *Connection }
 
-var _ callback.Handler = dispatch{}
+var (
+	_ callback.Handler      = dispatch{}
+	_ callback.MethodLister = dispatch{}
+)
 
 // stamp records a callback for the interface registered under id. A
 // callback under an id this connection did not announce (a registration
@@ -103,6 +106,13 @@ func (d dispatch) FirmwareUpdateStatusChanged(ctx context.Context, id, address s
 func (d dispatch) ListDevices(ctx context.Context, id string) ([]value.Value, error) {
 	d.stamp(id)
 	return d.c.cfg.Handler.ListDevices(ctx, id)
+}
+
+// MethodsListed implements [callback.MethodLister].
+func (d dispatch) MethodsListed(_ context.Context, id string) {
+	if ic, ok := d.c.set.Load().byID[id]; ok {
+		ic.restarted()
+	}
 }
 
 // Error implements [callback.Handler].

@@ -74,14 +74,14 @@ points, the documentation does not state it yet and this decision counts.
 
 | Needs | If it is gone at start | If it goes while running | Code |
 | --- | --- | --- | --- |
-| The callback ports | `receiver.New` fails and releases the other listener | a listener that stops is logged as an error and named by `Close`; its callbacks are lost until the host binds a new receiver | `receiver/receiver.go`, `receiver/bind.go` |
-| The CCU's web server and ReGaHss | waits without a limit unless `BootTimeout` is set, one probe every 3 s | reported as `ReGaLivenessChanged`; interfaces stay connected, but a recovery needs `checkrega.cgi` to answer `OK` | `ccu/readiness.go`, `probes` in `ccu/connection.go` |
+| The callback ports | `receiver.New` fails and releases the other listener | a listener that fails is tried, or bound, again until `Close`; `Stats` and an error record tell | `receiver/revive.go`, `receiver/bind.go` |
+| The CCU's web server and ReGaHss | waits without a limit unless `BootTimeout` is set, one probe every 3 s | reported as `ReGaLivenessChanged`; interfaces stay connected, a recovery insists on `checkrega.cgi` for 5 min and then goes on without | `ccu/readiness.go`, `probes` in `ccu/connection.go` |
 | An interface process | goes to recovery | noticed by a failed ping, three missing PONGs without any callback, 180 s of silence, or the CCU's interface list; check every 30 s. Recovery: 2 s doubling to 120 s, ±20 %, 8 attempts, then `Failed` with one attempt every 60 s, without end | `check`, `recover` in `ccu/iface.go`, `ccu/policy.go` |
 | A CUxD or Homegear system | as an interface process; Homegear has no readiness check | the same | `ccu/iface.go` |
 | An openccu-lite box | the interfaces wait; the stream is tried again, 1 s doubling to 60 s, ±20 %; 60 s after a refused token | 45 s of silence end the stream, every interface is lost, and the next `hello` brings it back | `occulited/supervisor.go`, `occulited/events.go`, `ccu/lite.go` |
 | A JSON-RPC login | the call fails; a rejected login is not repeated for 1 s, doubling to 60 s | an expired session leads to one new login and one repeat of the call | `jsonrpc/client.go` |
 | The route to the CCU | no callback host: registration fails and is tried again | the address is looked up at every registration | `callbackURL` in `ccu/iface.go`, `AdvertisedHost` in `receiver/` |
-| The host's handler, hooks and watcher | a missing handler is refused by `New` | a panic does not end the process; a watcher or hook that does not return holds its connection | `ccu/guard.go`, `binrpc/server.go` |
+| The host's handler, hooks and watcher | a missing handler is refused by `New` | a panic does not end the process; a watcher or hook that does not return holds its connection, but not `Close` | `ccu/guard.go`, `binrpc/server.go` |
 
 The pauses and limits are the defaults of `ccu.DefaultPolicy` and
 `reliability.DefaultPolicy`; the host can change each one.
@@ -93,13 +93,13 @@ The pauses and limits are the defaults of `ccu.DefaultPolicy` and
 | CCU and consumer start together | the connection waits until ReGaHss answers, then registers | ccu.md, "Lifecycle", step 1 |
 | The CCU or one process restarts | noticed by supervision, registered again, then `AfterReconnect` lets the host read values back | the same, steps 4 and 5 |
 | The reply to `init` is lost | counted as registered when a callback with the id arrived since | the same, step 3 |
-| Calls while an interface is away | fail at once with `ErrNotConnected`; none is kept for later | ccu.md, "API" |
+| Calls while an interface is away | fail at once with `ErrNotConnected`; one that waits at the loss fails too | ccu.md, "API" |
 | A reply is lost | the call is sent again only when the method is marked safe to repeat | reliability.md, "Retrier" |
 | A newer write to the same target | the older one that still waits fails with `ErrSuperseded` and is not sent | reliability.md, "Order of writes" |
 | The stream of a box missed messages | resumed from the last message; after a resync or reconnect `AfterReconnect` runs | ccu.md, "Systems and protocols"; occulited.md |
 | `Connection.Close` | ends the goroutines, `deinit` within 3 s each, logs out of JSON-RPC, removes the route; idempotent | ccu.md, "API" and "Policy" |
 | The context of `Start` ends | the connection stops without `deinit`; only `Close` unregisters | `Connection.Start` |
-| `Receiver.Close` | callbacks in progress may finish within 5 s, then they are cut | receiver.md, "Lifecycle" |
+| `Receiver.Close` | callbacks in progress may finish within 5 s on either listener, then they are cut; a handler that ignores its context is not waited for | receiver.md, "Lifecycle" |
 | Crash of the host | not stated as a promise; the next start with the same callback URL replaces the old registration | ccu.md, "Lifecycle", step 3 |
 | A slow handler | with a connection cap further CUxD connections wait; a cap per peer loses events | receiver.md, "Listener hygiene" |
 | Events during an outage of the CCU connection | not repeated by the library; the host reads values in `AfterReconnect` | ccu.md, step 5; `Hooks` |
@@ -152,6 +152,10 @@ No check runs a connection for hours or counts what stays behind.
 | A throttle queue that is full refuses the call; the host decides what to do | reliability.md, "Throttle" |
 | Showing the state to a person is the host's work | connection-design.md, "What stays with the consumer" |
 | The defaults are operating choices taken over from openccu-loom, not facts about the CCU | ccu.md, "Policy" |
+| Devices deleted while the stream of an openccu-lite box was away are not reported; the inventory exchange only announces. An incomplete list would otherwise delete devices. Owner, 2027-01-01 | `liteInventory` in `ccu/lite.go` |
+| A short restart of HmIP-RF, VirtualDevices or CUxD between two checks goes unnoticed: no sign of it is witnessed | ccu.md, "Lifecycle", step 4 |
+| A killed host leaves its CCU session open until the CCU drops it | jsonrpc.md, "Sessions of a killed process" |
+| After an overflow of a box's queue button presses are lost | occulited.md |
 
 ## Slices
 
@@ -162,7 +166,7 @@ file and is not delivered as a program.
 
 | # | Slice (event, process) | Files | Catalogue topics | Last audit |
 | --- | --- | --- | --- | --- |
-| 1 | The host is updated, restarted or killed: what the CCU still holds, sessions included, and what the configuration has to keep | `ccu/config.go`, `ccu/iface.go`, `ccu/connection.go`, `receiver/bind.go`, `receiver/route.go`, `jsonrpc/client.go` | A, D, I | |
-| 2 | A CCU, one of its processes, CUxD or Homegear goes and returns: supervision, recovery, calls and sessions meanwhile | `ccu/`, `reliability/`, `jsonrpc/`, `proc/`, `xmlrpc/client.go`, `binrpc/client.go` | E, H, I | |
-| 3 | An openccu-lite box goes, returns or changes its interfaces or token | `occulited/`, `ccu/lite.go`, `ccu/liteset.go` | E, F, H | |
-| 4 | Months of running with slow, blocking or panicking host code, and the stop in the middle of it | `receiver/`, `callback/`, `binrpc/server.go`, `xmlrpc/server.go`, `ccu/guard.go`, `ccu/dispatch.go`, `reliability/` | D, F, G, H | |
+| 1 | The host is updated, restarted or killed: what the CCU still holds, sessions included, and what the configuration has to keep | `ccu/config.go`, `ccu/iface.go`, `ccu/connection.go`, `receiver/bind.go`, `receiver/route.go`, `jsonrpc/client.go` | A, D, I | 2027-01-01, on 77454e0 |
+| 2 | A CCU, one of its processes, CUxD or Homegear goes and returns: supervision, recovery, calls and sessions meanwhile | `ccu/`, `reliability/`, `jsonrpc/`, `proc/`, `xmlrpc/client.go`, `binrpc/client.go` | E, H, I | 2027-01-01, on 77454e0 |
+| 3 | An openccu-lite box goes, returns or changes its interfaces or token | `occulited/`, `ccu/lite.go`, `ccu/liteset.go` | E, F, H | 2027-01-01, on 77454e0 |
+| 4 | Months of running with slow, blocking or panicking host code, and the stop in the middle of it | `receiver/`, `callback/`, `binrpc/server.go`, `xmlrpc/server.go`, `ccu/guard.go`, `ccu/dispatch.go`, `reliability/` | D, F, G, H | 2027-01-01, on 77454e0 |

@@ -39,10 +39,22 @@ type fakeCCU struct {
 	ready atomic.Bool
 	// webHits counts every request to the WebUI side.
 	webHits atomic.Int64
+	// heldCall, when set, holds ReGa.isPresent until the channel is closed and
+	// then answers 400, the CCU's answer to a session it no longer holds.
+	heldCall chan struct{}
 	// listed are the interface names Interface.listInterfaces answers.
 	mu     sync.Mutex
 	listed []string
 	procs  map[string]*fakeProc
+	// logins numbers the JSON-RPC sessions, open holds those not logged out.
+	logins int
+	open   map[string]bool
+}
+
+func (f *fakeCCU) sessions() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.open)
 }
 
 // fakeProfile is how one interface process behaves on the wire where the
@@ -139,6 +151,8 @@ type fakeProc struct {
 	// hangup closes every connection without an answer once the request
 	// was read: the reply is lost.
 	hangup atomic.Bool
+	// holdWrite, when set, holds every setValue until the channel is closed.
+	holdWrite chan struct{}
 
 	mu    sync.Mutex
 	regs  map[string]string // callback URL -> interface id
@@ -147,7 +161,7 @@ type fakeProc struct {
 
 func newFakeCCU(t *testing.T, procs ...string) *fakeCCU {
 	t.Helper()
-	f := &fakeCCU{t: t, procs: map[string]*fakeProc{}, listed: slices.Clone(procs)}
+	f := &fakeCCU{t: t, procs: map[string]*fakeProc{}, open: map[string]bool{}, listed: slices.Clone(procs)}
 	f.ready.Store(true)
 	f.web = httptest.NewServer(http.HandlerFunc(f.serveWeb))
 	t.Cleanup(f.web.Close)
@@ -156,6 +170,7 @@ func newFakeCCU(t *testing.T, procs ...string) *fakeCCU {
 		mux := hmrpc.NewMux()
 		mux.Handle("init", p.init)
 		mux.Handle("ping", p.ping)
+		mux.Handle("setValue", p.setValue)
 		x := xmlrpc.NewServer(mux)
 		p.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if p.down.Load() {
@@ -238,17 +253,33 @@ func (f *fakeCCU) serveWeb(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, "can't read \"result(STDOUT)\"")
 	case "/api/homematic.cgi":
 		var env struct {
-			Method string `json:"method"`
-			ID     any    `json:"id"`
+			Method string         `json:"method"`
+			ID     any            `json:"id"`
+			Params map[string]any `json:"params"`
 		}
 		body, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(body, &env)
 		var result any
 		switch env.Method {
 		case "Session.login":
-			result = "fake-session"
+			f.mu.Lock()
+			f.logins++
+			id := "fake-session-" + strconv.Itoa(f.logins)
+			f.open[id] = true
+			f.mu.Unlock()
+			result = id
 		case "Session.logout":
+			id, _ := env.Params["_session_id_"].(string)
+			f.mu.Lock()
+			delete(f.open, id)
+			f.mu.Unlock()
 			result = true
+		case "ReGa.isPresent":
+			if f.heldCall != nil {
+				<-f.heldCall
+			}
+			_, _ = io.WriteString(w, `{"result":null,"error":{"code":400,"message":"access denied"}}`)
+			return
 		case "Interface.listInterfaces":
 			f.mu.Lock()
 			list := make([]map[string]any, 0, len(f.listed))
@@ -306,6 +337,15 @@ func (p *fakeProc) forget() {
 	p.mu.Lock()
 	clear(p.regs)
 	p.mu.Unlock()
+}
+
+func (p *fakeProc) setValue(_ context.Context, params []value.Value) (value.Value, error) {
+	v, _ := params[2].(value.String)
+	p.record("setValue " + string(v))
+	if p.holdWrite != nil {
+		<-p.holdWrite
+	}
+	return value.String(""), nil
 }
 
 func (p *fakeProc) init(_ context.Context, params []value.Value) (value.Value, error) {

@@ -66,7 +66,7 @@ func TestReconnectIsALossWithItsCause(t *testing.T) {
 
 func TestCauseNamesAreDistinct(t *testing.T) {
 	seen := map[string]Cause{}
-	for c := CauseNone; c <= CauseInterfaceDown; c++ {
+	for c := CauseNone; c <= CauseProcessRestarted; c++ {
 		name := c.String()
 		if name == "unknown" {
 			t.Fatalf("cause %d has no name", c)
@@ -76,7 +76,7 @@ func TestCauseNamesAreDistinct(t *testing.T) {
 		}
 		seen[name] = c
 	}
-	if got := (CauseInterfaceDown + 1).String(); got != "unknown" {
+	if got := (CauseProcessRestarted + 1).String(); got != "unknown" {
 		t.Fatalf("out-of-range cause = %q", got)
 	}
 }

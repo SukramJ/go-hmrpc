@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"runtime/debug"
 	"strconv"
 
 	hmrpc "sukramj.dev/go-hmrpc"
@@ -125,7 +126,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "decode request failed", http.StatusBadRequest)
 		return
 	}
-	result, err := s.h.ServeRPC(r.Context(), call.Method, call.Params)
+	result, err := s.dispatch(r, call)
 	if errors.Is(err, hmrpc.ErrDropConnection) {
 		s.dropConnection(w, call.Method)
 		return
@@ -165,6 +166,27 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if _, err := w.Write(body.Bytes()); err != nil {
 		s.logger.Debug("xmlrpc: write response", slog.String("remote", r.RemoteAddr), slog.Any("err", err))
 	}
+}
+
+// dispatch calls the handler and turns a panic in it into a fault without
+// the panic's text. net/http would close the connection without an answer,
+// and rfd sends a call without an answer again (OpenCCU-Base
+// src/libXmlRpc/src/XmlRpcClient.cpp:456-462).
+func (s *Server) dispatch(r *http.Request, call *MethodCall) (result value.Value, err error) {
+	defer func() {
+		v := recover()
+		if v == nil {
+			return
+		}
+		if v == http.ErrAbortHandler { //nolint:errorlint // the sentinel panics as itself
+			panic(v)
+		}
+		s.logger.Error("xmlrpc: handler panicked", slog.String("method", clip.Name(call.Method)),
+			slog.String("remote", r.RemoteAddr), slog.String("panic", clip.Message(fmt.Sprint(v))),
+			slog.String("stack", string(debug.Stack())))
+		result, err = nil, &hmrpc.Fault{Code: hmrpc.FaultGeneral, Message: "internal error"}
+	}()
+	return s.h.ServeRPC(r.Context(), call.Method, call.Params)
 }
 
 // errAnswerTooLarge ends the encoding of a response above the answer limit.

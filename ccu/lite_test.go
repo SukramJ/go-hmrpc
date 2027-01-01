@@ -47,6 +47,17 @@ type fakeBox struct {
 	inventory map[string]int32
 	failList  atomic.Int64
 	proxyDown atomic.Bool
+	// refuse answers the event stream with 401.
+	refuse atomic.Bool
+	// descDelay is how long a getDeviceDescription takes; descReads counts
+	// them, and failDesc fails the next ones with a transport error.
+	descDelay atomic.Int64
+	descReads atomic.Int64
+	failDesc  atomic.Int64
+	// holdTypes, when set, holds getParamsetDescription of the addresses
+	// that start with holdAddr until it is closed.
+	holdTypes chan struct{}
+	holdAddr  string
 }
 
 func newFakeBox(t *testing.T) *fakeBox {
@@ -86,6 +97,8 @@ func newFakeBox(t *testing.T) *fakeBox {
 	x := xmlrpc.NewServer(mux)
 	b.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case r.URL.Path == "/api/rpc/v1/events" && b.refuse.Load():
+			http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
 		case r.URL.Path == "/api/rpc/v1/events":
 			b.serveEvents(w, r)
 		case strings.HasPrefix(r.URL.Path, "/api/rpc/v1/xmlrpc/"):
@@ -155,6 +168,9 @@ func (b *fakeBox) serveEvents(w http.ResponseWriter, r *http.Request) {
 
 func (b *fakeBox) paramsetDescription(_ context.Context, p []value.Value) (value.Value, error) {
 	addr, _ := p[0].(value.String)
+	if b.holdTypes != nil && strings.HasPrefix(string(addr), b.holdAddr) {
+		<-b.holdTypes
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.paramReads[string(addr)]++
@@ -171,6 +187,12 @@ func (b *fakeBox) paramsetDescription(_ context.Context, p []value.Value) (value
 
 func (b *fakeBox) deviceDescription(_ context.Context, p []value.Value) (value.Value, error) {
 	addr, _ := p[0].(value.String)
+	b.descReads.Add(1)
+	time.Sleep(time.Duration(b.descDelay.Load()))
+	if b.failDesc.Load() > 0 {
+		b.failDesc.Add(-1)
+		return nil, hmrpc.ErrDropConnection
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	kids := make(value.Array, 0, len(b.children[string(addr)]))

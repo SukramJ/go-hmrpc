@@ -6,6 +6,64 @@ and adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `ccu.StreamFailed` reports why the event stream of an openccu-lite box ended
+  or was refused. A wrong token or another certificate looked like a box that
+  is switched off.
+- `receiver.Stats.XMLRPCError` and `BINRPCError`: why a listener accepts no
+  callbacks now.
+- `ccu.Readiness.RecoveryLimit`, `ccu.CauseProcessRestarted`,
+  `ccu.ErrStillRunning`, `jsonrpc.Client.Close` with `jsonrpc.ErrClosed`,
+  `reliability.Caller.Abort`, `callback.MethodLister`, `hmrpc.Mux.OnPanic`,
+  `binrpc.WithFullHook`.
+
+### Changed
+
+- A call that waits when its interface is lost fails at once with
+  `ErrNotConnected`. It was sent after the return, possibly minutes later.
+- `ccu.Connection.Close` closes the JSON-RPC client: a later call fails
+  instead of opening a session nobody ends. It no longer waits without end for
+  a hook, watcher or handler that does not return, and then unregisters all
+  the same (`ErrStillRunning`).
+- When the context of `Connection.Start` ends, the interfaces are `Stopped`.
+  They stayed `Connected` although every call was refused.
+- `ccu.New` refuses a `CheckInterval` that is not shorter than
+  `CallbackFreshness`; it lost a healthy interface at every check.
+- A recovery goes on without ReGaHss after `Readiness.RecoveryLimit` (5 min).
+- A restart of rfd or hs485d between two checks is noticed, and
+  `AfterReconnect` runs.
+- `occulited.MetaStream` asks for the newest revision again when a connection
+  ends while events of it may be missing; some events then come twice.
+- Repeated log records about unrouted callbacks and refused calls come once per
+  hour with their number.
+
+### Fixed
+
+- A callback handler that panics costs that one event. On XML-RPC the batch
+  went unanswered, rfd sent it again, and the events behind the bad one were
+  lost; on BIN-RPC they were lost too.
+- A callback listener outlives a shortage of buffers or memory and is bound
+  again when its socket is gone. It ended until the process was restarted.
+- A caller that leaves during a JSON-RPC login no longer costs a session of the
+  CCU's small pool.
+- A login that fails after the CCU refused a call is reported as such, not as
+  `ErrPermissionDenied`; a method list not read because of an outage is asked
+  for again.
+- openccu-lite: many announced devices are read with one call instead of one
+  each, which held up the events of every interface; a device whose
+  description could not be read is announced once it can; a process that does
+  not answer a type lookup holds up the events for 2 s at most, once per 30 s;
+  a loss during a read-back is reported at once; the breaker does not delay the
+  return.
+- A former callback URL whose `deinit` went unanswered is removed at the next
+  registration or `Close`.
+- A panic in `ccu.Config.Observer`, `receiver.Config.PeerAllowlist` or
+  `OnPeerRefused` no longer ends the process.
+- `receiver.Receiver.Close` gives both listeners the whole `ShutdownTimeout`.
+- `reliability.Caller.Close` ends a call that waits for its next attempt.
+- The error for an exhausted port range names the reason of the first port.
+
 ## [0.4.0] - 2026-12-31
 
 ### Added

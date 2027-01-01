@@ -52,6 +52,12 @@ type ReadinessPolicy struct {
 	// so a CCU still booting fails the attempt and is retried after the
 	// backoff instead of blocking the attempt.
 	RecoveryTimeout time.Duration
+	// RecoveryLimit is how long a recovery insists on the marker. Later
+	// attempts still wait RecoveryTimeout for it, and then go on without:
+	// the marker speaks for ReGaHss, and an interface process may serve
+	// while ReGaHss stays away. [Hooks.AfterReconnect] can then run without
+	// ReGaHss. Negative insists for ever.
+	RecoveryLimit time.Duration
 }
 
 // SupervisionPolicy configures the liveness checks of a registered
@@ -67,7 +73,9 @@ type SupervisionPolicy struct {
 	// callback, PONG included) before it counts as lost. It is the fallback
 	// bound; missing PONGs notice a dropped registration sooner. It is
 	// judged only while the PONG check is on: without the keep-alive PONG,
-	// silence is what an idle interface sounds like.
+	// silence is what an idle interface sounds like. It must then be longer
+	// than CheckInterval, or [New] fails with [ErrInvalidConfig]: the PONG of
+	// the last ping would be too old at every check.
 	CallbackFreshness time.Duration
 	// MissedPongs is how many consecutive keep-alive pings may go without
 	// their PONG, with no other callback since the first of them, before
@@ -118,6 +126,7 @@ const (
 	DefaultReadinessInterval        = 3 * time.Second
 	DefaultReadinessProbeTimeout    = 5 * time.Second
 	DefaultReadinessRecoveryTimeout = 30 * time.Second
+	DefaultReadinessRecoveryLimit   = 5 * time.Minute
 
 	DefaultCheckInterval        = 30 * time.Second
 	DefaultCallbackFreshness    = 180 * time.Second
@@ -135,7 +144,7 @@ const (
 	DefaultCallTimeout   = 10 * time.Second
 )
 
-// DefaultPolicy returns the operating values openccu-loom runs with.
+// DefaultPolicy returns the default operating values.
 func DefaultPolicy() Policy {
 	return Policy{
 		Calls: reliability.DefaultPolicy(),
@@ -143,6 +152,7 @@ func DefaultPolicy() Policy {
 			Interval:        DefaultReadinessInterval,
 			ProbeTimeout:    DefaultReadinessProbeTimeout,
 			RecoveryTimeout: DefaultReadinessRecoveryTimeout,
+			RecoveryLimit:   DefaultReadinessRecoveryLimit,
 		},
 		Supervision: SupervisionPolicy{
 			CheckInterval:        DefaultCheckInterval,
@@ -189,6 +199,17 @@ func (p Policy) validate() error {
 	return nil
 }
 
+// validateSupervision refuses a check interval at which a healthy interface
+// counts as silent. It looks at the values in force, so p has its defaults.
+func (p Policy) validateSupervision() error {
+	s := p.Supervision
+	if s.CheckInterval > 0 && s.MissedPongs > 0 && s.CheckInterval >= s.CallbackFreshness {
+		return fmt.Errorf("%w: Policy.Supervision.CheckInterval (%s) is not shorter than CallbackFreshness (%s)",
+			ErrInvalidConfig, s.CheckInterval, s.CallbackFreshness)
+	}
+	return nil
+}
+
 // withDefaults fills every zero field of p from [DefaultPolicy].
 func (p Policy) withDefaults() Policy {
 	d := DefaultPolicy()
@@ -208,6 +229,7 @@ func (p Policy) withDefaults() Policy {
 	dur(&p.Readiness.Interval, d.Readiness.Interval)
 	dur(&p.Readiness.ProbeTimeout, d.Readiness.ProbeTimeout)
 	dur(&p.Readiness.RecoveryTimeout, d.Readiness.RecoveryTimeout)
+	dur(&p.Readiness.RecoveryLimit, d.Readiness.RecoveryLimit)
 	dur(&p.Supervision.CheckInterval, d.Supervision.CheckInterval)
 	dur(&p.Supervision.CallbackFreshness, d.Supervision.CallbackFreshness)
 	num(&p.Supervision.MissedPongs, d.Supervision.MissedPongs)

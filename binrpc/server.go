@@ -19,6 +19,7 @@ import (
 
 	hmrpc "sukramj.dev/go-hmrpc"
 	"sukramj.dev/go-hmrpc/internal/clip"
+	"sukramj.dev/go-hmrpc/internal/repeatlog"
 	"sukramj.dev/go-hmrpc/value"
 )
 
@@ -90,6 +91,13 @@ func WithMaxConnections(n int) ServerOption {
 	}
 }
 
+// WithFullHook calls f each time Accept has to wait because the cap of
+// [WithMaxConnections] is reached. f runs on the accept goroutine and must
+// not block.
+func WithFullHook(f func()) ServerOption {
+	return func(s *Server) { s.full = f }
+}
+
 // WithLogger sets the logger for accept retries, refused peers, faults and
 // connection errors. Without one the server logs nothing.
 func WithLogger(l *slog.Logger) ServerOption {
@@ -120,6 +128,9 @@ type Server struct {
 	limit      int64
 	peerFilter func(net.Addr) bool
 	slots      chan struct{} // nil: no connection cap
+	full       func()        // see WithFullHook; nil calls nothing
+	// repeats logs what can come with every call.
+	repeats *repeatlog.Log
 
 	// baseCtx is the context every handler call receives. It is cancelled
 	// when shutdown turns forceful: Close, or Shutdown's context expiring.
@@ -171,6 +182,7 @@ func NewServer(h hmrpc.Handler, opts ...ServerOption) *Server {
 	for _, o := range opts {
 		o(s)
 	}
+	s.repeats = repeatlog.New(s.logger)
 	return s
 }
 
@@ -364,6 +376,14 @@ func (s *Server) acquireSlot() bool {
 	select {
 	case s.slots <- struct{}{}:
 		return true
+	default:
+	}
+	if s.full != nil {
+		s.full()
+	}
+	select {
+	case s.slots <- struct{}{}:
+		return true
 	case <-s.done:
 		return false
 	}
@@ -430,8 +450,9 @@ func (s *Server) serveRequest(c net.Conn, req *Request) bool {
 		fault := hmrpc.FaultFrom(err)
 		// Warn, not Debug: a fault is a call the server received and
 		// refused. A push channel that silently drops its payload looks
-		// identical to a quiet one.
-		s.logger.Warn("binrpc server: method returned fault",
+		// identical to a quiet one. One per hour for the same fault: a
+		// registration nobody serves any more gets one for every event.
+		s.repeats.Log(slog.LevelWarn, req.Method+" "+fault.Message, "binrpc server: method returned fault",
 			slog.String("method", clip.Name(req.Method)),
 			slog.String("remote", c.RemoteAddr().String()),
 			slog.Int("code", int(fault.Code)),

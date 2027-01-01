@@ -136,14 +136,14 @@ func (c *Caller) Call(ctx context.Context, method string, params ...value.Value)
 				c.order.supersede(tk)
 			}
 			if err := throttle.acquire(waits, opts.Priority, opts.Address, tk); err != nil {
-				if ctx.Err() == nil && c.order.isSuperseded(tk) {
-					return ErrSuperseded
+				if why := c.order.whyEnded(tk); why != nil && ctx.Err() == nil {
+					return why
 				}
 				return err
 			}
 			defer throttle.Release()
-			if !c.order.send(tk) {
-				return ErrSuperseded
+			if err := c.order.send(tk); err != nil {
+				return err
 			}
 			defer c.order.sent(tk)
 			slot.setWaiting(false)
@@ -181,9 +181,21 @@ func (c *Caller) Call(ctx context.Context, method string, params ...value.Value)
 // number of calls cancelled while they waited.
 func (c *Caller) Purge(addrs ...string) int { return c.order.purge(addrs) }
 
-// Close releases every waiting call with [ErrThrottleClosed] or
-// [ErrCoalescerCleared] and refuses further calls. It does not close next.
+// Abort ends every call in progress that is not on the wire, in the queue
+// of a throttle or between two attempts: each fails with err, which is
+// neither repeated nor counted against the breaker. A call on the wire
+// finishes its attempt and is not repeated. Later calls pass. It returns
+// the number of calls it ended while they waited.
+//
+// It is for a link found dead: a command that outlived the outage in the
+// queue would act on a device long after it was given.
+func (c *Caller) Abort(err error) int { return c.order.abort(err) }
+
+// Close releases every waiting call, one between two attempts included,
+// with [ErrThrottleClosed] or [ErrCoalescerCleared] and refuses further
+// calls. It does not close next.
 func (c *Caller) Close() {
+	c.order.close(ErrThrottleClosed)
 	if c.coalescer != nil {
 		c.coalescer.Clear()
 	}

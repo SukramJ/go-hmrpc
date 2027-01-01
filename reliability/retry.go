@@ -137,8 +137,8 @@ func (r *Retrier) Do(ctx context.Context, method string, fn func(ctx context.Con
 // do is the loop behind [Retrier.Do]. recovery is nil for a call that must
 // not wait for the breaker, such as the registration that re-establishes
 // the link. waits is ctx or a child of it; when it ends before ctx, the
-// call was superseded: it is not repeated, and the error wraps
-// [ErrSuperseded].
+// call was ended, superseded for one: it is not repeated, and the error
+// wraps the cause of waits.
 func (r *Retrier) do(ctx, waits context.Context, method string, recovery RecoveryWaiter, fn func(ctx context.Context, attempt int) error) error {
 	delay := r.cfg.Initial
 	for attempt := 1; ; attempt++ {
@@ -165,7 +165,7 @@ func (r *Retrier) do(ctx, waits context.Context, method string, recovery Recover
 			return err
 		}
 		if waits.Err() != nil {
-			return stopped(ctx, method, err)
+			return stopped(ctx, waits, method, err)
 		}
 		r.count(func(s *RetryStats) { s.Retries++ })
 
@@ -183,31 +183,34 @@ func (r *Retrier) do(ctx, waits context.Context, method string, recovery Recover
 			if recovery.WaitForRecovery(waits, deadline) {
 				r.count(func(s *RetryStats) { s.RecoveryWaits++ })
 				if waits.Err() != nil {
-					return stopped(ctx, method, err)
+					return stopped(ctx, waits, method, err)
 				}
 				continue
 			}
 		}
 		if r.sleep(waits, wait) != nil {
-			return stopped(ctx, method, err)
+			return stopped(ctx, waits, method, err)
 		}
 	}
 }
 
 // stopped returns the outcome of a call whose waits ended after its last
-// attempt failed with err: err when the caller left, else ErrSuperseded
-// with the text of err. err is not wrapped, because the call did not fail
+// attempt failed with err: err when the caller left, else the cause waits
+// ended with and the text of err. err is not wrapped, because the call did not fail
 // for that reason.
-func stopped(ctx context.Context, method string, err error) error {
+func stopped(ctx, waits context.Context, method string, err error) error {
 	if ctx.Err() != nil {
 		return err
 	}
-	return fmt.Errorf("reliability: %s not repeated: %w; last attempt: %s", method, ErrSuperseded, err.Error())
+	return fmt.Errorf("reliability: %s not repeated: %w; last attempt: %s", method, context.Cause(waits), err.Error())
 }
 
 // retryable reports whether a repeat of the call can turn out differently.
 // A breaker rejection can, but only when the retrier waits for recovery.
 func retryable(err error, waitsForRecovery bool) bool {
+	if isEnded(err) {
+		return false
+	}
 	// A permission refusal can arrive as a transient fault (an
 	// openccu-lite tier refusal is code -1); only another credential can
 	// change its answer.

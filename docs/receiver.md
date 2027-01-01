@@ -18,7 +18,7 @@ routing, the binding and the listener hygiene around them. It is the
 | `Config` | `XMLRPC`, `BINRPC` (`*Listen`, nil leaves a listener out), `AdvertisedHost`, `PeerAllowlist`, `MaxConnections`, `RequestLimit`, `BINRPCIOTimeout`, `ShutdownTimeout`, `Fallback`, `Logger`, `OnPeerRefused` |
 | `Listen`, `PortRange` | bind host, fixed port, or an inclusive port range; `Listen.MaxConnectionsPerPeer` |
 | `Receiver.Start(ctx)` | starts serving; the receiver stops when `ctx` ends or on `Close` |
-| `Receiver.Close()` | graceful stop within `ShutdownTimeout`, then forced; returns once every goroutine has returned; idempotent |
+| `Receiver.Close()` | graceful stop of both listeners within `ShutdownTimeout`, then forced; idempotent. See "Lifecycle" for a handler that outlives it |
 | `Receiver.XMLRPCAddr()`, `BINRPCAddr()` | the bound address with the **effective** port (`netip.AddrPort`) |
 | `Receiver.Register(name, h, opts...)`, `Deregister(name)` | XML-RPC route `/RPC2/<name>` to a `callback.Handler` |
 | `Receiver.RegisterBINRPC(id, h, opts...)`, `DeregisterBINRPC(id)` | BIN-RPC route for one interface id |
@@ -27,7 +27,7 @@ routing, the binding and the listener hygiene around them. It is the
 | `Receiver.XMLRPCURL(host, name)` | `http://<host>:<effective port>/RPC2/<name>`, the URL to pass to `init` |
 | `Receiver.BINRPCURL(host)` | `xmlrpc_bin://<host>:<effective port>` |
 | `Receiver.AdvertisedHost(ctx, peer)` | `Config.AdvertisedHost`, or the local address the system routes toward `peer` |
-| `Receiver.Stats()` | routes, request and unroutable counters, open BIN-RPC connections, started |
+| `Receiver.Stats()` | routes, request and unroutable counters, open BIN-RPC connections, started, and why a listener accepts no callbacks now (`XMLRPCError`, `BINRPCError`) |
 | `ValidName(name)` | whether `name` can be an XML-RPC route |
 | `ErrNoRoute`, `ErrInvalidName`, `ErrRouteExists`, `ErrListenerDisabled`, `ErrNoPortInRange`, `ErrStarted`, `ErrClosed`, `ErrNoHost` | sentinels |
 
@@ -168,16 +168,42 @@ included; a BIN-RPC route observes every routed call, each sub-call of a
 batch on its own. A callback no route takes is not observed; `Stats`
 counts it.
 
+## Handlers
+
+The process that calls back waits for the answer and sends this client
+nothing else meanwhile: rfd and VirtualDevices 10 s, HmIP-RF 30 s
+([ccu.md](./ccu.md), "Wire facts"). After that rfd sends the events again while
+the handler still works on them, and drops later ones. A handler that stores
+or forwards an event hands it on and returns. One that took 10 s or longer is
+logged as a warning.
+
+A handler that panics costs that one call: it is answered with a fault, in a
+`system.multicall` only that sub-call, the later ones still run, and the panic
+is logged as an error with its stack. Left unanswered, rfd would send the
+whole batch again (OpenCCU-Base `src/libXmlRpc/src/XmlRpcClient.cpp:456-462`).
+A panic in the `Observer` or in `OnPeerRefused` is logged; one in
+`PeerAllowlist` also refuses the peer.
+
+Records that can come with every callback (an unrouted path or id, a failed
+sub-call, a slow handler, a full connection limit) are logged at once the first time
+and then once per hour with the number left out (`not_logged_since`). `Stats`
+counts the unrouted ones.
+
 ## Lifecycle
 
 `New` binds. `Start(ctx)` starts one serving goroutine per listener (each
 serves its connections on goroutines of its own) and a watcher that calls
 `Close` when `ctx` ends. `Close` stops accepting, closes idle connections,
 lets requests in flight finish within `ShutdownTimeout` (default 5 s), then
-closes the rest and cancels the BIN-RPC handlers' context. It returns once
-every goroutine has returned, with an error naming a forced shutdown or a
-listener that had stopped on its own (its socket gone; every callback sent
-to it is lost until a new receiver binds). `Close` without `Start` releases
+closes the rest and ends the context of their handlers. Both listeners have
+the whole time. A handler that ignores its context is not waited for: when the
+error names a forced shutdown, one may still run.
+
+A listener that fails is not given up: a shortage of descriptors or buffers
+is waited out (5 ms doubling to 1 s), and a socket that is gone is bound again
+at the same address (100 ms doubling to 30 s), until `Close`. It is logged as
+an error once and as a record when callbacks arrive again; `Stats` tells in
+between. `Close` without `Start` releases
 the ports. Pinned by `TestCloseLeavesNoGoroutine`,
 `TestCloseForcesAHandlerThatOutlivesTheTimeout` and
 `TestStartContextEndStopsTheReceiver`.
